@@ -62,7 +62,7 @@ class HTMLSafeString extends String {}
 export default class Config {
   target
   query = {}
-  apiType
+  apiType = "rrf"
   pkField = "id"
   title = "Records"
   recordTitle = "Record"
@@ -235,13 +235,15 @@ export default class Config {
     if (format) {
       const t = format.true || "True"
       const f = format.false || "False"
+      const n = format.null || "Null"
+      const valueText = value === null ? n : value ? t : f
 
       if (format.style == "text") {
-        return value ? t : f
+        return valueText
       } else if (format.style == "badge") {
         return `<span class="rs-badge ${
-          value ? "rs-badge-success" : "rs-badge-error"
-        }">${value ? t : f}</span>`
+          value === null ? "rs-badge-warning" : value ? "rs-badge-success" : "rs-badge-error"
+        }">${valueText}</span>`
       }
     }
 
