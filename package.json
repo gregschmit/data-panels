@@ -1,6 +1,6 @@
 {
   "name": "data-panels",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Drop-in CRUD panels for REST APIs.",
   "author": "Gregory N. Schmit <schmitgreg@gmail.com>",

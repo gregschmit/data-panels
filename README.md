@@ -15,7 +15,17 @@ needs no other configuration: the fields, labels, types and available actions co
 It is inspired by [ActiveScaffold](https://github.com/activescaffold/active_scaffold) and
 [DataTables](https://datatables.net).
 
-> The package is not on npm yet. Until the first release, use a checkout: `npm run dev`.
+> This is an early release. Options can change before version 1.0.
+
+With a bundler or an import map, install the package and import it once:
+
+```sh
+npm install data-panels
+```
+
+```js
+import "data-panels"
+```
 
 ## How it works
 
