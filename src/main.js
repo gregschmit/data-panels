@@ -1,37 +1,59 @@
-"use strict";
-/*
- * rest-scaffold: A library for rendering tables from REST APIs and providing
- *  the basic CRUD actions and extensibility for more actions.
- * Copyright 2019, Gregory N. Schmit
- * MIT Licensed
- */
+import { mount as svelteMount } from "svelte"
 
-import initScaffold from './init.js';
-import registerEventListeners from './event-listeners.js';
+import RESTScaffold from "./RESTScaffold"
 
+const MOUNTABLE_EL = '[data-rest-scaffold]:not([data-rs-mounted="true"])'
 
-/**
- * This is the entry point, and we need to detect restScaffold elements and
- * process them. Afterwards, we need to ensure that the event listeners are
- * registered.
- */
-document.addEventListener("DOMContentLoaded", function(event){
-  /* get scaffold elements */
-  var scaffoldElements = document.querySelectorAll("[data-rest-scaffold]");
-  var scaffolds = [];
-
-  /* iterate over elements, calling initScaffold */
-  for (var i=0; i<scaffoldElements.length; i++) {
-    var el = scaffoldElements[i];
-    try {
-      var args = JSON.parse(el.dataset.restScaffold);
-    } catch (e) {
-      var args = {"badargs": el.dataset.restScaffold, "e": e};
-    }
-    var rs = initScaffold(el, i, args);
-    scaffolds.push(rs);
+function mountScaffold(el, inputOpts = null) {
+  // We cannot mount unless we have opts (either from `inputOpts` or from the data attribute), or if
+  // it's already mounted.
+  if (!(inputOpts || el.dataset?.restScaffold) || el.dataset.restScaffoldMounted) {
+    return
   }
 
-  /* register event listeners for scaffold actions */
-  registerEventListeners(scaffolds);
-});
+  el.dataset.restScaffoldMounted = "true"
+  el.replaceChildren()
+
+  let opts
+  try {
+    opts = inputOpts || JSON.parse(el.dataset.restScaffold)
+  } catch (e) {
+    console.error(`Error parsing JSON from \`data-rest-scaffold\` attr: ${e.message}`)
+    return
+  }
+
+  const scaffold = svelteMount(RESTScaffold, { target: el, props: { opts } })
+  el.restScaffold = scaffold
+
+  return scaffold
+}
+
+function mountScaffolds() {
+  document.querySelectorAll(MOUNTABLE_EL).forEach((el) => mountScaffold(el))
+}
+
+function scan({ defer = false } = {}) {
+  if (defer) {
+    document.addEventListener("DOMContentLoaded", mountScaffolds)
+  } else {
+    mountScaffolds()
+  }
+}
+
+function mount(el, opts = {}) {
+  if (typeof el === "string") {
+    el = document.querySelector(el)
+  }
+
+  const shouldDefer = opts.defer
+  delete opts.defer
+
+  if (shouldDefer) {
+    document.addEventListener("DOMContentLoaded", () => mountScaffold(el, opts))
+  } else {
+    return mountScaffold(el, opts)
+  }
+}
+
+// Export the public API.
+export default { mount, scan }
