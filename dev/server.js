@@ -1,0 +1,77 @@
+// The development server: the demo page, the source files, and a mock API. It has no build step
+// and no dependencies, so a reload of the page shows the latest source.
+//
+// Usage: npm run dev   (PORT=8080 by default)
+
+import { readFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { extname, join, normalize, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { createMockApi } from "./mock-api.js"
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url))
+const PORT = Number(process.env.PORT) || 8080
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+}
+
+const api = createMockApi()
+
+async function readBody(req) {
+  const chunks = []
+  for await (const chunk of req) {
+    chunks.push(chunk)
+  }
+
+  return Buffer.concat(chunks)
+}
+
+async function serveFile(pathname, res) {
+  const relative = pathname === "/" ? "dev/index.html" : normalize(pathname).replace(/^[/\\]+/, "")
+  // Only the demo and the source are public.
+  if (!["dev", "src"].includes(relative.split(sep)[0])) {
+    res.writeHead(404).end("Not found")
+    return
+  }
+
+  try {
+    const content = await readFile(join(ROOT, relative))
+    res.writeHead(200, {
+      "Content-Type": TYPES[extname(relative)] || "application/octet-stream",
+      "Cache-Control": "no-store",
+    })
+    res.end(content)
+  } catch {
+    res.writeHead(404).end("Not found")
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`)
+  const hasBody = !["GET", "HEAD"].includes(req.method)
+
+  const response = await api.handle(
+    new Request(url, {
+      method: req.method,
+      headers: req.headers,
+      body: hasBody ? await readBody(req) : undefined,
+    }),
+  )
+
+  if (!response) {
+    await serveFile(url.pathname, res)
+    return
+  }
+
+  res.writeHead(response.status, Object.fromEntries(response.headers))
+  res.end(Buffer.from(await response.arrayBuffer()))
+  console.log(`${req.method} ${url.pathname}${url.search} -> ${response.status}`)
+})
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`data-panels demo: http://localhost:${PORT}`)
+})

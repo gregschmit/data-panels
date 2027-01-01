@@ -1,0 +1,97 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+// A zone behind UTC shows the bugs that a date with no time invites.
+process.env.TZ = "America/Chicago"
+
+const {
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatTime,
+  formatValue,
+  optionIndex,
+  summarize,
+} = await import("../../src/core/format.js")
+
+test("shows a date on its own day in every time zone", () => {
+  assert.equal(
+    formatDate("2026-08-12", { dateStyle: "long" }),
+    new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" }).format(
+      Date.UTC(2026, 7, 12),
+    ),
+  )
+  assert.match(formatDate("2026-08-12"), /12/)
+  assert.equal(formatDate(null), "")
+  assert.equal(formatDate("not a date"), "not a date")
+})
+
+test("shows a time of day as the clock value", () => {
+  assert.match(formatTime("2000-01-01T08:05:00.000Z"), /8:05/)
+  assert.match(formatTime("08:05:00"), /8:05/)
+  assert.equal(formatTime(""), "")
+})
+
+test("shows a timestamp in local time, or in UTC on request", () => {
+  assert.match(formatDateTime("2026-11-12T21:30:20.716Z"), /3:30/)
+  assert.match(formatDateTime("2026-11-12T21:30:20.716Z", "utc"), /21:30:20 GMT/)
+})
+
+test("shows numbers, with a decimal given as a string", () => {
+  assert.equal(
+    formatNumber("1002.32", { style: "currency", currency: "USD" }),
+    (1002.32).toLocaleString(undefined, { style: "currency", currency: "USD" }),
+  )
+  assert.equal(formatNumber(null), "")
+  assert.equal(formatNumber("n/a"), "n/a")
+})
+
+test("finds an option by value, then by label", () => {
+  const field = {
+    options: [
+      { value: 0, label: "default" },
+      { value: 3, label: "archived" },
+    ],
+  }
+
+  assert.equal(optionIndex(field, 3), 1)
+  assert.equal(optionIndex(field, "archived"), 1)
+  assert.equal(optionIndex(field, "missing"), -1)
+  assert.equal(optionIndex(field, null), -1)
+})
+
+test("summarizes an associated record", () => {
+  assert.equal(
+    summarize({ displayFields: ["id", "login"] }, { id: 3007, login: "example" }),
+    "example",
+  )
+  assert.equal(
+    summarize({ displayFields: ["name", "price"] }, { name: "Up", price: "9.99" }),
+    "Up 9.99",
+  )
+  assert.equal(summarize({ displayFields: ["id"] }, { id: 4 }), "#4")
+  assert.equal(summarize({ displayFields: null }, null), "")
+})
+
+test("formats a value by the type of its field", () => {
+  const options = [
+    { value: "", label: "Unknown" },
+    { value: "busy", label: "Busy" },
+  ]
+
+  assert.equal(formatValue({ type: "string", options }, "busy"), "Busy")
+  assert.equal(formatValue({ type: "string", options }, ""), "Unknown")
+  assert.equal(formatValue({ type: "boolean", format: { true: "Yes" } }, true), "Yes")
+  assert.equal(formatValue({ type: "boolean" }, null), "Null")
+  assert.equal(formatValue({ type: "json" }, { a: 1 }), '{"a":1}')
+  assert.equal(
+    formatValue({ type: "array", displayFields: ["name"] }, [{ name: "a" }, { name: "b" }]),
+    "a, b",
+  )
+  assert.equal(formatValue({ type: "string" }, null), "")
+})
+
+test("shows an object even when the field's type is unknown", () => {
+  assert.equal(formatValue({ type: "string" }, { id: 1, login: "alice1" }), "alice1")
+  assert.equal(formatValue({ type: "string" }, [{ name: "a" }, { name: "b" }]), "a, b")
+})

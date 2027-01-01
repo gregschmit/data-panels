@@ -1,0 +1,154 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+
+import { describeOpenAPI, isOpenAPI } from "../../src/core/openapi.js"
+
+// Real responses of the Rails REST Framework demo app.
+const fixture = (name) =>
+  JSON.parse(readFileSync(new URL(`../fixtures/rrf/${name}.json`, import.meta.url), "utf8"))
+
+test("describes a Rails REST Framework resource", () => {
+  const schema = describeOpenAPI(fixture("users.options"), "http://localhost:3000/api/demo/users")
+
+  assert.equal(schema.title, "Users")
+  assert.equal(schema.pkField, "id")
+  assert.equal(schema.hasMember, true)
+  assert.deepEqual(schema.can, { list: true, create: true, show: true, update: true, delete: true })
+  assert.equal(schema.updateMethod, "PATCH")
+
+  assert.deepEqual(schema.fields.id, {
+    type: "integer",
+    label: "ID",
+    readonly: true,
+    required: true,
+  })
+  assert.equal(schema.fields.login.default, "")
+  assert.equal(schema.fields.balance.type, "decimal")
+  assert.equal(schema.fields.day_start.type, "time")
+  assert.equal(schema.fields.last_reviewed_on.type, "date")
+  assert.equal(schema.fields.created_at.type, "datetime")
+  assert.equal(schema.fields.created_at.readonly, true)
+  assert.equal(schema.fields.preferences.type, "json")
+  assert.deepEqual(schema.fields.state.options[3], { value: 3, label: "archived" })
+  assert.deepEqual(schema.fields.status.options[0], { value: "", label: "Unknown" })
+  assert.equal(schema.fields.manager.type, "object")
+  assert.deepEqual(schema.fields.manager.displayFields, ["id", "login"])
+  assert.equal(schema.fields.movies.type, "array")
+})
+
+test("finds the resource whatever the origin of `src` is", () => {
+  const doc = fixture("users.options")
+
+  assert.equal(describeOpenAPI(doc, "/api/demo/users").title, "Users")
+  assert.equal(describeOpenAPI(doc, "https://example.com/proxy/users/?page=2").title, "Users")
+})
+
+test("lists the extra actions, but not the nested resources", () => {
+  const schema = describeOpenAPI(fixture("movies.options"), "/api/demo/movies")
+
+  assert.deepEqual(
+    schema.extraActions.map((action) => [action.name, action.method, action.member]),
+    [
+      ["child_ping", "GET", false],
+      ["ping", "GET", false],
+      ["random", "GET", false],
+      ["random", "GET", true],
+    ],
+  )
+})
+
+test("describes a singular resource", () => {
+  const schema = describeOpenAPI(fixture("test_user.options"), "/api/test/user")
+
+  assert.equal(schema.hasMember, false)
+  assert.equal(schema.can.show, true)
+  assert.equal(schema.can.update, true)
+  assert.ok("login" in schema.fields)
+})
+
+test("describes a resource in a document for a whole API", () => {
+  const doc = {
+    openapi: "3.0.3",
+    info: { title: "Shop" },
+    paths: {
+      "/api/products/": {
+        get: {
+          responses: {
+            200: {
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/PaginatedProducts" } },
+              },
+            },
+          },
+        },
+      },
+      "/api/products/{sku}/": {
+        get: {
+          responses: {
+            200: {
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Product" } } },
+            },
+          },
+        },
+        put: {},
+      },
+      "/api/orders/": { get: {} },
+    },
+    components: {
+      schemas: {
+        PaginatedProducts: {
+          type: "object",
+          properties: {
+            count: { type: "integer" },
+            results: { type: "array", items: { $ref: "#/components/schemas/Product" } },
+          },
+        },
+        Product: {
+          type: "object",
+          required: ["sku"],
+          properties: {
+            sku: { type: "string", readOnly: true },
+            price: { type: "string", format: "decimal" },
+            released_at: { type: ["string", "null"], format: "date-time" },
+            size: { enum: ["S", "M"] },
+            secret: { type: "string", writeOnly: true },
+          },
+        },
+      },
+    },
+  }
+
+  const schema = describeOpenAPI(doc, "https://shop.example/api/products/")
+
+  assert.equal(schema.pkField, "sku")
+  assert.deepEqual(schema.can, {
+    list: true,
+    create: false,
+    show: true,
+    update: true,
+    delete: false,
+  })
+  assert.equal(schema.updateMethod, "PUT")
+  assert.deepEqual(Object.keys(schema.fields), ["sku", "price", "released_at", "size", "secret"])
+  assert.equal(schema.fields.price.type, "decimal")
+  assert.equal(schema.fields.released_at.type, "datetime")
+  assert.deepEqual(schema.fields.size.options, [
+    { value: "S", label: "S" },
+    { value: "M", label: "M" },
+  ])
+  assert.equal(schema.fields.secret.writeOnly, true)
+
+  // The list response is a page: the record schema is inside it.
+  delete doc.paths["/api/products/{sku}/"]
+  assert.deepEqual(Object.keys(describeOpenAPI(doc, "/api/products").fields).slice(0, 2), [
+    "sku",
+    "price",
+  ])
+})
+
+test("rejects what is not an OpenAPI document", () => {
+  assert.equal(isOpenAPI({ name: "User List", renders: [] }), false)
+  assert.equal(describeOpenAPI(null, "/api/users"), null)
+  assert.equal(describeOpenAPI({ openapi: "3.1.0", paths: { "/other": {} } }, "/api/users"), null)
+})

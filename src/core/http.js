@@ -1,0 +1,113 @@
+/**
+ * The outcome of one HTTP request. A request never throws: look at `ok`.
+ *
+ * @typedef {object} Result
+ * @property {boolean} ok
+ * @property {number} status  HTTP status, or 0 when the request did not complete.
+ * @property {*} data  The parsed JSON body, or null.
+ * @property {string|null} error  A message fit to show to the user.
+ */
+
+/**
+ * @typedef {object} RequestOptions
+ * @property {string} [method]
+ * @property {Record<string, *>} [query]  Blank values are left out.
+ * @property {*} [body]  Sent as JSON.
+ * @property {Record<string, string>} [headers]
+ * @property {typeof fetch} [fetch]
+ * @property {AbortSignal} [signal]
+ */
+
+/** Append query parameters to a URL. Null, undefined and empty-string values are left out. */
+export function buildUrl(url, query = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== null && value !== undefined && value !== "") {
+      params.append(key, String(value))
+    }
+  }
+
+  const string = params.toString()
+  if (!string) {
+    return url
+  }
+
+  return url + (url.includes("?") ? "&" : "?") + string
+}
+
+// APIs disagree on where the message is: Rails REST Framework uses `message`, Django REST Framework
+// uses `detail`.
+function messageFrom(data) {
+  for (const key of ["message", "detail", "error"]) {
+    if (data && typeof data[key] === "string" && data[key]) {
+      return data[key]
+    }
+  }
+
+  return null
+}
+
+/**
+ * Do an HTTP request with a JSON body and a JSON response.
+ *
+ * @param {string} url
+ * @param {RequestOptions} [options]
+ * @returns {Promise<Result>}
+ */
+export async function request(url, options = {}) {
+  const { method = "GET", query, body, headers, signal } = options
+  const doFetch = options.fetch || globalThis.fetch
+  const hasBody = body !== undefined && body !== null
+
+  let response
+  let text
+  try {
+    response = await doFetch(buildUrl(url, query), {
+      method,
+      headers: {
+        Accept: "application/json",
+        ...(hasBody ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+      body: hasBody ? JSON.stringify(body) : undefined,
+      signal,
+    })
+    text = await response.text()
+  } catch (error) {
+    return { ok: false, status: 0, data: null, error: `Request failed (${error.message})` }
+  }
+
+  let data = null
+  let isJSON = false
+  if (text.trim()) {
+    try {
+      data = JSON.parse(text)
+      isJSON = true
+    } catch {
+      // Handled below.
+    }
+  }
+
+  if (response.ok) {
+    // A blank body is fine (e.g., `204 No Content`), but other text is not.
+    if (!isJSON && text.trim()) {
+      return {
+        ok: false,
+        status: response.status,
+        data: null,
+        error: "Bad response (invalid JSON)",
+      }
+    }
+
+    return { ok: true, status: response.status, data, error: null }
+  }
+
+  let error = `[${[response.status, response.statusText].filter(Boolean).join(" ")}]`
+  const detail = isJSON ? messageFrom(data) : text.trim().slice(0, 256)
+  // An HTML error page is noise to the user.
+  if (detail && !detail.startsWith("<")) {
+    error += ` ${detail}`
+  }
+
+  return { ok: false, status: response.status, data, error }
+}

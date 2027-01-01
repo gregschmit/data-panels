@@ -1,41 +1,37 @@
 {
-  "name": "rest-scaffold",
-  "version": "0.3.0-beta",
+  "name": "data-panels",
+  "version": "0.1.0",
   "type": "module",
-  "browser": "dist/rest-scaffold.min.js",
+  "description": "Drop-in CRUD panels for REST APIs.",
   "author": "Gregory N. Schmit <schmitgreg@gmail.com>",
-  "description": "Scaffolds for CRUD+ interactions with REST APIs.",
   "license": "MIT",
-  "bugs": "https://github.com/gregschmit/rest-scaffold/issues",
+  "homepage": "https://github.com/gregschmit/data-panels",
+  "repository": "github:gregschmit/data-panels",
+  "bugs": "https://github.com/gregschmit/data-panels/issues",
   "keywords": [
-    "scaffold",
+    "crud",
     "rest",
-    "api"
+    "api",
+    "openapi",
+    "table",
+    "web-components"
   ],
-  "homepage": "https://github.com/gregschmit/rest-scaffold",
-  "repository": "github:gregschmit/rest-scaffold",
-  "scripts": {
-    "build": "rollup -c",
-    "watch": "rollup -c -w",
-    "dev": "concurrently -k -n \"BLD,SRV\" \"npm:watch\" \"nodemon dev\"",
-    "prepublish": "npm run build"
+  "exports": {
+    ".": "./src/index.js",
+    "./core": "./src/core/index.js"
   },
   "files": [
-    "dist"
+    "src"
   ],
+  "scripts": {
+    "dev": "node dev/server.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "format": "prettier --write .",
+    "vendor": "node scripts/vendor-lit.js"
+  },
   "devDependencies": {
-    "@rollup/plugin-node-resolve": "^15",
-    "@rollup/plugin-terser": "^0",
-    "concurrently": "^8",
-    "ejs": "^3",
-    "express": "^4",
-    "morgan": "^1",
-    "nocache": "^4",
-    "nodemon": "^3",
-    "prettier": "^3",
-    "prettier-plugin-svelte": "^3",
-    "rollup": "^4",
-    "rollup-plugin-svelte": "^7",
-    "svelte": "^5"
+    "@happy-dom/global-registrator": "^21.0.4",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.10.3"
   }
 }
