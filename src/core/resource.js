@@ -151,6 +151,10 @@ export const DEFAULTS = {
   canUpdate: true,
   canDelete: true,
   canRefresh: true,
+  /** Show an Export button, which gives the list as a CSV file. */
+  canExport: false,
+  /** The fields of the CSV file. Null: those of the list. */
+  exportFields: null,
   /** A record can refuse an action with a false value in this field, e.g. `can_update?`. */
   actionPermissionField: "can_$action?",
   /** @type {Action[]} */
@@ -630,6 +634,7 @@ export function buildResource(config, schema = null, sample = null) {
       update: config.canUpdate && (can?.update ?? true),
       delete: config.canDelete && (can?.delete ?? true),
       refresh: config.canRefresh,
+      export: config.canExport,
     },
     endpoints,
     collectionActions: mergeActions(

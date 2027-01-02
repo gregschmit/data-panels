@@ -104,9 +104,11 @@ function dayEnd(day, last) {
   }
 
   const [year, month, date] = parts.slice(1).map(Number)
-  const moment = new Date(2000, month - 1, date, ...(last ? [23, 59, 59, 999] : []))
-  // The `Date` function reads a year below 100 as one of the 20th century.
-  moment.setFullYear(year)
+  // The `Date` function reads a year below 100 as one of the 20th century. The day goes in
+  // before the time: the clock of that day can differ from that of another year.
+  const moment = new Date(0)
+  moment.setFullYear(year, month - 1, date)
+  moment.setHours(...(last ? [23, 59, 59, 999] : [0, 0, 0, 0]))
   return moment
 }
 
@@ -118,10 +120,14 @@ function isDay(text) {
   }
 
   const [year, month, date] = parts.slice(1).map(Number)
-  const moment = new Date(2000, month - 1, date)
-  moment.setFullYear(year)
-  return moment.getMonth() === month - 1 && moment.getDate() === date
+  const moment = new Date(0)
+  moment.setUTCFullYear(year, month - 1, date)
+  // A date input has no year 0.
+  return year > 0 && moment.getUTCMonth() === month - 1 && moment.getUTCDate() === date
 }
+
+// What a number input can show: `Number` also takes a space and `0x10`.
+const NUMBER = /^-?(\d+|\d*\.\d+)([eE][-+]?\d+)?$/
 
 /**
  * The value of a filter that comes from outside the panel (the address of the page), made safe
@@ -146,7 +152,7 @@ export function cleanFilter(field, raw) {
       return isDay(end)
     }
     // The type of a field with no schema is not known before the first record.
-    return !numeric || Number.isFinite(Number(end))
+    return !numeric || (NUMBER.test(end) && Number.isFinite(Number(end)))
   }
 
   return joinRange(...splitRange(raw).map((end) => (valid(end) ? end : "")))

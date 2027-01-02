@@ -15,6 +15,7 @@ The first version for use. Version 0.0.1 only held the name on npm.
   the start when the user adds them often, ranges for numbers and dates, and a place beside the
   records for a wide panel (`filterPlace`).
 - Keep the page, the order, the search and the filters in the address of the page (`urlState`).
+- Export the list as a CSV file (`canExport`).
 - Extra actions on a record, on the selected records and on the collection, with a question
   first when the action asks for one.
 - Associations: a list, an input that searches, a subform, and a nested panel.

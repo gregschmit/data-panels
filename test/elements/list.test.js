@@ -538,3 +538,121 @@ test("shows from the start a filter that the user adds often", async () => {
   const again = await mount("/api/users", config)
   assert.equal(again.querySelector(".dp-filters"), null)
 })
+
+// Take the file that the panel gives to the user, in place of a download.
+function downloads(t) {
+  const files = []
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    files.push({ blob })
+    return "blob:test"
+  })
+  t.mock.method(URL, "revokeObjectURL", () => {})
+  t.mock.method(HTMLAnchorElement.prototype, "click", function () {
+    files.at(-1).name = this.download
+  })
+
+  return files
+}
+
+test("gives every page of the list, with its filters, as a CSV file", async (t) => {
+  const files = downloads(t)
+  const panel = await mount("/api/users", {
+    canExport: true,
+    listFields: ["id", "login", "age", "status"],
+    filterFields: ["status"],
+    pinnedFilters: true,
+    pagination: { pageSize: [5, 10] },
+  })
+  await change(panel, panel.querySelector(".dp-filters select"), "1")
+  assert.equal(count(panel), "5 of 14 Total")
+
+  let exported = null
+  panel.addEventListener("dp-export", (event) => (exported = event.detail.records))
+  mock.calls.length = 0
+  await click(panel, header(panel), "Export")
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    [
+      "/api/users?status=online&page=1&page_size=10",
+      "/api/users?status=online&page=2&page_size=10",
+    ],
+    "the largest page that the panel offers",
+  )
+  assert.equal(files[0].name, "users.csv")
+  const lines = (await files[0].blob.text()).trim().split("\r\n")
+  assert.equal(lines[0], "ID,Login,Age,Status")
+  // The mark that tells a spreadsheet that the text is UTF-8. `text()` leaves it out.
+  const bytes = new Uint8Array(await files[0].blob.arrayBuffer())
+  assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf])
+  assert.equal(lines.length, 15)
+  assert.ok(lines.slice(1).every((line) => line.endsWith(",Online")))
+  assert.equal(exported.length, 14)
+  assert.equal(rows(panel).length, 5, "the list on the screen stays")
+})
+
+test("gives the list that it has in the browser as a CSV file", async (t) => {
+  const files = downloads(t)
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    clientSide: true,
+    canExport: true,
+    title: "Les Employés",
+    fields: ["id", "login"],
+    pagination: { pageSize: 5 },
+  })
+  await change(panel, panel.querySelector(".dp-search"), "bob")
+  const requests = mock.calls.length
+  await click(panel, header(panel), "Export")
+
+  assert.equal(mock.calls.length, requests, "no request")
+  assert.equal(files[0].name, "les-employés.csv")
+  const lines = (await files[0].blob.text()).trim().split("\r\n")
+  assert.ok(lines.length > 6, "more than one page")
+  assert.ok(lines.slice(1).every((line) => line.includes("bob")))
+
+  // No button without the option.
+  panel.remove()
+  const plain = await mount("/api/users")
+  assert.equal(button(header(plain), "Export"), undefined)
+})
+
+test("counts the uses of a filter past text in the store that it cannot read", async () => {
+  const key = "data-panels:filters:/api/users"
+  const config = { filterFields: ["status", "login"] }
+
+  localStorage.setItem(key, "{")
+  const broken = await mount("/api/users", config)
+  await addFilter(broken, "Login")
+  assert.deepEqual(JSON.parse(localStorage.getItem(key)), { login: 1 })
+
+  // A count that is no whole number counts for nothing.
+  broken.remove()
+  localStorage.setItem(key, JSON.stringify({ login: [3], status: "9" }))
+  const odd = await mount("/api/users", config)
+  assert.equal(odd.querySelector(".dp-filters"), null)
+  await addFilter(odd, "Login")
+  assert.equal(JSON.parse(localStorage.getItem(key)).login, 1)
+})
+
+test("keeps one count of filter uses for the records of a nested resource", async () => {
+  const panel = await mount("/api/users/7/emails", { filterFields: ["email"] })
+  await addFilter(panel, "Email")
+
+  assert.equal(localStorage.key(0), "data-panels:filters:/api/users/*/emails")
+})
+
+test("finds the input of a new filter in a shadow tree", async () => {
+  const host = document.createElement("div")
+  const root = host.attachShadow({ mode: "open" })
+  document.body.append(host)
+  const panel = await mount("/api/users", { filterFields: ["login", "status"] })
+  root.append(panel)
+  await settle(panel)
+
+  await addFilter(panel, "Login")
+  assert.equal(root.activeElement, panel.querySelector("[data-filter=login] input"))
+  panel.querySelector("[data-action=remove-filter]").click()
+  await settle(panel)
+  assert.equal(root.activeElement, panel.querySelector(".dp-filter-add input"))
+})

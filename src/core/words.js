@@ -18,6 +18,7 @@ export const WORDS = {
   delete: "Delete",
   new: "New",
   refresh: "Refresh",
+  export: "Export",
   filter: "Filter",
   filterOn: "Filter (on)",
   help: "Help",

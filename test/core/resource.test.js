@@ -68,6 +68,7 @@ test("builds the fields from a schema, with the configuration on top", () => {
     update: false,
     delete: false,
     refresh: true,
+    export: false,
   })
   assert.equal(resource.endpoints.update.method, "PUT")
 })

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 import {
+  cleanFilter,
   cycleSort,
   formatSort,
   listQuery,
@@ -331,4 +332,60 @@ test("filters by a range in the browser", () => {
   assert.deepEqual(ids({ born: "2002-01-01.." }), [2])
   assert.deepEqual(ids({ seen: "2026-01-06..2026-01-06" }), [2], "the whole day, to its end")
   assert.deepEqual(ids({ seen: "..2026-01-06" }), [1, 2])
+})
+
+test("leaves out of a range what its inputs cannot show", () => {
+  const fields = buildResource(
+    mergeConfig({
+      src: "/a",
+      fieldConfig: {
+        age: { type: "integer", filter: "range" },
+        born: { type: "date", filter: "range" },
+        name: { filter: "range" },
+        status: {},
+      },
+      fields: ["age", "born", "name", "status"],
+    }),
+  ).fields
+
+  assert.equal(cleanFilter(fields.age, "30..40"), "30..40")
+  assert.equal(cleanFilter(fields.age, "-2.5..1e3"), "-2.5..1e3")
+  assert.equal(cleanFilter(fields.age, ".5"), ".5...5", "one value is both ends")
+  assert.equal(cleanFilter(fields.age, "bad..30"), "..30")
+  // `Number` takes these, and a number input does not.
+  assert.equal(cleanFilter(fields.age, " ..30"), "..30")
+  assert.equal(cleanFilter(fields.age, "0x10..Infinity"), "")
+  assert.equal(cleanFilter(fields.age, ".."), "")
+
+  assert.equal(cleanFilter(fields.born, "2024-02-29..2026-12-31"), "2024-02-29..2026-12-31")
+  assert.equal(cleanFilter(fields.born, "2026-02-29..2026-02-30"), "")
+  assert.equal(cleanFilter(fields.born, "0000-02-29..0001-01-01"), "..0001-01-01")
+  assert.equal(cleanFilter(fields.born, "0099-12-31..0100-01-01"), "0099-12-31..0100-01-01")
+  assert.equal(cleanFilter(fields.born, "yesterday..2026-1-5"), "")
+
+  // The type of this field is not known yet, and this one has no range.
+  assert.equal(cleanFilter(fields.name, "a..b"), "a..b")
+  assert.equal(cleanFilter(fields.status, "bad..30"), "bad..30")
+})
+
+test("sends the start of a day by the clock of that day", (t) => {
+  const zone = process.env.TZ
+  t.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)))
+  // In this zone, the first hour of October 8 was left out of the year 2000, and not of 2026.
+  process.env.TZ = "America/Sao_Paulo"
+
+  const seen = buildResource(
+    mergeConfig({
+      src: "/a",
+      filterFields: ["seen"],
+      fieldConfig: { seen: { type: "datetime", filter: "range" } },
+    }),
+  )
+  const sent = (raw) => Object.fromEntries(listQuery(seen, { ...state, filters: { seen: raw } }))
+
+  assert.deepEqual(sent("2026-10-08..2026-10-08"), {
+    seen_gte: "2026-10-08T03:00:00.000Z",
+    seen_lte: "2026-10-09T02:59:59.999Z",
+  })
+  assert.equal(new Date(sent("0099-06-01..").seen_gte).getFullYear(), 99)
 })

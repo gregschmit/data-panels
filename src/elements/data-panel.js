@@ -23,6 +23,7 @@ import {
   parseList,
   parseSort,
 } from "../core/list.js"
+import { toCsv } from "../core/csv.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { humanize, isBlank, summarize } from "../core/format.js"
 import { watchLive } from "../core/live.js"
@@ -729,16 +730,26 @@ export class DataPanel extends LitElement {
       this._search = state.search
     }
     const filters = Object.entries(state.filters)
-    const now = this._cleanFilters(filters.filter(([name]) => resource.filterFields.includes(name)))
+    const now = this._cleanFilters(
+      filters.filter(([name]) => resource.filterFields.includes(name) && !this._untyped(name)),
+    )
     if (now.length) {
       this._filters = Object.fromEntries(now)
       this._filtersOpen = true
     }
     const configured = waits ? this._config.filterFields || [] : []
-    const later = filters.filter(
-      ([name]) => !(name in resource.fields) && configured.includes(name),
+    this._heldFilters = Object.fromEntries(
+      filters.filter(([name]) => configured.includes(name) && this._untyped(name)),
     )
-    this._heldFilters = Object.fromEntries(later)
+  }
+
+  // With no schema, the first record tells the type of a field that the page gave no type. A
+  // filter of the address waits for it: the type decides what the filter sends.
+  _untyped(name) {
+    const field = this._resource.fields[name]
+    const typed = Boolean(this._config.fieldConfig?.[name]?.type)
+
+    return !field || (field.filter === "range" && !typed && !this._described() && !this._sampled)
   }
 
   // The filters of the address with values that their inputs can show.
@@ -859,6 +870,85 @@ export class DataPanel extends LitElement {
     }
 
     return { records, page: null }
+  }
+
+  /**
+   * Every record of the list with its search, its filters and its order: those of all pages.
+   *
+   * @returns {Promise<{records: object[], partial?: boolean} | {error: string}>}
+   */
+  async _loadAll() {
+    const resource = this._resource
+    const state = { ...this._listState(), page: 1, seenPageSize: null }
+    if (resource.clientSide) {
+      return { records: localList(this._all, resource, { ...state, pageSize: null }).records }
+    }
+
+    // The largest page that the panel offers, for the fewest requests.
+    const sizes = resource.pagination.pageSize
+    state.pageSize = sizes.length ? Math.max(...sizes) : null
+    const url = collectionUrl(resource)
+    let records = []
+    for (let number = 1; number <= MAX_PAGES; number++) {
+      const paged = { ...state, page: number }
+      let query
+      try {
+        query = listQuery(resource, paged)
+      } catch (error) {
+        return { error: error?.message || String(error) }
+      }
+      const result = await this._request(url, { query })
+      if (!result.ok) {
+        return { error: result.error }
+      }
+      const list = parseList(result.data, resource, paged)
+      if (!("records" in list)) {
+        return { error: list.error ?? this._t("expectedList") }
+      }
+
+      records = records.concat(list.records)
+      if (!list.page?.hasNext || !list.records.length) {
+        return { records }
+      }
+    }
+
+    return { records, partial: true }
+  }
+
+  // Give the list to the user as a CSV file.
+  async _export() {
+    const setupId = this._setupId
+    const resource = this._resource
+    this._busy = true
+    const list = await this._loadAll()
+    if (setupId !== this._setupId) {
+      return
+    }
+    this._busy = false
+    if ("error" in list) {
+      this._alert = { type: "error", message: list.error }
+      return
+    }
+    if (list.partial) {
+      const message = this._t("tooMany", { count: list.records.length })
+      this._alert = { type: "warning", message }
+    }
+
+    // The mark at the start tells a spreadsheet that the text is UTF-8.
+    const file = new Blob(["\uFEFF", toCsv(resource, list.records)], {
+      type: "text/csv;charset=utf-8",
+    })
+    const name = String(resource.title)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-|-$/g, "")
+    const link = document.createElement("a")
+    link.href = URL.createObjectURL(file)
+    link.download = `${name || "records"}.csv`
+    link.click()
+    // The browser has the file by the time that it is idle again.
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    this._emit("dp-export", { records: list.records })
   }
 
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
@@ -1365,11 +1455,19 @@ export class DataPanel extends LitElement {
    */
   _filterUses(change = null) {
     const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
-    const key = `data-panels:filters:${name || this._resource.url}`
+    // The key of a record in the path is no part of the name: each record of a nested resource
+    // would have a count of its own.
+    const path = this._resource.url.replace(/\/[^/]*\d[^/]*(?=\/|$)/g, "/*")
+    const key = `data-panels:filters:${name || path}`
     // A browser can refuse the store, for example in a private window.
     try {
-      const stored = JSON.parse(localStorage.getItem(key))
-      const uses = isObject(stored) ? stored : {}
+      let uses = {}
+      try {
+        const stored = JSON.parse(localStorage.getItem(key))
+        uses = isObject(stored) ? stored : {}
+      } catch {
+        // Text that is no JSON: the next count writes over it.
+      }
       if (change) {
         change(uses)
         localStorage.setItem(key, JSON.stringify(uses))
@@ -1386,7 +1484,7 @@ export class DataPanel extends LitElement {
     this._frequentFilters =
       limit > 0
         ? Object.entries(this._filterUses())
-            .filter(([, count]) => count >= limit)
+            .filter(([, count]) => Number.isInteger(count) && count >= limit)
             .map(([name]) => name)
         : []
   }
@@ -1413,14 +1511,15 @@ export class DataPanel extends LitElement {
   _filterNode(name = null) {
     const id = name === null ? `${this._uid}-addfilter` : `${this._uid}-filter-${name}`
 
-    return document.getElementById(id)
+    // The panel can be in a shadow tree, which the document does not search.
+    return this.getRootNode().getElementById?.(id) ?? null
   }
 
   async _addFilter(name) {
     this._addedFilters = [...this._addedFilters.filter((item) => item !== name), name]
     this._filterAdd = { text: "", open: false }
     if (this._resource.frequentFilters > 0) {
-      this._filterUses((uses) => (uses[name] = (Number(uses[name]) || 0) + 1))
+      this._filterUses((uses) => (uses[name] = Number.isInteger(uses[name]) ? uses[name] + 1 : 1))
     }
     await this.updateComplete
     this._filterNode(name)?.focus()
@@ -3095,6 +3194,16 @@ export class DataPanel extends LitElement {
                   icon: "refresh",
                   action: "refresh",
                   onClick: () => this.refresh(),
+                })
+              : nothing
+          }
+          ${
+            resource.can.export && loaded && !this._isSingular
+              ? this._button({
+                  label: this._t("export"),
+                  icon: "download",
+                  action: "export",
+                  onClick: () => this._export(),
                 })
               : nothing
           }

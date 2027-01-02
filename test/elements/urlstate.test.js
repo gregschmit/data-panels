@@ -238,3 +238,35 @@ test("forgets with Clear a filter of the address that waits for its field", asyn
   assert.equal(sent(), "GET /api/users")
   assert.equal(location.search, "")
 })
+
+test("holds a range of the address until a record tells the type of its field", async () => {
+  const config = {
+    schema: false,
+    urlState: "p",
+    fields: ["id", "login", "age", "created_at"],
+    filterFields: ["age", "created_at"],
+    fieldConfig: { age: { filter: "range" }, created_at: { filter: "range" } },
+  }
+  history.replaceState(
+    null,
+    "",
+    "/?p.filter.age=bad..30&p.filter.created_at=2026-01-01..2026-01-03",
+  )
+  const panel = await mount("/api/users", config)
+
+  // The first request has no filter. The second has the ends as the types ask for them.
+  const [first, second] = mock.calls.map((call) => new URL(call.path, location.href).searchParams)
+  assert.equal(mock.calls.length, 2)
+  assert.equal([...first.keys()].length, 0)
+  assert.deepEqual(Object.fromEntries(second), {
+    age_lte: "30",
+    created_at_gte: new Date(2026, 0, 1).toISOString(),
+    created_at_lte: new Date(2026, 0, 3, 23, 59, 59, 999).toISOString(),
+  })
+  assert.equal(panel.querySelector("[data-filter=age] input").value, "")
+  assert.equal(location.search, "?p.filter.age=..30&p.filter.created_at=2026-01-01..2026-01-03")
+
+  // A refresh asks for the same records.
+  await panel.refresh()
+  assert.equal(mock.calls.at(-1).path, mock.calls.at(-2).path)
+})
