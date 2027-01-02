@@ -244,7 +244,9 @@ function describedLabels(text) {
 
 function fieldOptions(doc, property) {
   const alternatives = [...(property.oneOf || []), ...(property.anyOf || [])]
-  const constants = alternatives.filter((item) => item && "const" in item)
+  const constants = alternatives.filter(
+    (item) => item && typeof item === "object" && "const" in item,
+  )
   if (constants.length) {
     return constants.map((item) => ({ value: item.const, label: item.title ?? String(item.const) }))
   }
@@ -271,7 +273,9 @@ function fieldOptions(doc, property) {
 
 /** @returns {SchemaField} */
 function schemaField(doc, name, rawProperty, required) {
-  const property = deref(doc, rawProperty) || {}
+  // A schema can be `true` or `false` in place of an object: it says nothing about the field.
+  const found = deref(doc, rawProperty)
+  const property = found && typeof found === "object" ? found : {}
   const field = { type: fieldType(property) }
 
   if (property.title) field.label = property.title

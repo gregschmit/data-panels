@@ -317,6 +317,30 @@ test("takes the input of a field from a write when the read does not give one", 
   assert.equal(fields.level.inputOptions, undefined, "a choice is not a text input")
 })
 
+test("reads a field whose schema is true or false, in place of an object", () => {
+  const read = {
+    type: "object",
+    properties: { id: { type: "integer" }, note: { type: "string" }, extra: true },
+  }
+  const write = {
+    type: "object",
+    properties: { note: true, mixed: { anyOf: [true, { type: "string" }] }, never: false },
+  }
+  const doc = document(
+    {
+      "/notes": { get: ok("Note"), post: { ...ok("Note"), requestBody: body("NoteWrite") } },
+      "/notes/{id}": { get: ok("Note") },
+    },
+    { Note: read, NoteWrite: write },
+  )
+  const { fields } = describeOpenAPI(doc, "/notes")
+
+  assert.deepEqual(Object.keys(fields), ["id", "note", "extra", "mixed", "never"])
+  assert.deepEqual(fields.note, { type: "string" })
+  assert.equal(fields.extra.type, "string")
+  assert.equal(fields.mixed.writeOnly, true)
+})
+
 test("names the fields that each write takes", () => {
   const properties = (...names) => ({
     type: "object",
