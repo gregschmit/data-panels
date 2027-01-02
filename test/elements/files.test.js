@@ -719,7 +719,39 @@ test("shows the images that the user chose, below the input", async (t) => {
   choose(form, "pages", file("d", "d.gif", "image/gif"))
   change()
   assert.deepEqual(images(place), [["blob:test/3", "d.gif"]])
+
+  // The address of an image that did not load yet goes with the image. A browser that does
+  // not know the type of a file gives a blank: the name tells then.
+  gone.length = 0
+  choose(form, "pages", file("e", "e.PNG", ""), file("f", "f.txt", ""))
+  change()
+  assert.deepEqual(gone, ["blob:test/3"])
+  assert.deepEqual(images(place), [["blob:test/4", "e.PNG"]])
   choose(form, "pages")
   change()
   assert.deepEqual(images(place), [])
+})
+
+test("shows the files as a list when no image has an address to load", async () => {
+  const pages = [
+    { filename: "script.png", url: "javascript:alert(1)" },
+    { filename: "notes.txt", url: "/files/12" },
+  ]
+  const answer = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method !== "GET") {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    Object.assign(body.results[0], { pages })
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/documents", { fetch: answer })
+
+  await click(panel, rows(panel)[0], "Show")
+  const shown = panel.querySelector(".dp-view-row .dp-show")
+  assert.equal(shown.querySelector(".dp-files-shown"), null)
+  assert.equal(shown.querySelector("img"), null)
+  assert.match(text(shown), /script\.png, notes\.txt/)
 })

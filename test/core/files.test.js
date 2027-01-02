@@ -64,6 +64,10 @@ test("sees no file in a value that names none", () => {
   assert.deepEqual(fileRefs({ id: 0, name: "zero.txt" }), [
     { name: "zero.txt", url: null, id: 0, type: null },
   ])
+  // A file with only a key has the key for its name. A key is a number or a text.
+  assert.deepEqual(fileRefs({ id: 9 }), [{ name: "9", url: null, id: 9, type: null }])
+  assert.deepEqual(fileRefs([{ id: {} }, { id: true }, { signed_id: "  " }]), [])
+  assert.equal(fileRefs({ id: [1], signed_id: "abc", name: "a.txt" })[0].id, "abc")
 
   // So a write that replaces the record does not send a blank key for the file.
   const { fields } = resourceOf({ file: { type: "file" } })
@@ -94,6 +98,10 @@ test("knows a file that is an image", () => {
   assert.deepEqual(image({ filename: "scan", content_type: "image/png" }), [true])
   assert.deepEqual(image({ filename: "a.png", contentType: "application/pdf" }), [false])
   assert.deepEqual(image({ filename: "a.png", content_type: "" }), [true])
+  // A type of spaces, or one that is no text, tells nothing.
+  assert.deepEqual(image({ filename: "a.png", content_type: "   " }), [true])
+  assert.deepEqual(image({ filename: "a", content_type: 42, contentType: "image/png" }), [true])
+  assert.equal(fileRefs({ filename: "a", content_type: " image/png " })[0].type, "image/png")
   assert.equal(fileRefs({ filename: "a", content_type: "IMAGE/GIF" })[0].type, "IMAGE/GIF")
   assert.equal(fileRefs({ filename: "a", content_type: 5 })[0].type, null)
   // A type alone names no file.
@@ -501,6 +509,14 @@ test("gives its form to the file of a record inside the write", async () => {
     emails_attributes: [{ id: "3", scan: "stored-hi.txt" }, { scan: "stored-hi.txt" }, null],
   })
   assert.deepEqual(seen, ["bob@example.com", null])
+
+  // A value of the owner that is no record is not the record of a file.
+  const odd = { emails: ["3", 3, null, ["3"], { id: 3, email: "the@example.com" }] }
+  const named = { key: "emails_attributes", fields: own, pk: "id", name: "emails" }
+  seen.length = 0
+  await encodeUploads({ emails_attributes: [{ id: 3, scan: hi }] }, [], odd, [named])
+  await encodeUploads({ emails_attributes: [{ id: 3, scan: hi }] }, [], { emails: "3" }, [named])
+  assert.deepEqual(seen, ["the@example.com", null])
 
   // One record, and no record.
   const one = { ...emails, key: "email_attributes" }

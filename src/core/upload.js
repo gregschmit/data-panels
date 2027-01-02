@@ -151,15 +151,17 @@ async function encodeRecord(values, fields, record, subforms) {
   const result = await encodeFiles(values, fields, record)
 
   for (const { key, fields: own, pk, records, name, subforms: inner = [] } of subforms) {
-    const list = records ?? [].concat((name && record?.[name]) ?? [])
+    // An API can give a value that is no record where its records are.
+    const isRecord = (item) => Boolean(item) && typeof item === "object" && !Array.isArray(item)
+    const list = (records ?? [].concat((name && record?.[name]) ?? [])).filter(isRecord)
     const encode = (item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) {
+      if (!isRecord(item)) {
         return item
       }
 
       const id = item[pk]
       const blank = id === null || id === undefined || id === ""
-      const old = blank ? null : list.find((one) => String(one?.[pk]) === String(id))
+      const old = blank ? null : list.find((one) => String(one[pk]) === String(id))
 
       return encodeRecord(item, own, old ?? null, inner)
     }

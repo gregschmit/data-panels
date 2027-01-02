@@ -123,7 +123,7 @@ function renderFile(file, preview = false) {
  */
 function renderFiles(field, value, detail) {
   const files = fileRefs(value)
-  if (detail && field.preview && files.some((file) => file.url !== null && isImage(file))) {
+  if (detail && field.preview && files.some((file) => linkUrl(file.url) && isImage(file))) {
     return html`<div class="dp-files-shown">${files.map((file) => renderFile(file, true))}</div>`
   }
 
@@ -138,9 +138,15 @@ function showChosen(event) {
     return
   }
 
+  // An image that did not load yet still has its address.
+  for (const old of place.querySelectorAll("img")) {
+    URL.revokeObjectURL(old.src)
+  }
+
   const images = []
   for (const file of input.files ?? []) {
-    if (!file.type.startsWith("image/")) {
+    // A browser that does not know the type of a file gives a blank.
+    if (!isImage({ name: file.name, url: null, id: null, type: file.type || null })) {
       continue
     }
 

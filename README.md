@@ -782,10 +782,10 @@ A record gives a file as its address (`"/media/a.png"`), or as an object with a 
 address: `{ filename, url }` or `{ name, url }`. The object can also have the key that the API
 knows the file by (`signed_id` or `id`). The link opens only an `http` or `https` address.
 
-A file that is an image shows above its name in the detail view, and in the form: the files
-that the record has, and the images that the user chose in the input. The panel knows an image
-by its media type when the object has one (`content_type`), else by the end of its name or of
-its address (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.svg` and others). The browser loads
+A file that is an image shows above its name in the detail view and in the form. The form also
+shows the images that the user chose, below the input. The panel knows an image by its media
+type when the object has one (`content_type` or `contentType`), else by the end of its name or
+of its address (`.png`, `.jpg`, `.gif`, `.webp`, `.avif`, `.svg` and others). The browser loads
 the image from its address as it loads any image of the page, with its cookies and without the
 headers of the panel. An image that does not come shows nothing: the link stays. For a field
 whose images must not load, set `preview: false`.

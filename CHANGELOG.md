@@ -7,11 +7,14 @@
 - `partNames: "brackets"` gives the parts of a write that has a file the names that Rails and
   PHP read: `tags[]`, `emails_attributes[0][address]`. A record of a subform can then have a
   file that goes as a part of the form.
+- A subform has an input for a file of its records, when the write has a place for the file:
+  as a value of JSON (`upload: "base64"`, `"rrf"` or a function), or as a part with
+  `partNames: "brackets"`.
 - A write that replaces the record (`PUT`) has the records of a subform with `replace` also
   when the user changed none of them. In 0.1.0 the write had the list only after a change.
 - A file that is an image shows above its name in the detail view and in the form, and the
-  input of a file shows the images that the user chose. `preview: false` of a field leaves the
-  link only.
+  form shows the images that the user chose, below the input. `preview: false` of a field
+  leaves the link only.
 - A field of the type `markdown` or `html` holds rich text. The table shows its first words,
   and the detail view shows the text with its marks. The panel reads Markdown itself, and it
   cleans the HTML of an API before it shows it: no script, no handler, no address that runs a
@@ -100,8 +103,6 @@
   Storage, or as what a function of the page gives. The panel knows the attachments of Rails
   REST Framework, a `binary` format in OpenAPI, and the file fields of Django REST Framework.
   It also reads the form of a write (`multipart/form-data`) that stands beside its JSON.
-- A subform has an input for a file of its records, when the write carries the file as a value
-  of JSON (`upload: "base64"`, `"rrf"` or a function).
 - The panel reads the words that stand beside a `$ref` in OpenAPI 3.1, such as a title or
   `readOnly`.
 - In the list of the Columns button, a drag of the handle of a row moves the column.
