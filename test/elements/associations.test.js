@@ -502,12 +502,22 @@ test("makes the records of a subform with a new record, and shows their errors",
   fill(form, "login", "zoe")
   await click(panel, form, "Add Email")
 
-  // The server refuses an email with no address.
+  // The server refuses an email with no address. It names the field and not the record, as
+  // Rails does. The user made one record, so the error is of that record.
   await submit(panel, form)
   assert.equal(sent(), "POST /api/users")
-  assert.equal(text(form.querySelector("[data-dp-sub] .dp-invalid-text")), "Email: can't be blank")
+  const list = form.querySelector("[data-dp-sub]")
+  assert.equal(text(subItems(form)[0].querySelector(".dp-invalid-text")), "can't be blank")
+  assert.ok(!list.querySelector(":scope > .dp-invalid-text"))
 
-  fill(subItems(form)[0], "email", "zoe@example.com")
+  // With two new records, the panel cannot tell which one it is.
+  await click(panel, form, "Add Email")
+  fill(subItems(form)[1], "email", "zoe@example.com")
+  await submit(panel, form)
+  assert.equal(text(list.querySelector(":scope > .dp-invalid-text")), "Email: can't be blank")
+  assert.ok(!subItems(form).some((item) => item.querySelector(".dp-invalid-text")))
+
+  await click(panel, subItems(form)[0], "Remove")
   await submit(panel, form)
   assert.deepEqual(mock.calls.findLast((call) => call.method === "POST").body, {
     login: "zoe",

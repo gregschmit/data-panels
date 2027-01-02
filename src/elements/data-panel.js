@@ -3393,6 +3393,8 @@ export class DataPanel extends LitElement {
       // The records of the write, each with the number of its form.
       const list = []
       const add = (item, data) => list.push({ uid: item.uid, data })
+      // The records that the user made or changed, by the number of their form.
+      const edited = []
       let changed = false
 
       for (const item of items) {
@@ -3414,6 +3416,9 @@ export class DataPanel extends LitElement {
 
         const touched = !item.record || Object.keys(delta.body).length > 0
         changed ||= touched
+        if (touched) {
+          edited.push(item.uid)
+        }
         if (!item.record) {
           add(item, { ...delta.body, ...sub.createValues })
         } else if (replace) {
@@ -3426,7 +3431,9 @@ export class DataPanel extends LitElement {
         }
       }
 
-      this._pickers.get(id).sent = []
+      const picker = this._pickers.get(id)
+      picker.sent = []
+      picker.edited = []
       if (!changed) {
         continue
       }
@@ -3435,7 +3442,8 @@ export class DataPanel extends LitElement {
       const sent = association.many ? list : [].concat(one ?? [])
       body[param] = association.many ? sent.map((entry) => entry.data) : (one?.data ?? null)
       // The API names a record with an error by its place in the write.
-      this._pickers.get(id).sent = sent.map((entry) => entry.uid)
+      picker.sent = sent.map((entry) => entry.uid)
+      picker.edited = edited
     }
 
     return { body, errors }
@@ -3445,6 +3453,10 @@ export class DataPanel extends LitElement {
    * Give the errors of the API for the records of a subform to the forms of those records. The
    * API names a record by its place in the write: `emails.0.email`, `emails[0].email` or
    * `emails_attributes.0.email`. The form names it by its own number: `emails.#3.email`.
+   *
+   * Rails names the field and not the record (`emails.email`), unless the association has
+   * `index_errors`. Such an error is of the record that the user made or changed, when that is
+   * one record. With more, it stays above the records.
    *
    * @param {Field[]} fields  The fields of the form.
    * @param {*} key  The key of the form's view.
@@ -3474,8 +3486,9 @@ export class DataPanel extends LitElement {
         const [, a, b, path] = rest.match(/^(?:\.(\d+)|\[(\d+)\])\.(.+)$/) || []
         const tail = path ?? rest.replace(/^\./, "")
         // One record needs no place. An error of the whole list belongs to no record.
-        const one = association.many || !tail ? undefined : sent[0]
-        const uid = path ? sent[Number(a ?? b)] : one
+        const edited = picker.edited || []
+        const only = association.many ? (edited.length === 1 ? edited[0] : undefined) : sent[0]
+        const uid = path ? sent[Number(a ?? b)] : tail ? only : undefined
         const place = [field.name, uid === undefined ? null : `#${uid}`, tail || null]
         const target = place.filter((part) => part !== null).join(".")
 

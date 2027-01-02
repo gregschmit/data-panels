@@ -379,6 +379,12 @@ The form edits an association in one of three ways:
   of those records, as Rails REST Framework does for a `has_one` with
   `accepts_nested_attributes_for`.
 
+An error of a record of a subform shows at that record, when the API names the record by its
+place in the write: `emails[1].email`, or a list with the errors of each record, as Django REST
+Framework gives. Rails names only the field (`emails.email`), unless the association has
+`index_errors: :nested_attributes_order`. Without a place, the error is of the record that the
+user made or changed, when that is one record. With more, it shows above the records.
+
 ### Live updates
 
 With `live`, the panel keeps a connection to the server, and loads the records again when a

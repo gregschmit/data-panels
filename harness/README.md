@@ -30,7 +30,8 @@ place of the released gem.
   extensions). Pages, order, search and filters; create, update and delete with validation
   errors; the delete of many records in one request; extra actions; associations by a dropdown
   and by a search; nested panels by a filter and by a nested resource; subforms with nested
-  attributes; a singular resource; live updates over Action Cable.
+  attributes, and their errors with and without `index_errors`; a singular resource; live
+  updates over Action Cable.
 - **Django REST Framework.** The panel reads the `OPTIONS` metadata of DRF, then the OpenAPI
   document of drf-spectacular, then a configuration with no schema at all. Pages, order, search
   and filters; create, update and delete with validation errors; extra actions; associations by

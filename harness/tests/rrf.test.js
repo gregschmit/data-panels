@@ -328,7 +328,7 @@ test("shows the records of a has-many association in a nested panel", async () =
   }
 })
 
-test("makes, changes and removes the records of a subform with nested attributes", async () => {
+test("makes, changes and removes the records of a subform with nested attributes", async (t) => {
   const config = {
     fieldConfig: {
       emails: {
@@ -367,13 +367,37 @@ test("makes, changes and removes the records of a subform with nested attributes
   assert.equal(last("PATCH").body.emails_attributes.length, 2)
   assert.deepEqual(await emails(), ["first@example.com"])
 
-  // The server refuses an email with no address.
+  // The server refuses an email with no address. Rails names the field and not the record. The
+  // user made one record, so the error is of that record.
+  const problem = (item) => text(item.querySelector(".dp-invalid-text") ?? form)
   await click(panel, rows(panel)[0], "Edit")
   form = panel.querySelector(".dp-edit form")
   await click(panel, form, "Add Emails")
   await submit(panel, form)
   assert.equal(last("PATCH").status, 400)
-  assert.match(text(form.querySelector("[data-dp-sub] .dp-invalid-text")), /can't be blank/)
+  assert.deepEqual(JSON.parse(last("PATCH").answer).errors, { "emails.email": ["can't be blank"] })
+  assert.equal(problem(items(form)[1]), "can't be blank")
+
+  // With two new records, the panel cannot tell which one it is.
+  fill(items(form)[1], "email", "second@example.com")
+  await click(panel, form, "Add Emails")
+  await submit(panel, form)
+  assert.ok(!items(form).some((item) => item.querySelector(".dp-invalid-text")))
+  assert.match(
+    text(form.querySelector("[data-dp-sub] > .dp-invalid-text")),
+    /^Email: can't be blank$/,
+  )
+
+  // Rails can name the record by its place in the write. The panel then finds it.
+  await api("/harness/index_errors/order", { method: "POST" })
+  t.after(() => api("/harness/index_errors/none", { method: "POST" }))
+  await submit(panel, form)
+  assert.deepEqual(JSON.parse(last("PATCH").answer).errors, {
+    "emails[1].email": ["can't be blank"],
+  })
+  assert.ok(!form.querySelector("[data-dp-sub] > .dp-invalid-text"))
+  assert.ok(!items(form)[1].querySelector(".dp-invalid-text"))
+  assert.equal(problem(items(form)[2]), "can't be blank")
 })
 
 test("gives a subform to a has-one that the API takes only as nested attributes", async () => {

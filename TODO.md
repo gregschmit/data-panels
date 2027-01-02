@@ -38,8 +38,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Frameworks
 
-- [ ] Rails REST Framework: show the error of a nested record on that record. The API names the
-      field (`emails.email`) but not the record, unless the model sets `index_errors`.
 - [ ] Rails REST Framework: the application must load Active Storage, or each request fails
       (reported as gregschmit/rails-rest-framework#41). Take the `require` out of
       `harness/rrf/app.rb` when a release of the gem has the fix.

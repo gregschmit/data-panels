@@ -6,6 +6,8 @@
   panel loads only that record. With `{ id, record }` it sends no request.
 - Delete the selected records with one request, for an API that can (`endpoints.deleteMany`).
   The panel finds the request of Rails REST Framework with `bulk` by itself.
+- An error that names the field of a subform but not the record, as Rails gives by default,
+  shows at the record that the user made or changed, when that is one record.
 - In an OpenAPI document of a whole API, such as that of drf-spectacular, the panel finds the
   resource of a field that holds keys by the name of the field (`user`, `team_ids`). It shows
   the records in place of the keys, and the form lets the user choose them.

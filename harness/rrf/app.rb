@@ -172,6 +172,15 @@ Rails.application.routes.draw do
   end
   post "harness/hangup", to: hangup
 
+  # How Rails names the record of a nested error: not at all ("none"), or by its place in the
+  # write ("order").
+  index_errors = lambda do |env|
+    mode = env["action_dispatch.request.path_parameters"][:mode]
+    ActiveRecord.index_nested_attribute_errors = mode == "order" ? :nested_attributes_order : false
+    [ 204, {}, [] ]
+  end
+  post "harness/index_errors/:mode", to: index_errors
+
   rest_resource :api
 
   namespace :api do
