@@ -57,7 +57,11 @@ async function encodeFile(field, file, record) {
   return file
 }
 
-// A value that is one part of a form: not a list, and not a record.
+/**
+ * A value that is one part of a form: not a list, and not a record.
+ *
+ * @param {*} item
+ */
 const isPlain = (item) => item === null || typeof item !== "object" || isFile(item)
 
 /**
@@ -75,6 +79,10 @@ const isPlain = (item) => item === null || typeof item !== "object" || isFile(it
  */
 export function toFormData(body, names = "plain") {
   const data = new FormData()
+  /**
+   * @param {string} key
+   * @param {*} item
+   */
   const put = (key, item) => {
     if (isFile(item)) {
       data.append(key, item, item.name ?? "file")
@@ -84,8 +92,17 @@ export function toFormData(body, names = "plain") {
       data.append(key, typeof item === "object" ? JSON.stringify(item) : String(item))
     }
   }
+  /**
+   * @param {string} key
+   * @param {*[]} list
+   */
   const values = (key, list) => (list.length ? list : [null]).forEach((item) => put(key, item))
-  // A record with no value has no part: a blank part would be a text in the place of a record.
+  /**
+   * A record with no value has no part: a blank part would be a text in the place of a record.
+   *
+   * @param {string} key
+   * @param {*} value
+   */
   const walk = (key, value) => {
     if (isPlain(value)) {
       put(key, value)
@@ -118,15 +135,21 @@ export function toFormData(body, names = "plain") {
  * @property {string} key  The name of the records in the body.
  * @property {Field[]} fields  The fields of one record.
  * @property {string} pk  The field that has the key of a record.
- * @property {object[]} [records]  The records that the owner has now. Default: those that the
- *   record of the owner has under `name`.
+ * @property {Record<string, *>[]} [records]  The records that the owner has now. Default: those
+ *   that the record of the owner has under `name`.
  * @property {string} [name]  The name of the records in the record of the owner.
  * @property {Subform[]} [subforms]  The records in one of these records that can have files of
  *   their own.
  */
 
-// Give each file of a set of values the form of its field. A file with no field, such as one
-// of `createValues`, stays a file.
+/**
+ * Give each file of a set of values the form of its field. A file with no field, such as one
+ * of `createValues`, stays a file.
+ *
+ * @param {Record<string, *>} values
+ * @param {Field[]} fields
+ * @param {Record<string, *>|null} record
+ */
 async function encodeFiles(values, fields, record) {
   const result = { ...values }
   for (const [key, value] of Object.entries(result)) {
@@ -138,6 +161,7 @@ async function encodeFiles(values, fields, record) {
     const field = fields.find(
       (item) => item.type === "file" && (item.association?.param ?? item.name) === key,
     )
+    /** @param {*} item */
     const encode = (item) => (field && isFile(item) ? encodeFile(field, item, record) : item)
     result[key] = Array.isArray(value) ? await Promise.all(value.map(encode)) : await encode(value)
   }
@@ -145,15 +169,28 @@ async function encodeFiles(values, fields, record) {
   return result
 }
 
-// The values of one record of a write, with the files of its own fields and of the records
-// of its subforms in the form of their fields.
+/**
+ * The values of one record of a write, with the files of its own fields and of the records
+ * of its subforms in the form of their fields.
+ *
+ * @param {Record<string, *>} values
+ * @param {Field[]} fields
+ * @param {Record<string, *>|null} record
+ * @param {Subform[]} subforms
+ * @returns {Promise<Record<string, *>>}
+ */
 async function encodeRecord(values, fields, record, subforms) {
   const result = await encodeFiles(values, fields, record)
 
   for (const { key, fields: own, pk, records, name, subforms: inner = [] } of subforms) {
-    // An API can give a value that is no record where its records are.
+    /**
+     * An API can give a value that is no record where its records are.
+     *
+     * @param {*} item
+     */
     const isRecord = (item) => Boolean(item) && typeof item === "object" && !Array.isArray(item)
     const list = (records ?? [].concat((name && record?.[name]) ?? [])).filter(isRecord)
+    /** @param {*} item */
     const encode = (item) => {
       if (!isRecord(item)) {
         return item
@@ -190,7 +227,12 @@ async function encodeRecord(values, fields, record, subforms) {
 export async function encodeUploads(body, fields, record = null, subforms = [], names = "plain") {
   const result = await encodeRecord(body, fields, record, subforms)
 
-  // Only the names with brackets have a place for the file of a record inside the write.
+  /**
+   * Only the names with brackets have a place for the file of a record inside the write.
+   *
+   * @param {*} value
+   * @returns {boolean}
+   */
   const hasFile = (value) =>
     isFile(value) ||
     (names === "brackets" &&

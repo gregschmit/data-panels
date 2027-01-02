@@ -5,6 +5,7 @@ import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
+/** @param {number} number */
 function pad(number) {
   return String(number).padStart(2, "0")
 }
@@ -119,7 +120,11 @@ export function fromInput(field, raw, words) {
 
   const { options } = field
   if (options && field.multiple) {
-    return { value: JSON.parse(String(raw || "[]")).map((index) => options[index]?.value) }
+    return {
+      value: JSON.parse(String(raw || "[]")).map(
+        (/** @type {number} */ index) => options[index]?.value,
+      ),
+    }
   }
 
   if (field.options) {
@@ -225,13 +230,15 @@ function fileValue(field, input, before, all) {
  * @param {Field[]} fields  The editable fields of the form.
  * @param {Record<string, string|boolean|FileInput>} inputs  The current input values, by
  *   field name.
- * @param {object|null} record  The record under edit, or null for a new one.
+ * @param {Record<string, *>|null} record  The record under edit, or null for a new one.
  * @param {boolean} [all]  Send the unchanged values too, for an API that replaces the record.
  * @param {import("./words.js").Words} [words]  The `words` of the panel, for the errors.
  * @returns {{body: object, errors: Record<string, string[]>}}
  */
 export function readForm(fields, inputs, record, all = false, words = undefined) {
+  /** @type {Record<string, *>} */
   const body = {}
+  /** @type {Record<string, string[]>} */
   const errors = {}
 
   for (const field of fields) {
@@ -291,12 +298,22 @@ export function readForm(fields, inputs, record, all = false, words = undefined)
  * @property {Record<string, string[]>} fields
  */
 
+/**
+ * @param {*} value
+ * @returns {string[]}
+ */
 function messages(value) {
   return [].concat(value ?? []).filter((item) => typeof item === "string" && item)
 }
 
-// The errors under a key. An object, or a list of objects, holds the errors of nested records:
-// Django REST Framework answers that way. Their keys get the path, such as `emails.1.email`.
+/**
+ * The errors under a key. An object, or a list of objects, holds the errors of nested records:
+ * Django REST Framework answers that way. Their keys get the path, such as `emails.1.email`.
+ *
+ * @param {string} key
+ * @param {*} value
+ * @param {Record<string, string[]>} found
+ */
 function collect(key, value, found) {
   const list = messages(value)
   if (list.length) {

@@ -779,11 +779,16 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
+/** @param {string} method */
 function upper(method) {
   return String(method).toUpperCase()
 }
 
-// Options that hold a set of named parts. A later configuration changes parts, not the whole set.
+/**
+ * Options that hold a set of named parts. A later configuration changes parts, not the whole set.
+ *
+ * @type {Record<string, number>}
+ */
 const MERGED = {
   pagination: 2,
   endpoints: 2,
@@ -797,7 +802,20 @@ const MERGED = {
   resources: 1,
 }
 
-// Lay `over` on `base`, down to `depth` levels of plain objects.
+/**
+ * Lays one set of named parts on another.
+ *
+ * @typedef {(base: Record<string, *>, over: Record<string, *>) => Record<string, *>} Layer
+ */
+
+/**
+ * Lay `over` on `base`, down to `depth` levels of plain objects.
+ *
+ * @param {Record<string, *>} base
+ * @param {Record<string, *>} over
+ * @param {number} depth
+ * @returns {Record<string, *>}
+ */
 function layer(base, over, depth) {
   const result = { ...base }
   for (const [key, value] of Object.entries(over)) {
@@ -814,8 +832,13 @@ function layer(base, over, depth) {
   return result
 }
 
-// The entries of a later registry go after those of an earlier one, also an entry with an
-// address that the earlier one has: the last entry of a place wins (see `registered`).
+/**
+ * The entries of a later registry go after those of an earlier one, also an entry with an
+ * address that the earlier one has: the last entry of a place wins (see `registered`).
+ *
+ * @param {Record<string, Config>} base
+ * @param {Record<string, Config>} over
+ */
 function layerRegistry(base, over) {
   const result = { ...base }
   for (const [address, config] of Object.entries(over)) {
@@ -828,8 +851,13 @@ function layerRegistry(base, over) {
   return result
 }
 
-// The association of a field is a set of parts too: a panel can change one part of an
-// association that the page registered, and keep its address.
+/**
+ * The association of a field is a set of parts too: a panel can change one part of an
+ * association that the page registered, and keep its address.
+ *
+ * @param {Record<string, FieldConfig>} base
+ * @param {Record<string, FieldConfig>} over
+ */
 function layerFields(base, over) {
   const result = layer(base, over, MERGED.fieldConfig)
   for (const [name, field] of Object.entries(over)) {
@@ -859,6 +887,7 @@ function layerFields(base, over) {
  * @returns {Config}
  */
 export function layerConfig(...configs) {
+  /** @type {Record<string, *>} */
   const merged = {}
 
   for (const config of configs) {
@@ -872,7 +901,10 @@ export function layerConfig(...configs) {
         // Anything but an object leaves the set as it is.
         if (isObject(value)) {
           const base = merged[key] ?? {}
-          const put = { fieldConfig: layerFields, resources: layerRegistry }[key]
+          const put = /** @type {Record<string, Layer|undefined>} */ ({
+            fieldConfig: layerFields,
+            resources: layerRegistry,
+          })[key]
           merged[key] = put ? put(base, value) : layer(base, value, MERGED[key])
         }
       } else {
@@ -884,8 +916,12 @@ export function layerConfig(...configs) {
   return merged
 }
 
-// The place of a resource: its address with no query and no slash at the end. An address of
-// the page's own origin is only a path, so `/api/users` and the full URL of it are one place.
+/**
+ * The place of a resource: its address with no query and no slash at the end. An address of
+ * the page's own origin is only a path, so `/api/users` and the full URL of it are one place.
+ *
+ * @param {string} src
+ */
 function placeOf(src) {
   try {
     const here = globalThis.location?.href ?? "http://localhost"
@@ -901,7 +937,12 @@ function placeOf(src) {
 // A `{name}` mark in a registered address: it stands for one part of a path.
 const MARK = /\{[^/{}]*\}/g
 
-// The pattern of a registered address that has marks. Null when the address is no URL.
+/**
+ * The pattern of a registered address that has marks. Null when the address is no URL.
+ *
+ * @param {string} address
+ * @param {string} place
+ */
 function patternOf(address, place) {
   // A URL keeps this text as it is, and neither address has it: only a mark gives it.
   let any = "~any~"
@@ -930,6 +971,7 @@ export function registered(resources, src) {
   // entry of a place wins: the registry of a panel comes after that of the page, and the two
   // can spell one place in two ways.
   const entries = Object.entries(resources).filter(([, config]) => isObject(config))
+  /** @param {string} address */
   const marked = (address) => address.search(MARK) >= 0
   const found =
     entries.findLast(([address]) => !marked(address) && placeOf(address) === place) ??
@@ -944,6 +986,7 @@ export function registered(resources, src) {
   return config
 }
 
+/** @param {string} text */
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
@@ -993,7 +1036,11 @@ export function mergeConfig(...configs) {
   return /** @type {Merged} */ (merged)
 }
 
-// Guess a field's type from a value, for an API with no schema.
+/**
+ * Guess a field's type from a value, for an API with no schema.
+ *
+ * @param {*} value
+ */
 function inferType(value) {
   if (typeof value === "boolean") return "boolean"
   if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number"
@@ -1007,7 +1054,12 @@ function inferType(value) {
   return "string"
 }
 
-// The names in a list for a form, with the groups taken apart.
+/**
+ * The names in a list for a form, with the groups taken apart.
+ *
+ * @param {FieldList} list
+ * @returns {string[]}
+ */
 function flatten(list) {
   return list.flatMap((item) => (isObject(item) ? Object.values(item).flatMap(flatten) : [item]))
 }
@@ -1183,8 +1235,14 @@ function buildAssociation(name, type, found, given, sample) {
   }
 }
 
-// The configured actions, then those that the schema lists and the configuration does not name.
-// A configured action with the name of a listed one changes parts of it.
+/**
+ * The configured actions, then those that the schema lists and the configuration does not name.
+ * A configured action with the name of a listed one changes parts of it.
+ *
+ * @param {Action[]} configured
+ * @param {import("./openapi.js").ExtraAction[]} discovered
+ * @returns {Action[]}
+ */
 function mergeActions(configured, discovered) {
   const listed = new Map(discovered.map((action) => [action.name, action]))
   const names = new Set(configured.map((action) => action.name))
@@ -1192,24 +1250,36 @@ function mergeActions(configured, discovered) {
   return [
     ...configured.map((action) => ({ ...listed.get(action.name), ...action })),
     ...discovered.filter((action) => !names.has(action.name)),
-  ].filter((action) => !action.hidden)
+  ].filter((/** @type {Action} */ action) => !action.hidden)
 }
 
-// The groups of scopes. A list with no group in it is one group. In a list that has a group,
-// the scopes that are in no group make one, at the place of the first of them.
+/**
+ * The groups of scopes. A list with no group in it is one group. In a list that has a group,
+ * the scopes that are in no group make one, at the place of the first of them.
+ *
+ * @param {Merged} config
+ * @param {Record<string, string|null>} inflections
+ * @returns {ScopeGroup[]}
+ */
 function buildScopes(config, inflections) {
   const given = Array.isArray(config.scopes) ? config.scopes : []
+  /**
+   * @param {*} entry
+   * @returns {entry is ScopeGroupConfig}
+   */
   const isGroup = (entry) => isObject(entry) && Array.isArray(entry.scopes)
-  const loose = given.filter((entry) => !isGroup(entry))
+  const loose = given.filter(
+    /** @returns {entry is string|ScopeConfig} */ (entry) => !isGroup(entry),
+  )
   const groups = given
     .filter((entry, i) => isGroup(entry) || i === given.indexOf(loose[0]))
-    .map((entry) => (isGroup(entry) ? entry : { scopes: loose }))
+    .map(/** @returns {ScopeGroupConfig} */ (entry) => (isGroup(entry) ? entry : { scopes: loose }))
 
   const keys = new Set()
   return groups.flatMap((group, i) => {
     const names = new Set()
     const scopes = group.scopes
-      .map((scope) => (isObject(scope) ? scope : { name: scope }))
+      .map(/** @returns {ScopeConfig} */ (scope) => (isObject(scope) ? scope : { name: scope }))
       // A name is what tells the scopes of a group apart. A comma parts the names of a list.
       .filter(({ name }) => {
         const good = typeof name === "string" && name !== "" && !name.includes(",")
@@ -1237,7 +1307,7 @@ function buildScopes(config, inflections) {
     const multiple = Boolean(group.multiple)
     const everything = group.all ?? !multiple
     const all = everything === true ? phrase(config.words, "All") : everything || null
-    const wanted = [].concat(group.default ?? [])
+    const wanted = /** @type {string[]} */ ([]).concat(group.default ?? [])
     const initial = scopes.map((scope) => scope.name).filter((name) => wanted.includes(name))
     // With no choice for all the records, one scope is on.
     const one = initial.length || all !== null ? initial.slice(0, 1) : [scopes[0].name]
@@ -1254,8 +1324,14 @@ function buildScopes(config, inflections) {
   })
 }
 
-// Where the counts of the scopes come from (see the `scopeCounts` option).
+/**
+ * Where the counts of the scopes come from (see the `scopeCounts` option).
+ *
+ * @param {Merged["scopeCounts"]} given
+ * @returns {Resource["scopeCounts"]}
+ */
 function buildScopeCounts(given) {
+  /** @param {*} value */
   const text = (value) => (typeof value === "string" && value ? value : null)
   if (given === true) {
     return { each: true, src: null, key: null }
@@ -1314,7 +1390,8 @@ function buildScopeCounts(given) {
 /**
  * @param {Merged} config  From `mergeConfig`.
  * @param {ResourceSchema|null} [schema]
- * @param {object|null} [sample]  A record, to infer the fields when nothing else names them.
+ * @param {Record<string, *>|null} [sample]  A record, to infer the fields when nothing else names
+ *   them.
  * @returns {Resource}
  */
 export function buildResource(config, schema = null, sample = null) {
@@ -1490,8 +1567,12 @@ export function buildResource(config, schema = null, sample = null) {
   )
   // A write can take fewer fields than the others do. A field that the schema does not have
   // comes from the configuration, and stays.
+  /** @param {string} method */
   const takenBy = (method) => {
-    const taken = schema?.writable?.[method]
+    const taken = /** @type {Record<string, string[]|null>|undefined} */ (schema?.writable)?.[
+      method
+    ]
+    /** @param {string} name */
     const inBody = (name) => {
       if (!taken || !(name in schemaFields)) {
         return true
@@ -1611,7 +1692,12 @@ const RANGE_SUFFIXES = [
   ["_after", "_before"],
 ]
 
-// The two parameters that the schema lists for a range of this field.
+/**
+ * The two parameters that the schema lists for a range of this field.
+ *
+ * @param {string} name
+ * @param {string[]|null|undefined} queryParams
+ */
 function rangeParams(name, queryParams) {
   const pair = RANGE_SUFFIXES.find((suffixes) =>
     suffixes.every((suffix) => queryParams?.includes(name + suffix)),
@@ -1620,9 +1706,19 @@ function rangeParams(name, queryParams) {
   return pair ? pair.map((suffix) => name + suffix) : null
 }
 
-// A number or a date gets a range when the panel knows that the API takes one. In the browser,
-// every such field can have one. Rails REST Framework takes one for every field, but a number
-// there is more often one exact value.
+/**
+ * A number or a date gets a range when the panel knows that the API takes one. In the browser,
+ * every such field can have one. Rails REST Framework takes one for every field, but a number
+ * there is more often one exact value.
+ *
+ * @param {string} name
+ * @param {FieldType} type
+ * @param {Option[]|null} options
+ * @param {FieldConfig} fromConfig
+ * @param {Merged} config
+ * @param {ResourceSchema|null} schema
+ * @param {Association|null} association
+ */
 function fieldFilter(name, type, options, fromConfig, config, schema, association) {
   if (options) {
     return "value"
@@ -1646,8 +1742,13 @@ function fieldFilter(name, type, options, fromConfig, config, schema, associatio
   return known ? "range" : "value"
 }
 
-// An API that lists `offset` (or `cursor`) and no page number pages in that way: the
-// `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework, for two.
+/**
+ * An API that lists `offset` (or `cursor`) and no page number pages in that way: the
+ * `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework, for two.
+ *
+ * @param {Merged["pagination"]["params"]} params
+ * @param {ResourceSchema|null} schema
+ */
 function pageParams(params, schema) {
   const known = schema?.queryParams || []
   if (params.offset || params.cursor || known.includes(params.page)) {
@@ -1669,6 +1770,7 @@ function pageParams(params, schema) {
  * @returns {Record<string, string|null>}
  */
 export function inflectionsOf(config) {
+  /** @type {Record<string, string|null>} */
   const table = config.defaultInflections === false ? {} : { ...INFLECTIONS }
   for (const [word, text] of Object.entries(config.inflections || {})) {
     // A null stays in the table: a resource of a field gets the table, and must not take
@@ -1679,8 +1781,12 @@ export function inflectionsOf(config) {
   return table
 }
 
-// A name that the browser does not take, such as `en_US`, would make each number and each date
-// throw an error.
+/**
+ * A name that the browser does not take, such as `en_US`, would make each number and each date
+ * throw an error.
+ *
+ * @param {string|null} locale
+ */
 function validLocale(locale) {
   if (!locale) {
     return undefined
@@ -1708,12 +1814,23 @@ export function formFields(resource, list) {
     .filter((field) => field && !field.readonly)
 }
 
-/** The URL of the collection (or of a singular resource), or of an action under it. */
+/**
+ * The URL of the collection (or of a singular resource), or of an action under it.
+ *
+ * @param {Pick<Resource, "url"|"trailingSlash">} resource
+ * @param {string} [action]
+ */
 export function collectionUrl(resource, action = "") {
   return [resource.url, action].filter(Boolean).join("/") + (resource.trailingSlash ? "/" : "")
 }
 
-/** The URL of one record, or of an action under it. */
+/**
+ * The URL of one record, or of an action under it.
+ *
+ * @param {Pick<Resource, "url"|"trailingSlash">} resource
+ * @param {string|number} pk
+ * @param {string} [action]
+ */
 export function memberUrl(resource, pk, action = "") {
   const parts = [resource.url, encodeURIComponent(pk)]
   if (action) {
@@ -1723,7 +1840,14 @@ export function memberUrl(resource, pk, action = "") {
   return parts.join("/") + (resource.trailingSlash ? "/" : "")
 }
 
-/** False when the record itself refuses the action (see `actionPermissionField`). */
+/**
+ * False when the record itself refuses the action (see `actionPermissionField`).
+ *
+ * @param {*} resource  A `Resource`. The element gives the one that it holds, which its type lets
+ *   be null.
+ * @param {Record<string, *>|null|undefined} record
+ * @param {string} action
+ */
 export function recordPermits(resource, record, action) {
   if (!resource.actionPermissionField || !record) {
     return true
@@ -1737,7 +1861,8 @@ export function recordPermits(resource, record, action) {
  * In an object, each value is a template. A text that is one placeholder keeps the value's type.
  *
  * @param {*} template
- * @param {object} record
+ * @param {Record<string, *>} record
+ * @returns {*}
  */
 export function fillTemplate(template, record) {
   if (typeof template === "string") {
@@ -1757,6 +1882,7 @@ export function fillTemplate(template, record) {
   return template
 }
 
+/** @param {string} url */
 function originOf(url) {
   try {
     return new URL(url, globalThis.location?.href ?? "http://localhost").origin
@@ -1765,7 +1891,11 @@ function originOf(url) {
   }
 }
 
-// A path segment of "." or ".." makes a URL point at the directory, or above it.
+/**
+ * A path segment of "." or ".." makes a URL point at the directory, or above it.
+ *
+ * @param {string} url
+ */
 const dotSegments = (url) =>
   url
     .split(/[?#]/)[0]
@@ -1804,9 +1934,14 @@ function fillSrc(template, record) {
   return blank || dotSegments(src) !== dotSegments(template) ? null : src
 }
 
-// A value of a record as text, when it is one value: a text, a number or a boolean. A list or
-// an object is no part of an address, and no key of a record. Then, and for a value that the
-// record does not have, the text is empty.
+/**
+ * A value of a record as text, when it is one value: a text, a number or a boolean. A list or
+ * an object is no part of an address, and no key of a record. Then, and for a value that the
+ * record does not have, the text is empty.
+ *
+ * @param {Record<string, *>|null|undefined} record
+ * @param {string} name
+ */
 function ownText(record, name) {
   const value = record && Object.hasOwn(record, name) ? record[name] : null
   const one =
@@ -1870,7 +2005,7 @@ export function inheritedConfig(resource, src) {
  *
  * @param {Resource} resource
  * @param {Field} field
- * @param {object} record
+ * @param {Record<string, *>} record
  * @returns {Record<string, *>|null}
  */
 export function nestedConfig(resource, field, record) {

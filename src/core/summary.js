@@ -76,12 +76,17 @@ import { formatNumber, formatValue, isBlank } from "./format.js"
  * @property {Record<string, SummaryCell>} cells
  */
 
+/** @param {*} value */
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-// A number of a record, or NaN. A text can be a number: APIs send decimals that way. A text
-// of spaces is no zero, and a number with no end is none to calculate with.
+/**
+ * A number of a record, or NaN. A text can be a number: APIs send decimals that way. A text
+ * of spaces is no zero, and a number with no end is none to calculate with.
+ *
+ * @param {*} value
+ */
 function toNumber(value) {
   if (isBlank(value) || typeof value === "object" || String(value).trim() === "") {
     return NaN
@@ -91,19 +96,29 @@ function toNumber(value) {
   return Number.isFinite(number) ? number : NaN
 }
 
+/** @param {*[]} values */
 function numbers(values) {
   return values.map(toNumber).filter((number) => !Number.isNaN(number))
 }
 
-// Amounts such as 0.1 and 0.2 do not add up to 0.3 in binary. A number of JavaScript is good
-// for 15 digits.
+/**
+ * Amounts such as 0.1 and 0.2 do not add up to 0.3 in binary. A number of JavaScript is good
+ * for 15 digits.
+ *
+ * @param {number} number
+ */
 function round(number) {
   return Number(number.toPrecision(15))
 }
 
 const TIMES = ["date", "datetime", "time"]
 
-// The place of a value in the order of its column: a number, or a moment.
+/**
+ * The place of a value in the order of its column: a number, or a moment.
+ *
+ * @param {Field} field
+ * @param {*} value
+ */
 function rank(field, value) {
   if (!TIMES.includes(field.type)) {
     return toNumber(value)
@@ -115,8 +130,14 @@ function rank(field, value) {
   return new Date(text).getTime()
 }
 
-// The least value (`sign` -1), or the greatest. A moment stays as the API gave it, so that it
-// shows as the values of its column do.
+/**
+ * The least value (`sign` -1), or the greatest. A moment stays as the API gave it, so that it
+ * shows as the values of its column do.
+ *
+ * @param {*[]} values
+ * @param {Field} field
+ * @param {number} sign
+ */
 function extreme(values, field, sign) {
   let best = null
   let bestRank = NaN
@@ -149,6 +170,11 @@ const CALCS = {
     ).length,
 }
 
+/**
+ * @param {string} name
+ * @param {*} given  As the page gave it.
+ * @returns {SummaryCell|null}
+ */
 function buildCell(name, given) {
   const cell = { calc: null, key: null, label: null, format: null, render: null, content: null }
   if (given === true) {
@@ -163,7 +189,7 @@ function buildCell(name, given) {
       return null
     }
 
-    return { ...cell, calc: given }
+    return { ...cell, calc: /** @type {SummaryCalc} */ (given) }
   }
   if (!isObject(given)) {
     return null

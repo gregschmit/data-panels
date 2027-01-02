@@ -31,7 +31,7 @@ export function csvCell(field, value) {
 
 /**
  * @param {import("./resource.js").Resource} resource
- * @param {object[]} records
+ * @param {Record<string, *>[]} records
  * @param {string[]} [names]  The fields, in order. Default: those of the list that have a value
  *   in the record.
  * @returns {string}

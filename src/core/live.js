@@ -37,7 +37,7 @@
  * @property {string} url
  * @property {"websocket"|"sse"} type
  * @property {string[]} protocols
- * @property {Function|null} subscribe
+ * @property {(socket: WebSocket) => void} subscribe
  * @property {string[]} events
  * @property {boolean} withCredentials
  * @property {(data: *, panel: *) => boolean|LiveChange} changed
@@ -47,6 +47,7 @@
 // confirms a subscription is not one of them: a change can come before the subscription.
 const KEEP_ALIVE = ["ping", "pong", "heartbeat", "welcome"]
 
+/** @param {*} data */
 function isNews(data) {
   const type = data && typeof data === "object" ? (data.type ?? data.event) : null
 
@@ -66,8 +67,8 @@ export function normalizeLive(config) {
   const messages = /** @type {any[]} */ ([]).concat(given.subscribe ?? [])
   const subscribe =
     typeof given.subscribe === "function"
-      ? given.subscribe
-      : (socket) =>
+      ? /** @type {Live["subscribe"]} */ (given.subscribe)
+      : (/** @type {WebSocket} */ socket) =>
           messages.forEach((message) =>
             socket.send(typeof message === "string" ? message : JSON.stringify(message)),
           )
@@ -83,6 +84,7 @@ export function normalizeLive(config) {
   }
 }
 
+/** @param {string} text */
 function parse(text) {
   try {
     return JSON.parse(text)
@@ -106,7 +108,13 @@ export function liveUrl(live, base = globalThis.location?.href) {
   return url.href
 }
 
-// One connection. `ended` runs once, when the connection is gone for any reason.
+/**
+ * One connection. `ended` runs once, when the connection is gone for any reason.
+ *
+ * @param {Live} live
+ * @param {{opened: () => void, message: (data: *) => void, ended: () => void}} handlers
+ * @returns {() => void}  Call this to close the connection.
+ */
 function open(live, { opened, message, ended }) {
   let over = false
   const end = () => {
@@ -115,7 +123,11 @@ function open(live, { opened, message, ended }) {
       ended()
     }
   }
-  // A connection that is over can still give a message: a socket takes time to close.
+  /**
+   * A connection that is over can still give a message: a socket takes time to close.
+   *
+   * @param {MessageEvent} event
+   */
   const hear = (event) => over || message(parse(event.data))
 
   if (live.type === "sse") {

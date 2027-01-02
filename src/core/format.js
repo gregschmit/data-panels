@@ -5,10 +5,12 @@ import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
+/** @param {*} value */
 export function isBlank(value) {
   return value === null || value === undefined || value === ""
 }
 
+/** @param {Date} date */
 function isValidDate(date) {
   return !Number.isNaN(date.getTime())
 }
@@ -233,6 +235,7 @@ export const INFLECTIONS = {
  */
 export function humanize(name, inflections = INFLECTIONS) {
   // The form of a word that the table knows, also with a number after it: `oauth2`.
+  /** @param {string} word */
   const formOf = (word) => {
     const lower = word.toLowerCase()
     // A loop, because a pattern would try each start again in a long row of digits.
@@ -254,6 +257,7 @@ export function humanize(name, inflections = INFLECTIONS) {
   }
   // A capital starts a word: `lastReviewedOn`. A word that the table knows stays whole (`2FA`,
   // `OAuth`), and so does a row of capitals, up to the start of the next word: `apiURLValue`.
+  /** @param {string} part */
   const split = (part) =>
     formOf(part)
       ? [part]
@@ -305,6 +309,10 @@ export function summarize(field, record) {
 // The usual names of the field that names a record.
 const NAME_FIELDS = ["name", "title", "label", "display_name", "login", "username", "email"]
 
+/**
+ * @param {Field} field
+ * @param {Record<string, *>} record
+ */
 function summaryFields(field, record) {
   if (field.displayFields) {
     return field.displayFields
@@ -330,7 +338,11 @@ function summaryFields(field, record) {
  * @property {string|null} type  The media type of the file, when the API tells it.
  */
 
-// The last part of the path of a URL.
+/**
+ * The last part of the path of a URL.
+ *
+ * @param {string} url
+ */
 function lastPart(url) {
   const path = url.replace(/[?#].*$/, "").replace(/\/+$/, "")
   const last = path.slice(path.lastIndexOf("/") + 1) || url
@@ -383,9 +395,15 @@ export function fileRefs(value) {
         return []
       }
 
-      // A blank text says nothing, as a null does.
+      /**
+       * A blank text says nothing, as a null does.
+       *
+       * @param {*} value
+       */
       const said = (value) => (value === "" || value === undefined ? null : value)
+      /** @param {*} value */
       const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : null)
+      /** @param {*} value */
       const key = (value) => (typeof value === "number" ? value : text(value))
       const url = typeof item.url === "string" && item.url ? item.url : null
       const id = key(item.signed_id) ?? key(item.id)
@@ -427,6 +445,7 @@ export function isImage(file) {
  * @param {*} value
  * @param {{locale?: string, words?: import("./words.js").Words}} [resource]  The resource of the field, for its
  *   locale and its words.
+ * @returns {string}
  */
 export function formatValue(field, value, resource) {
   const locale = resource?.locale

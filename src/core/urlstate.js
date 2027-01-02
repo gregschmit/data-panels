@@ -27,12 +27,14 @@ const SCOPE = "scope"
  */
 export function readUrlState(search, prefix) {
   const params = new URLSearchParams(search)
+  /** @param {string} name */
   const number = (name) => {
     const value = Number(params.get(prefix + name))
 
     return Number.isInteger(value) && value >= 1 ? value : null
   }
 
+  /** @type {Record<string, string>} */
   const filters = {}
   for (const [name, value] of params) {
     if (name.startsWith(prefix + FILTER) && value !== "") {
@@ -40,6 +42,7 @@ export function readUrlState(search, prefix) {
     }
   }
 
+  /** @type {Record<string, string[]>} */
   const scopes = {}
   for (const [name, value] of params) {
     const key = name.slice(prefix.length + SCOPE.length + 1)
@@ -69,10 +72,12 @@ export function readUrlState(search, prefix) {
  */
 export function writeUrlState(search, prefix, state) {
   const params = new URLSearchParams(search)
-  const scopes = Object.entries(state.scopes ?? {}).map(([key, names]) => [
-    key ? `${SCOPE}.${key}` : SCOPE,
-    names ? names.join(",") : null,
-  ])
+  const scopes = Object.entries(state.scopes ?? {}).map(
+    /** @returns {[string, string|null]} */ ([key, names]) => [
+      key ? `${SCOPE}.${key}` : SCOPE,
+      names ? names.join(",") : null,
+    ],
+  )
   const own = ["page", "size", "sort", "search", "show", ...scopes.map(([name]) => name)].map(
     (name) => prefix + name,
   )
@@ -82,7 +87,12 @@ export function writeUrlState(search, prefix, state) {
     }
   }
 
-  const set = (name, value) => value !== null && params.set(prefix + name, value)
+  /**
+   * @param {string} name
+   * @param {string|number|null} value  The address takes a number as its text.
+   */
+  const set = (name, value) =>
+    value !== null && params.set(prefix + name, /** @type {string} */ (value))
   set("page", state.page)
   set("size", state.pageSize)
   set("sort", state.sort)

@@ -79,7 +79,11 @@ import { humanize, INFLECTIONS } from "./format.js"
 
 const METHODS = ["get", "post", "put", "patch", "delete"]
 
-// Types outside of JSON Schema that servers send anyway (Rails column types, for example).
+/**
+ * Types outside of JSON Schema that servers send anyway (Rails column types, for example).
+ *
+ * @type {Record<string, string>}
+ */
 const TYPE_ALIASES = {
   bigint: "integer",
   float: "number",
@@ -105,6 +109,7 @@ const FIELD_TYPES = new Set([
   "array",
 ])
 
+/** @type {Record<string, FieldType>} */
 const STRING_FORMATS = {
   date: "date",
   "date-time": "datetime",
@@ -114,15 +119,23 @@ const STRING_FORMATS = {
   html: "html",
 }
 
-// A text that says what it holds (`contentMediaType` of JSON Schema).
+/**
+ * A text that says what it holds (`contentMediaType` of JSON Schema).
+ *
+ * @type {Record<string, FieldType>}
+ */
 const MEDIA_TYPES = { "text/markdown": "markdown", "text/html": "html" }
 
 // An address is not a sentence, and only the API decides if it is valid: an input of the type
 // `email` or `url` keeps the user from saving a record whose old value the browser refuses.
 const ADDRESS = { autocapitalize: "off", autocorrect: "off", spellcheck: "false" }
 
-// The input of a form for a text with one of these formats. A phone shows the keyboard for it,
-// and a password does not show.
+/**
+ * The input of a form for a text with one of these formats. A phone shows the keyboard for it,
+ * and a password does not show.
+ *
+ * @type {Record<string, Record<string, string>>}
+ */
 export const INPUT_OPTIONS = {
   email: { inputmode: "email", ...ADDRESS },
   uri: { inputmode: "url", ...ADDRESS },
@@ -130,11 +143,16 @@ export const INPUT_OPTIONS = {
   password: { type: "password", autocomplete: "new-password" },
 }
 
+/** @param {*} doc */
 export function isOpenAPI(doc) {
   return Boolean(doc && typeof doc === "object" && doc.openapi && doc.paths)
 }
 
-// The path of a URL, with no origin, query or trailing slash.
+/**
+ * The path of a URL, with no origin, query or trailing slash.
+ *
+ * @param {string} url
+ */
 function pathOf(url) {
   return url
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "")
@@ -142,13 +160,20 @@ function pathOf(url) {
     .replace(/\/+$/, "")
 }
 
-// Follow `$ref` pointers within the document.
+/**
+ * Follow `$ref` pointers within the document.
+ *
+ * @param {Record<string, *>} doc
+ * @param {*} node
+ * @param {number} [depth]
+ * @returns {*}
+ */
 function deref(doc, node, depth = 0) {
   if (!node || typeof node.$ref !== "string" || depth > 10) {
     return node
   }
 
-  const target = node.$ref
+  const target = /** @type {string} */ (node.$ref)
     .replace(/^#\//, "")
     .split("/")
     .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
@@ -162,7 +187,12 @@ function deref(doc, node, depth = 0) {
   return more ? { ...found, ...beside } : found
 }
 
-// The JSON schema of a request body or of a response.
+/**
+ * The JSON schema of a request body or of a response.
+ *
+ * @param {Record<string, *>} doc
+ * @param {*} holder
+ */
 function contentSchema(doc, holder) {
   const content = deref(doc, holder)?.content
   if (!content) {
@@ -176,6 +206,10 @@ function contentSchema(doc, holder) {
   return deref(doc, media?.schema) || null
 }
 
+/**
+ * @param {Record<string, *>} doc
+ * @param {*} operation
+ */
 function successSchema(doc, operation) {
   const responses = operation?.responses || {}
   const code = Object.keys(responses).find((key) => /^2\d\d$/.test(key))
@@ -200,8 +234,16 @@ const PAGE_KEYS = new Set([
   "pagination",
 ])
 
-// Find the schema of one record. The input can be the record or a list of them. With `paged`
-// (the answer of a list request), it can also be a page of them.
+/**
+ * Find the schema of one record. The input can be the record or a list of them. With `paged`
+ * (the answer of a list request), it can also be a page of them.
+ *
+ * @param {Record<string, *>} doc
+ * @param {*} schema
+ * @param {boolean} [paged]
+ * @param {number} [depth]
+ * @returns {*}  The schema, or null.
+ */
 function recordSchema(doc, schema, paged = false, depth = 0) {
   schema = deref(doc, schema)
   if (!schema || depth > 5) {
@@ -209,8 +251,9 @@ function recordSchema(doc, schema, paged = false, depth = 0) {
   }
 
   if (Array.isArray(schema.allOf)) {
+    /** @type {Record<string, *>[]} */
     const parts = schema.allOf
-      .map((part) => recordSchema(doc, part, paged, depth + 1))
+      .map((/** @type {*} */ part) => recordSchema(doc, part, paged, depth + 1))
       .filter(Boolean)
     return {
       properties: Object.assign({}, ...parts.map((part) => part.properties)),
@@ -246,6 +289,9 @@ function recordSchema(doc, schema, paged = false, depth = 0) {
  * A schema can keep its type one level down: beside a null in `anyOf` (Pydantic does this for
  * a value that can be null), or alone in `allOf` (the way of OpenAPI 3.0 to add a word to a
  * `$ref`). Give that one schema, with what the outer schema adds to it.
+ *
+ * @param {Record<string, *>} doc
+ * @param {*} node
  */
 function unwrap(doc, node) {
   const property = deref(doc, node)
@@ -269,7 +315,12 @@ function unwrap(doc, node) {
   return property
 }
 
+/**
+ * @param {Record<string, *>} property
+ * @returns {FieldType}
+ */
 function fieldType(property) {
+  /** @type {string[]} */
   const types = [].concat(property.type ?? [])
   let type = types.find((item) => item !== "null") ?? "string"
   type = TYPE_ALIASES[type] || type
@@ -286,10 +337,14 @@ function fieldType(property) {
     return MEDIA_TYPES[media]
   }
 
-  return FIELD_TYPES.has(type) ? type : "string"
+  return FIELD_TYPES.has(type) ? /** @type {FieldType} */ (type) : "string"
 }
 
-// drf-spectacular lists the labels of the choices in the description: "* `online` - Online".
+/**
+ * drf-spectacular lists the labels of the choices in the description: "* `online` - Online".
+ *
+ * @param {string} text
+ */
 function describedLabels(text) {
   const labels = new Map()
   for (const [, value, label] of text.matchAll(/^\s*\* `([^`]*)` - (.+)$/gm)) {
@@ -299,8 +354,14 @@ function describedLabels(text) {
   return labels
 }
 
+/**
+ * @param {Record<string, *>} doc
+ * @param {Record<string, *>} property
+ * @returns {Option[]|null}
+ */
 function fieldOptions(doc, property) {
   const alternatives = [...(property.oneOf || []), ...(property.anyOf || [])]
+  /** @param {*} item */
   const constant = (item) => Boolean(item) && typeof item === "object" && "const" in item
   const constants = alternatives.filter(constant)
   // Another alternative, such as any text, lets in a value that is none of the constants.
@@ -313,7 +374,10 @@ function fieldOptions(doc, property) {
   // choice that way.
   const choices = alternatives.map((item) => deref(doc, item) || {})
   const closed = choices.every((item) => Array.isArray(item.enum) || item.type === "null")
-  const parts = [property, ...(property.allOf || []).map((item) => deref(doc, item) || {})]
+  const parts = [
+    property,
+    ...(property.allOf || []).map((/** @type {*} */ item) => deref(doc, item) || {}),
+  ]
   if (closed) {
     parts.push(...choices)
   }
@@ -329,12 +393,19 @@ function fieldOptions(doc, property) {
   return values.map((value) => ({ value, label: labels.get(String(value)) ?? String(value) }))
 }
 
-/** @returns {SchemaField} */
+/**
+ * @param {Record<string, *>} doc
+ * @param {string} name
+ * @param {*} rawProperty
+ * @param {string[]} required
+ * @returns {SchemaField}
+ */
 function schemaField(doc, name, rawProperty, required) {
   // A schema can be `true` or `false` in place of an object: it says nothing about the field.
   const found = deref(doc, rawProperty)
   const property = found && typeof found === "object" ? found : {}
   const typed = unwrap(doc, property)
+  /** @type {SchemaField} */
   const field = { type: fieldType(typed) }
   // Rails REST Framework: the rich text of Action Text, which is HTML.
   if (property["x-rrf-rich_text"] && field.type === "string") {
@@ -398,18 +469,32 @@ function schemaField(doc, name, rawProperty, required) {
   return field
 }
 
-// The path of one record of the list at `base`, such as `/users/{id}`.
+/**
+ * The path of one record of the list at `base`, such as `/users/{id}`.
+ *
+ * @param {string} base
+ */
 function memberPattern(base) {
   return new RegExp(`^${escapeRegExp(base)}/\\{([^/}]+)\\}/?$`)
 }
 
-// A name with no case and no separators: `user_groups`, `user-groups` and `userGroups` are one.
+/**
+ * A name with no case and no separators: `user_groups`, `user-groups` and `userGroups` are one.
+ *
+ * @param {string} name
+ */
 const plain = (name) => name.replace(/[-_]/g, "").toLowerCase()
 
-// The kind of key that a schema describes: a whole number, or a UUID. Null for any other value.
+/**
+ * The kind of key that a schema describes: a whole number, or a UUID. Null for any other value.
+ *
+ * @param {*} property
+ */
 function keyKind(property) {
   // A value that can be a number or a text is no key.
-  const [type, ...others] = [].concat(property?.type ?? []).filter((item) => item !== "null")
+  const [type, ...others] = /** @type {string[]} */ ([])
+    .concat(property?.type ?? [])
+    .filter((item) => item !== "null")
   if (others.length) {
     return null
   }
@@ -425,6 +510,7 @@ function keyKind(property) {
  * record, by the last part of its path. A list inside a record, such as `/users/{id}/emails`,
  * is not one of them.
  *
+ * @param {Record<string, *>} doc
  * @returns {Map<string, {key: string, pk: string, kind: string|null}|null>}  Null for a name
  *   that two lists have. `kind`: see `keyKind`.
  */
@@ -436,7 +522,7 @@ function resourcesOf(doc) {
   const found = new Map()
   for (const key of keys) {
     const base = key.replace(/\/+$/, "")
-    const name = plain(base.split("/").at(-1))
+    const name = plain(/** @type {string} */ (base.split("/").at(-1)))
     const memberKey = base.includes("{")
       ? null
       : keys.find((other) => memberPattern(base).test(other))
@@ -462,10 +548,19 @@ function resourcesOf(doc) {
 
 const LIMITS = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]
 
-// The name of a key with no mark of a key: `team` for `team_id`, and for `team_ids` of a list.
+/**
+ * The name of a key with no mark of a key: `team` for `team_id`, and for `team_ids` of a list.
+ *
+ * @param {string} name
+ * @param {boolean} many
+ */
 const stemOf = (name, many) => name.replace(many ? /(_ids|Ids)$/ : /(_id|Id)$/, "")
 
-// The names that a list of such records can have.
+/**
+ * The names that a list of such records can have.
+ *
+ * @param {string} stem
+ */
 const pluralsOf = (stem) => [
   `${stem}s`,
   `${stem}es`,
@@ -524,6 +619,7 @@ function holdsRecords(doc, property, many, pk) {
     return many
   }
 
+  /** @type {string[]} */
   const types = [].concat(item.type ?? [])
   const named = item.properties && typeof item.properties === "object"
   // A list of names, as a `StringRelatedField` gives, has no key for the write.
@@ -534,13 +630,20 @@ function holdsRecords(doc, property, many, pk) {
   return !named || pk in item.properties
 }
 
-// The field of a read, as the file that a write says it is.
+/**
+ * The field of a read, as the file that a write says it is.
+ *
+ * @param {SchemaField} field
+ * @param {SchemaField} written
+ * @returns {SchemaField}
+ */
 function asFile(field, written) {
   if (field.type === "file") {
     return field
   }
 
   const { inputOptions, ...rest } = field
+  /** @type {SchemaField} */
   const file = { ...rest, type: "file" }
   if (written.multiple) file.multiple = true
   if (written.upload) file.upload = written.upload
@@ -548,8 +651,13 @@ function asFile(field, written) {
   return file
 }
 
-// Find the collection path of the resource: the longest tail of the URL's path that the document
-// has. A document for one resource uses `/`.
+/**
+ * Find the collection path of the resource: the longest tail of the URL's path that the document
+ * has. A document for one resource uses `/`.
+ *
+ * @param {Record<string, *>} paths
+ * @param {string} src
+ */
 function collectionPath(paths, src) {
   const normalized = new Map(Object.keys(paths).map((key) => [key.replace(/\/+$/, ""), key]))
   const segments = pathOf(src).split("/").filter(Boolean)
@@ -596,9 +704,14 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
 
   // What the API accepts for a record can differ from what it returns for one, and each write
   // can accept other fields.
+  /** @param {*} operation */
   const bodySchema = (operation) => recordSchema(doc, contentSchema(doc, operation?.requestBody))
-  // An API that takes JSON and a form describes each: only the form can say that a value is a
-  // file.
+  /**
+   * An API that takes JSON and a form describes each: only the form can say that a value is a
+   * file.
+   *
+   * @param {*} operation
+   */
   const formSchema = (operation) => {
     const content = deref(doc, operation?.requestBody)?.content
     return recordSchema(doc, content?.["multipart/form-data"]?.schema)
@@ -611,9 +724,11 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
     (member && recordSchema(doc, successSchema(doc, member.get))) ||
     recordSchema(doc, successSchema(doc, collection.get), true) ||
     writes[0]
+  /** @param {*} body */
   const names = (body) => (body ? Object.keys(body.properties || {}) : null)
 
   const required = (create || read)?.required || []
+  /** @type {Record<string, SchemaField>} */
   const fields = {}
   for (const [name, property] of Object.entries(read?.properties || {})) {
     fields[name] = schemaField(doc, name, property, required)
@@ -702,6 +817,7 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
     }
 
     const holders = target.many ? pluralsOf(stem) : [stem]
+    /** @param {string} other */
     const schemaOf = (other) =>
       [read, ...writes].map((body) => body?.properties?.[other]).find(Boolean)
     const holder = holders
@@ -769,11 +885,17 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   }
 }
 
-// What the document says of the resource. A document for a whole API describes the API in
-// `info`, so the tag of the list, or the list itself, is the better source there.
+/**
+ * What the document says of the resource. A document for a whole API describes the API in
+ * `info`, so the tag of the list, or the list itself, is the better source there.
+ *
+ * @param {Record<string, *>} doc
+ * @param {Record<string, *>} collection  The path of the list.
+ * @param {boolean} own
+ */
 function description(doc, collection, own) {
   const tag = collection.get?.tags?.[0]
-  const tagged = (doc.tags || []).find((item) => item?.name === tag)?.description
+  const tagged = (doc.tags || []).find((/** @type {*} */ item) => item?.name === tag)?.description
   const found =
     (own && doc.info?.description) ||
     tagged ||
@@ -783,7 +905,13 @@ function description(doc, collection, own) {
   return typeof found === "string" && found.trim() ? found.trim() : null
 }
 
-// The names of the query parameters that the document declares for the list.
+/**
+ * The names of the query parameters that the document declares for the list.
+ *
+ * @param {Record<string, *>} doc
+ * @param {Record<string, *>} collection  The path of the list.
+ * @returns {string[]|null}
+ */
 function queryParams(doc, collection) {
   const names = [...(collection.parameters || []), ...(collection.get?.parameters || [])]
     .map((parameter) => deref(doc, parameter))
@@ -793,11 +921,18 @@ function queryParams(doc, collection) {
   return names.length ? names : null
 }
 
+/** @param {string} string */
 function escapeRegExp(string) {
   return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
-/** @returns {ExtraAction[]} */
+/**
+ * @param {Record<string, *>} doc
+ * @param {string} base
+ * @param {string|undefined} memberKey
+ * @param {Record<string, string>} inflections
+ * @returns {ExtraAction[]}
+ */
 function extraActions(doc, base, memberKey, inflections) {
   const actions = []
   // The member prefix goes first, because the collection prefix also matches member paths.

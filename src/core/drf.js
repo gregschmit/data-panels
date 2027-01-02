@@ -3,9 +3,11 @@
 
 import { INPUT_OPTIONS } from "./openapi.js"
 
+/** @typedef {import("./openapi.js").FieldType} FieldType */
 /** @typedef {import("./openapi.js").ResourceSchema} ResourceSchema */
 /** @typedef {import("./openapi.js").SchemaField} SchemaField */
 
+/** @type {Record<string, FieldType>} */
 const TYPES = {
   integer: "integer",
   float: "number",
@@ -21,14 +23,19 @@ const TYPES = {
   "image upload": "file",
 }
 
+/** @param {*} doc */
 export function isDRFMetadata(doc) {
   return Boolean(
     doc && typeof doc === "object" && typeof doc.name === "string" && Array.isArray(doc.renders),
   )
 }
 
-/** @returns {SchemaField} */
+/**
+ * @param {Record<string, *>} info
+ * @returns {SchemaField}
+ */
 function metadataField(info) {
+  /** @type {SchemaField} */
   const field = { type: TYPES[info.type] || "string" }
 
   // A phone shows the keyboard for an address.
@@ -68,6 +75,7 @@ export function describeDRF(doc) {
     return null
   }
 
+  /** @type {Record<string, SchemaField>} */
   const fields = {}
   for (const [name, info] of Object.entries(described)) {
     fields[name] = metadataField(info || {})

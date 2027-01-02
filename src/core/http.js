@@ -47,8 +47,12 @@ export function buildUrl(url, query = {}) {
   return url + (url.includes("?") ? "&" : "?") + string
 }
 
-// APIs disagree on where the message is: Rails REST Framework uses `message`, Django REST Framework
-// uses `detail`. Others give a short `error` or `title` and say more in `description`.
+/**
+ * APIs disagree on where the message is: Rails REST Framework uses `message`, Django REST
+ * Framework uses `detail`. Others give a short `error` or `title` and say more in `description`.
+ *
+ * @param {*} data  The body of the response.
+ */
 function messageFrom(data) {
   for (const key of ["message", "detail", "description", "error", "title"]) {
     if (data && typeof data[key] === "string" && data[key]) {

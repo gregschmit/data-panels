@@ -3,6 +3,7 @@
 import { formatValue, isBlank, optionIndex } from "./format.js"
 import { phrase } from "./words.js"
 
+/** @typedef {import("./openapi.js").Option} Option */
 /** @typedef {import("./resource.js").Field} Field */
 /** @typedef {import("./resource.js").Resource} Resource */
 /** @typedef {import("./resource.js").ScopeGroup} ScopeGroup */
@@ -102,12 +103,18 @@ export function filterToUrl(field, raw) {
     return String(option.value)
   }
 
-  return blankText(field.options, index)
+  return blankText(/** @type {Option[]} */ (field.options), index)
 }
 
-// The text in the address for a choice with a blank value: its label, or `#<index>` when the
-// label is empty or reads as another choice. No two choices get the same text.
+/**
+ * The text in the address for a choice with a blank value: its label, or `#<index>` when the
+ * label is empty or reads as another choice. No two choices get the same text.
+ *
+ * @param {Option[]} options
+ * @param {number} index
+ */
 function blankText(options, index) {
+  /** @param {string} text */
   const taken = (text) =>
     options.some((other, i) =>
       isBlank(other.value)
@@ -140,7 +147,11 @@ export function filterFromUrl(field, text, blank = false) {
   }
 
   const options = field.options
-  // A choice with no name is not in the list of the filter (see `renderFilter`).
+  /**
+   * A choice with no name is not in the list of the filter (see `renderFilter`).
+   *
+   * @param {Option} option
+   */
   const offered = (option) => option.label !== ""
   let index = options.findIndex(
     (option) => offered(option) && !isBlank(option.value) && String(option.value) === text,
@@ -168,14 +179,23 @@ export function splitRange(raw) {
   return at < 0 ? [text, text] : [text.slice(0, at), text.slice(at + 2)]
 }
 
-/** @returns {string} */
+/**
+ * @param {string} from
+ * @param {string} to
+ * @returns {string}
+ */
 export function joinRange(from, to) {
   return from || to ? `${from}..${to}` : ""
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
-// The first or the last moment of a day of the user's clock.
+/**
+ * The first or the last moment of a day of the user's clock.
+ *
+ * @param {string} day
+ * @param {boolean} [last]
+ */
 function dayEnd(day, last) {
   const parts = DAY.exec(day)
   if (!parts) {
@@ -195,7 +215,11 @@ function dayEnd(day, last) {
   return moment
 }
 
-// A day that the calendar has: not February 30.
+/**
+ * A day that the calendar has: not February 30.
+ *
+ * @param {string} text
+ */
 function isDay(text) {
   const parts = DAY.exec(text)
   if (!parts) {
@@ -227,6 +251,7 @@ export function cleanFilter(field, raw) {
 
   const dated = field.type === "date" || field.type === "datetime"
   const numeric = ["integer", "number", "decimal"].includes(field.type)
+  /** @param {string} end */
   const valid = (end) => {
     if (end === "") {
       return false
@@ -238,11 +263,18 @@ export function cleanFilter(field, raw) {
     return !numeric || (NUMBER.test(end) && Number.isFinite(Number(end)))
   }
 
-  return joinRange(...splitRange(raw).map((end) => (valid(end) ? end : "")))
+  return joinRange(
+    .../** @type {[string, string]} */ (splitRange(raw).map((end) => (valid(end) ? end : ""))),
+  )
 }
 
-// The ends of a range as the API takes them. A field with a time stores moments, and the user
-// gives days.
+/**
+ * The ends of a range as the API takes them. A field with a time stores moments, and the user
+ * gives days.
+ *
+ * @param {Field} field
+ * @param {string} raw
+ */
 function rangeEnds(field, raw) {
   return splitRange(raw).map((end, i) => {
     if (end === "" || field.type !== "datetime") {
@@ -276,8 +308,13 @@ export function scopeNames(group, names) {
   return on.length || group.all !== null ? on.slice(0, 1) : group.initial
 }
 
-// The value of a scope's filter, as the panel keeps the value of a filter input. Null: the
-// field has no such choice.
+/**
+ * The value of a scope's filter, as the panel keeps the value of a filter input. Null: the
+ * field has no such choice.
+ *
+ * @param {Field} field
+ * @param {*} value  As the page gave it.
+ */
 function scopeRaw(field, value) {
   if (field.filter === "range") {
     const [from, to] = Array.isArray(value) ? value : splitRange(value)
@@ -346,16 +383,30 @@ export function scopeParts(resource, state) {
   return { filters, query }
 }
 
-// The filters that count: those of the user, then those of the scopes that are on.
+/**
+ * The filters that count: those of the user, then those of the scopes that are on.
+ *
+ * @param {Resource} resource
+ * @param {ListState} state
+ * @param {Record<string, string>} scoped
+ * @returns {Array<[string, string]>}  The name of a field, and the value of its filter input.
+ */
 function activeFilters(resource, state, scoped) {
-  return [
-    ...resource.filterFields.map((name) => [name, state.filters?.[name]]),
-    ...Object.entries(scoped),
-  ].filter(([, raw]) => !isBlank(raw))
+  return /** @type {Array<[string, string]>} */ (
+    [
+      ...resource.filterFields.map((name) => [name, state.filters?.[name]]),
+      ...Object.entries(scoped),
+    ].filter(([, raw]) => !isBlank(raw))
+  )
 }
 
-// Put lists of query parameters together. A later list replaces the keys that it sets.
+/**
+ * Put lists of query parameters together. A later list replaces the keys that it sets.
+ *
+ * @param {...Array<[string, *]>} lists
+ */
 function mergePairs(...lists) {
+  /** @type {Array<[string, *]>} */
   let result = []
   for (const list of lists) {
     const present = list.filter(([, value]) => !isBlank(value))
@@ -366,19 +417,28 @@ function mergePairs(...lists) {
   return result
 }
 
-// The query parameters of the filters that count.
+/**
+ * The query parameters of the filters that count.
+ *
+ * @param {Resource} resource
+ * @param {ListState} state
+ * @param {Record<string, string>} scoped
+ */
 function filterPairs(resource, state, scoped) {
-  return activeFilters(resource, state, scoped).flatMap(([name, raw]) => {
-    const field = resource.fields[name]
-    if (field.filter === "range") {
-      const ends = rangeEnds(field, raw)
-      // A range has a parameter for each of its ends.
-      const params = /** @type {string[]} */ (field.filterParam)
-      return params.map((param, i) => [param, ends[i]])
-    }
+  return activeFilters(resource, state, scoped).flatMap(
+    /** @returns {Array<[string, *]>} */ ([name, raw]) => {
+      const field = resource.fields[name]
+      if (field.filter === "range") {
+        const ends = rangeEnds(field, raw)
+        // A range has a parameter for each of its ends.
+        const params = /** @type {string[]} */ (field.filterParam)
+        return params.map((param, i) => [param, ends[i]])
+      }
 
-    return [[field.filterParam ?? name, filterValue(field, raw)]]
-  })
+      // A filter of one value has one parameter.
+      return [[/** @type {string} */ (field.filterParam ?? name), filterValue(field, raw)]]
+    },
+  )
 }
 
 /**
@@ -392,6 +452,7 @@ function filterPairs(resource, state, scoped) {
  */
 export function summaryQuery(resource, state) {
   const scoped = scopeParts(resource, state)
+  /** @type {Array<[string, *]>} */
   const own = [
     [resource.searchParam, resource.searchable ? state.search : ""],
     ...filterPairs(resource, state, scoped.filters),
@@ -421,6 +482,7 @@ export function listQuery(resource, state) {
   const filters = filterPairs(resource, state, scoped.filters)
 
   // An API can take the sort order in a form of its own.
+  /** @type {Array<[string, *]>} */
   const sort =
     typeof resource.sortParam === "function"
       ? Object.entries(resource.sortParam(state.sort) || {})
@@ -430,7 +492,7 @@ export function listQuery(resource, state) {
   // can give smaller pages than the panel asks for, so the size that it used counts first.
   const size = state.seenPageSize ?? state.pageSize
   const offset = state.offset ?? (size ? ((state.page || 1) - 1) * size : 0)
-  /** @type {Array<string|number|null|undefined>} */
+  /** @type {[string, *]} */
   let place = [params.page, state.page]
   if (params.cursor) {
     place = [params.cursor, state.cursor]
@@ -438,6 +500,7 @@ export function listQuery(resource, state) {
     place = [params.offset, offset || null]
   }
 
+  /** @type {Array<[string, *]>} */
   const own = resource.clientSide
     ? scoped.query
     : [
@@ -500,7 +563,12 @@ export function nextCursor(payload, param, key = "next") {
   }
 }
 
-// What a page says of the page after it: a link, a cursor, or nothing.
+/**
+ * What a page says of the page after it: a link, a cursor, or nothing.
+ *
+ * @param {*} payload
+ * @param {string|((payload: *) => *)} [key]
+ */
 function nextOf(payload, key) {
   if (payload === null || typeof payload !== "object") {
     return null
@@ -509,13 +577,19 @@ function nextOf(payload, key) {
   return (typeof key === "function" ? key(payload) : dig(payload, key ?? "next")) ?? null
 }
 
+/** @param {*} value */
 function toInt(value) {
   const number = parseInt(value, 10)
 
   return Number.isNaN(number) ? null : number
 }
 
-// Read a key of a response. The key can be a path, such as `meta.total`.
+/**
+ * Read a key of a response. The key can be a path, such as `meta.total`.
+ *
+ * @param {Record<string, *>} object
+ * @param {string} path
+ */
 function dig(object, path) {
   if (path in object) {
     return object[path]
@@ -601,7 +675,14 @@ export function parseList(payload, resource, state) {
   }
 }
 
-// Order two values of a field. Neither is blank.
+/**
+ * Order two values of a field. Neither is blank.
+ *
+ * @param {Field} field
+ * @param {*} a
+ * @param {*} b
+ * @param {Resource} resource
+ */
 function compareValues(field, a, b, resource) {
   switch (field.options ? "option" : field.type) {
     case "integer":
@@ -624,7 +705,13 @@ function compareValues(field, a, b, resource) {
   }
 }
 
-// The place of a value in the order of its field, for a range.
+/**
+ * The place of a value in the order of its field, for a range.
+ *
+ * @param {Field} field
+ * @param {*} value
+ * @param {boolean} [last]
+ */
 function rangeValue(field, value, last) {
   if (field.type === "date") {
     return String(value).slice(0, 10)
@@ -636,6 +723,11 @@ function rangeValue(field, value, last) {
   return Number(value)
 }
 
+/**
+ * @param {Field} field
+ * @param {*} value
+ * @param {string} raw
+ */
 function inRange(field, value, raw) {
   if (isBlank(value)) {
     return false
@@ -649,6 +741,12 @@ function inRange(field, value, raw) {
   )
 }
 
+/**
+ * @param {Field} field
+ * @param {*} value
+ * @param {string} raw
+ * @param {Resource} resource
+ */
 function matchesFilter(field, value, raw, resource) {
   if (field.filter === "range") {
     return inRange(field, value, raw)
@@ -683,10 +781,10 @@ function matchesFilter(field, value, raw, resource) {
 /**
  * Do in the browser what a server does for a list request: search, filter, sort and page.
  *
- * @param {object[]} all  Every record of the resource.
+ * @param {Record<string, *>[]} all  Every record of the resource.
  * @param {Resource} resource
  * @param {ListState} state
- * @returns {{records: object[], page: PageInfo|null}}
+ * @returns {{records: Record<string, *>[], page: PageInfo|null}}
  */
 export function localList(all, resource, state) {
   let records = all
@@ -702,8 +800,9 @@ export function localList(all, resource, state) {
   }
 
   // The `query` option wins over a filter, as it does in a request: the API already used it.
+  /** @param {string} name */
   const fixed = (name) =>
-    []
+    /** @type {string[]} */ ([])
       .concat(resource.fields[name].filterParam ?? name)
       .some((param) => !isBlank(resource.query[param]))
   for (const [name, raw] of activeFilters(resource, state, scopeParts(resource, state).filters)) {

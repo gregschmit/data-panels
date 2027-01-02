@@ -17,15 +17,25 @@
  * @typedef {Partial<Record<Text, string|((values: *) => string)>>} Words
  */
 
-// Put the values in the place of their marks.
+/**
+ * Put the values in the place of their marks.
+ *
+ * @param {string} text
+ * @param {Record<string, *>} values
+ */
 function fill(text, values) {
   return text.replace(/\{(\w+)\}/g, (mark, name) =>
     Object.hasOwn(values, name) ? String(values[name]) : mark,
   )
 }
 
-// An entry that is no text and no function is a mistake: the English text is better. Only an
-// entry of the table itself counts, not a name that every object has.
+/**
+ * An entry that is no text and no function is a mistake: the English text is better. Only an
+ * entry of the table itself counts, not a name that every object has.
+ *
+ * @param {Words|null|undefined} words
+ * @param {Text} text
+ */
 function entryOf(words, text) {
   const entry = words && Object.hasOwn(words, text) ? words[text] : null
 
