@@ -1,6 +1,8 @@
 // Read what Django REST Framework returns from `OPTIONS`: its own metadata format, not OpenAPI.
 // The answer describes the fields of the write that the user may do (`POST` on a list).
 
+import { INPUT_OPTIONS } from "./openapi.js"
+
 /** @typedef {import("./openapi.js").ResourceSchema} ResourceSchema */
 /** @typedef {import("./openapi.js").SchemaField} SchemaField */
 
@@ -27,9 +29,9 @@ export function isDRFMetadata(doc) {
 function metadataField(info) {
   const field = { type: TYPES[info.type] || "string" }
 
-  // A phone shows the keyboard for an address, and the browser checks the value.
+  // A phone shows the keyboard for an address.
   if (info.type === "email" || info.type === "url") {
-    field.inputOptions = { type: info.type }
+    field.inputOptions = { ...INPUT_OPTIONS[info.type] }
   }
   if (info.label) field.label = info.label
   if (info.read_only) field.readonly = true

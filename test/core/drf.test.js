@@ -56,13 +56,14 @@ test("describes a resource from the metadata of Django REST Framework", () => {
   assert.equal(schema.fields.days.type, "array")
   assert.equal(schema.fields.days.multiple, true)
   assert.equal(schema.fields.manager.type, "string")
-  // An address is text, with an input for it.
+  // An address is text, with the keyboard for it.
+  const address = { autocapitalize: "off", autocorrect: "off", spellcheck: "false" }
   assert.deepEqual(schema.fields.contact, {
     type: "string",
-    inputOptions: { type: "email" },
+    inputOptions: { inputmode: "email", ...address },
     label: "Contact",
   })
-  assert.deepEqual(schema.fields.site.inputOptions, { type: "url" })
+  assert.deepEqual(schema.fields.site.inputOptions, { inputmode: "url", ...address })
 })
 
 test("gives no schema when the metadata names no fields", () => {

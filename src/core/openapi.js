@@ -100,12 +100,16 @@ const FIELD_TYPES = new Set([
 
 const STRING_FORMATS = { date: "date", "date-time": "datetime", time: "time", decimal: "decimal" }
 
+// An address is not a sentence, and only the API decides if it is valid: an input of the type
+// `email` or `url` keeps the user from saving a record whose old value the browser refuses.
+const ADDRESS = { autocapitalize: "off", autocorrect: "off", spellcheck: "false" }
+
 // The input of a form for a text with one of these formats. A phone shows the keyboard for it,
-// the browser checks the value, and a password does not show.
-const INPUT_OPTIONS = {
-  email: { type: "email" },
-  uri: { type: "url" },
-  url: { type: "url" },
+// and a password does not show.
+export const INPUT_OPTIONS = {
+  email: { inputmode: "email", ...ADDRESS },
+  uri: { inputmode: "url", ...ADDRESS },
+  url: { inputmode: "url", ...ADDRESS },
   password: { type: "password", autocomplete: "new-password" },
 }
 
@@ -376,8 +380,13 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   const writable = new Set(writes.flatMap((write) => Object.keys(write.properties || {})))
   for (const write of writes) {
     for (const [name, property] of Object.entries(write.properties || {})) {
+      const written = schemaField(doc, name, property, required)
       // A field that the API takes but never returns, such as a password.
-      fields[name] ??= { ...schemaField(doc, name, property, required), writeOnly: true }
+      fields[name] ??= { ...written, writeOnly: true }
+      // The form is for the write, so the input is what the write says when the read is silent.
+      if (written.inputOptions && fields[name].type === "string" && !fields[name].options) {
+        fields[name].inputOptions ??= written.inputOptions
+      }
     }
   }
   for (const [name, field] of Object.entries(fields)) {

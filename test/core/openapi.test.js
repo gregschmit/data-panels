@@ -148,13 +148,15 @@ test("describes a resource in a document for a whole API", () => {
     { value: "M", label: "M" },
   ])
   assert.equal(schema.fields.secret.writeOnly, true)
-  // The format of a text gives the type of its input.
+  // The format of a text gives the attributes of its input. An address keeps the type `text`:
+  // the API decides if it is valid, not the browser.
   assert.deepEqual(schema.fields.secret.inputOptions, {
     type: "password",
     autocomplete: "new-password",
   })
-  assert.deepEqual(schema.fields.contact.inputOptions, { type: "email" })
-  assert.deepEqual(schema.fields.site.inputOptions, { type: "url" })
+  const address = { autocapitalize: "off", autocorrect: "off", spellcheck: "false" }
+  assert.deepEqual(schema.fields.contact.inputOptions, { inputmode: "email", ...address })
+  assert.deepEqual(schema.fields.site.inputOptions, { inputmode: "url", ...address })
   assert.equal(schema.fields.price.inputOptions, undefined)
 
   // The list response is a page: the record schema is inside it.
@@ -280,6 +282,39 @@ test("takes the fields of a write from the schema of its body", () => {
   assert.equal(fields.name.required, true)
   assert.equal(fields.name.readonly, undefined)
   assert.equal(fields.password.writeOnly, true, "the API does not return it")
+})
+
+test("takes the input of a field from a write when the read does not give one", () => {
+  const read = {
+    type: "object",
+    properties: {
+      id: { type: "integer" },
+      token: { type: "string" },
+      contact: { type: "string", format: "email" },
+      level: { enum: ["low", "high"] },
+    },
+  }
+  const write = {
+    type: "object",
+    properties: {
+      token: { type: "string", format: "password" },
+      contact: { type: "string", format: "password" },
+      level: { type: "string", format: "password" },
+    },
+  }
+  const doc = document(
+    {
+      "/keys": { get: ok("Key") },
+      "/keys/{id}": { get: ok("Key"), patch: { ...ok("Key"), requestBody: body("KeyWrite") } },
+    },
+    { Key: read, KeyWrite: write },
+  )
+  const { fields } = describeOpenAPI(doc, "/keys")
+
+  assert.deepEqual(fields.token.inputOptions, { type: "password", autocomplete: "new-password" })
+  assert.equal(fields.token.writeOnly, undefined, "the API returns it")
+  assert.equal(fields.contact.inputOptions.inputmode, "email", "the read says what it is")
+  assert.equal(fields.level.inputOptions, undefined, "a choice is not a text input")
 })
 
 test("names the fields that each write takes", () => {

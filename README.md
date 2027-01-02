@@ -177,9 +177,10 @@ The panel warns in the console about an option that it does not know.
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
 
-A text that the API describes as an email address, a URL or a password gets an input of that type:
-a phone shows the keyboard for it, and a password does not show. For an API with no description,
-say it with `inputOptions`: `{ type: "password", autocomplete: "new-password" }`.
+A text that the API describes as an email address or a URL gets the keyboard for it on a phone
+(`inputmode`), and a password does not show. The input of an address keeps the type `text`, so only
+the API decides if a value is valid. For an API with no description, say it with `inputOptions`:
+`{ inputmode: "email" }`, or `{ type: "password", autocomplete: "new-password" }`.
 
 ### Search, filters and order
 

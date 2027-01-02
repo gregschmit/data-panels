@@ -185,6 +185,74 @@ test("takes a schema from the configuration, or from a URL", async () => {
 })
 
 // An API that has conventions of its own for everything.
+test("gives an address the keyboard for it, and leaves the check of it to the API", async () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const person = { $ref: "#/components/schemas/Person" }
+  const doc = {
+    openapi: "3.1.0",
+    info: { title: "People" },
+    paths: {
+      "/api/plain/users": {
+        get: { responses: { 200: json({ type: "array", items: person }) } },
+      },
+      "/api/plain/users/{id}": {
+        get: { responses: { 200: json(person) } },
+        patch: {
+          requestBody: json({ $ref: "#/components/schemas/PersonWrite" }),
+          responses: { 200: json(person) },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Person: {
+          type: "object",
+          properties: {
+            id: { type: "integer" },
+            login: { type: "string", format: "email" },
+            name: { type: "string" },
+            status: { type: "string", format: "uri" },
+          },
+        },
+        PersonWrite: {
+          type: "object",
+          properties: {
+            login: { type: "string", format: "email" },
+            name: { type: "string", format: "password" },
+            status: { type: "string", format: "uri" },
+          },
+        },
+      },
+    },
+  }
+  const panel = await mount("/api/plain/users?limit=2", {
+    schema: doc,
+    // The page says that this address is a switch.
+    fieldConfig: { status: { type: "boolean" } },
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector("form")
+  const login = form.querySelector("[name=login]")
+  assert.equal(login.type, "text")
+  assert.equal(login.getAttribute("inputmode"), "email")
+  assert.equal(login.getAttribute("autocapitalize"), "off")
+  assert.equal(login.getAttribute("spellcheck"), "false")
+  assert.equal(form.querySelector("[name=name]").type, "password", "the write says so")
+  const status = form.querySelector("[name=status]")
+  assert.equal(status.type, "checkbox")
+  assert.equal(status.hasAttribute("inputmode"), false)
+
+  // The login of this record is not an email address. The browser must not stop the save of
+  // another field for that.
+  assert.ok(!login.value.includes("@"))
+  form.querySelector("[name=name]").value = "New name"
+  form.requestSubmit()
+  await settle(panel)
+  assert.equal(sent(), "PATCH /api/plain/users/1")
+  assert.deepEqual(mock.calls.at(-1).body, { name: "New name" })
+})
+
 const GENERIC = {
   schema: false,
   title: "Generic",

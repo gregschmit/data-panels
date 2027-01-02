@@ -632,10 +632,19 @@ test("gives an input the attributes of the schema, and then those of the page", 
     fields: {
       id: { type: "integer" },
       secret: { type: "string", inputOptions: { type: "password", autocomplete: "new-password" } },
-      contact: { type: "string", inputOptions: { type: "email" } },
+      contact: { type: "string", inputOptions: { inputmode: "email" } },
+      login: { type: "string", inputOptions: { inputmode: "email" } },
+      site: { type: "string", inputOptions: { inputmode: "url" } },
+      owner: { type: "string", inputOptions: { inputmode: "email" } },
     },
   }
-  const fieldConfig = { secret: { inputOptions: { minlength: 12, autocomplete: "off" } } }
+  const fieldConfig = {
+    secret: { inputOptions: { minlength: 12, autocomplete: "off" } },
+    // The page makes these fields something other than a text input.
+    login: { type: "boolean" },
+    site: { options: ["a.example", "b.example"], inputOptions: { disabled: true } },
+    owner: { association: { src: "/users" } },
+  }
   const { fields } = buildResource(mergeConfig({ src: "/a", fieldConfig }), schema)
 
   assert.deepEqual(fields.secret.inputOptions, {
@@ -643,6 +652,10 @@ test("gives an input the attributes of the schema, and then those of the page", 
     autocomplete: "off",
     minlength: 12,
   })
-  assert.deepEqual(fields.contact.inputOptions, { type: "email" })
+  assert.deepEqual(fields.contact.inputOptions, { inputmode: "email" })
   assert.equal(fields.id.inputOptions, null)
+  assert.equal(fields.login.inputOptions, null)
+  assert.deepEqual(fields.site.inputOptions, { disabled: true }, "what the page says stays")
+  assert.ok(fields.owner.association)
+  assert.equal(fields.owner.inputOptions, null)
 })
