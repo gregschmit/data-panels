@@ -505,6 +505,10 @@ test("shows a text for the visual mode with each space once", () => {
     "<p>a <strong>b </strong>c</p><p>d</p><pre> e\n  f\n</pre>",
   )
   assert.equal(shown("html", "<div>a<br>\n b</div>"), "<div>a<br>b</div>")
+  // The end of a line in a code of HTML shows as a space. Markdown keeps the spaces of a
+  // code as they are.
+  assert.equal(shown("html", "<p><code>a\n  b</code></p>"), "<p><code>a b</code></p>")
+  assert.equal(shown("markdown", "``a  b``"), "<p><code>a  b</code></p>")
   // The user can set the box of a task. The view keeps that the reader cannot.
   assert.equal(
     shown("markdown", "- [ ] task"),
@@ -569,6 +573,19 @@ test("writes the HTML of what the user made", () => {
     visualHtml(box("<p>A</p><p>x<br><br></p><p>y<br></p><p><br></p>")),
     "<p>A</p><p>x<br><br></p><p>y</p><p><br></p>",
   )
+
+  // The spaces of a block of code are text. Spaces with no block of code show nothing.
+  const spaces = view("html", "<pre>    </pre>")
+  assert.equal(visualText("html", spaces, "<pre>    </pre>"), "<pre>    </pre>")
+  spaces.querySelector("pre").textContent = "   "
+  assert.equal(visualText("html", spaces, "<pre>    </pre>"), "<pre>   </pre>")
+  assert.equal(visualHtml(box("<p>   </p><h2> </h2>")), "")
+  assert.equal(visualHtml(box("<pre><br></pre>")), "")
+
+  // A change of a paragraph writes no break for the end of a line in a code of another.
+  const lines = view("html", "<p><code>a\nb</code></p><p>end</p>")
+  lines.lastChild.append("x")
+  assert.equal(visualText("html", lines, ""), "<p><code>a b</code></p><p>endx</p>")
 })
 
 test("reads a list that a browser put in a paragraph", () => {
@@ -593,6 +610,8 @@ test("never writes the text that holds the cursor", () => {
 })
 
 test("takes from HTML that the user pastes only what the field keeps", () => {
+  // The end of a line in a code of HTML is a space, as the other page showed it.
+  assert.equal(pastedHtml("html", "<p><code>a\n  b</code> c</p>"), "<code>a b</code> c")
   // Google Docs: a `b` that is not bold around the text, and the marks as styles.
   const docs =
     '<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p><span style="font-weight:700">Bold</span> and <span style="font-style:italic">it</span> <span style="text-decoration:line-through">gone</span></p></b>'
@@ -1407,6 +1426,9 @@ test("saves the link only for the Enter key in the address, and says a wrong add
     ["münchen.de", "https://münchen.de"],
     ["例え.jp/path", "https://例え.jp/path"],
     ["пример.рф", "https://пример.рф"],
+    // A letter and its mark can be two characters.
+    ["cafe\u0301.example/path", "https://cafe\u0301.example/path"],
+    ["उदाहरण.भारत", "https://उदाहरण.भारत"],
     // A computer with no name of a site has no certificate for `https`.
     ["localhost:3000", "http://localhost:3000"],
     ["LOCALHOST/a", "http://LOCALHOST/a"],
@@ -1577,11 +1599,27 @@ test("does nothing in a place where Markdown has no mark", async () => {
   cursorIn(html.shown.querySelector("pre"))
   html.press("bold")
   assert.deepEqual(commands, ["bold"])
-  // Not for a selection with a part out of the view.
+  // Not for a selection with a part out of the view: not for the key, and not for a button,
+  // which would do its work at the place where the cursor was.
   takeCommands()
-  select(html.shown.querySelector("pre").firstChild, 1, document.body, 0)
-  keyOn(html.shown, "b", { ctrlKey: true })
-  assert.deepEqual(commands, [])
+  html.shown.dispatchEvent(new Event("focus"))
+  cursorIn(html.shown.querySelector("pre"))
+  document.dispatchEvent(new Event("selectionchange"))
+  for (const ends of [
+    [html.shown.querySelector("pre").firstChild, 1, document.body, 0],
+    [document.body, 0, html.shown.querySelector("pre").firstChild, 1],
+  ]) {
+    select(...ends)
+    keyOn(html.shown, "b", { ctrlKey: true })
+    ;["bold", "heading", "link"].forEach(html.press)
+    assert.deepEqual(commands, [])
+    assert.ok(html.row.hidden)
+  }
+  // A selection that is all out of the view is no selection of the view: the button is for
+  // the place where the cursor was.
+  select(document.body, 0, document.body, 0)
+  html.press("bold")
+  assert.deepEqual(commands, ["bold"])
 })
 
 test("keeps the lists and the headings that a quote or a list has around the cursor", async () => {
@@ -1683,6 +1721,57 @@ test("keeps the lists and the headings that a quote or a list has around the cur
   assert.equal(html.shown.innerHTML, '<p><input type="checkbox"> free</p><p>task</p>')
   assert.ok(document.getSelection().anchorNode === html.shown.lastChild.firstChild)
   assert.equal(document.getSelection().anchorOffset, 0)
+
+  // A browser that keeps the element of the box: the box goes away too.
+  const kept = await visualEditor("body", "- [ ] keep")
+  const keptItem = kept.shown.querySelector("li")
+  takeCommands((name) => {
+    if (name === "insertUnorderedList") {
+      const paragraph = document.createElement("p")
+      paragraph.append(...keptItem.childNodes)
+      keptItem.parentElement.replaceWith(paragraph)
+      document.getSelection().collapse(paragraph.lastChild, 2)
+    }
+    return true
+  })
+  cursorIn(keptItem)
+  kept.press("bullets")
+  assert.equal(kept.shown.innerHTML, "<p>keep</p>")
+
+  // What a browser does for the button on all the items of a list: one paragraph, with a
+  // break between the items, and a new element for each box.
+  const unlistAll = (view) => (name) => {
+    const list = view.querySelector("ul")
+    if (name === "insertUnorderedList") {
+      const paragraph = document.createElement("p")
+      for (const item of list.children) {
+        if (paragraph.firstChild) {
+          paragraph.append(document.createElement("br"))
+        }
+        paragraph.append(...[...item.childNodes].map((node) => node.cloneNode(true)))
+      }
+      list.replaceWith(paragraph)
+      document.getSelection().collapse(paragraph.lastChild, 1)
+    }
+    return true
+  }
+
+  // A box with text before it is no box of a task: it is of the writer of the text.
+  const inner = '<ul><li>hello <input type="checkbox" checked=""> rest</li></ul>'
+  const own = await visualEditor("notes", inner)
+  takeCommands(unlistAll(own.shown))
+  cursorIn(own.shown.querySelector("li"))
+  own.press("bullets")
+  assert.equal(own.shown.innerHTML, '<p>hello <input type="checkbox" checked=""> rest</p>')
+
+  // The box of each item goes away, also the box after a break.
+  const two = await visualEditor("body", "- [x] one\n- [ ] two")
+  takeCommands(unlistAll(two.shown))
+  const [from, to] = two.shown.querySelectorAll("li")
+  document.getSelection().setBaseAndExtent(from.lastChild, 1, to.lastChild, 2)
+  two.press("bullets")
+  assert.equal(two.shown.innerHTML, "<p>one<br>two</p>")
+  assert.equal(two.input.value, "one\\\ntwo")
 })
 
 test("puts text with its lines in a block of code, and one line in a code", async () => {
@@ -1828,6 +1917,16 @@ test("makes a new line for the Enter key on a selection in a block of code", asy
   assert.deepEqual(commands, ["insertLineBreak"])
   assert.equal(html.shown.querySelectorAll("p").length, 0)
 
+  // The only line of a block, with no text: the key leaves the block, as it leaves a list at
+  // an item with no text.
+  const fresh = await visualEditor("body", "```\n```")
+  takeCommands()
+  document.getSelection().collapse(fresh.shown.querySelector("pre code"), 0)
+  assert.ok(!keyOn(fresh.shown, "Enter"))
+  assert.deepEqual(commands, [])
+  assert.equal(fresh.shown.innerHTML, "<p><br></p>")
+  assert.equal(fresh.input.value, "")
+
   // A block with no line left is no block: the paragraph takes its place.
   const block = document.createElement("pre")
   block.append(document.createElement("br"), document.createElement("br"))
@@ -1882,7 +1981,7 @@ test("does not change a text that the page locks", async () => {
 })
 
 test("shows the view again when the page locks the text box", async () => {
-  const { panel, editor, input, shown } = await visualEditor("body", "One")
+  const { panel, editor, input, shown } = await visualEditor("body", "One [link](doc)")
   assert.equal(editor.dataset.mode, "visual")
 
   // The text is the same, and what the page says of the text box is not.
@@ -1894,13 +1993,16 @@ test("shows the view again when the page locks the text box", async () => {
   assert.ok([...editor.querySelectorAll("[data-action^=mark-]")].every((button) => button.disabled))
   assert.equal(shown.tabIndex, 0)
   assert.equal(shown.getAttribute("aria-readonly"), "true")
+  assert.ok(!shown.querySelector("a").hasAttribute("tabindex"), "a link of a text is a stop")
 
-  // A text box that is off takes no focus, and the view says that it is off.
+  // A text box that is off takes no focus, and the view says that it is off. Nor do its
+  // links.
   input.disabled = true
   panel.requestUpdate()
   await settle(panel)
   assert.ok(!shown.hasAttribute("tabindex"))
   assert.equal(shown.getAttribute("aria-disabled"), "true")
+  assert.equal(shown.querySelector("a").getAttribute("tabindex"), "-1")
   assert.ok(!shown.hasAttribute("aria-readonly"))
   assert.notEqual(shown.contentEditable, "true")
 

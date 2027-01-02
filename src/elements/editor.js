@@ -414,6 +414,10 @@ function fillView(view) {
   setAttribute(view, "tabindex", disabled ? null : stop)
   setAttribute(view, "aria-readonly", textbox && !disabled ? String(!edits) : null)
   setAttribute(view, "aria-disabled", textbox && disabled ? "true" : null)
+  if (disabled) {
+    // A link in a text box that is off is no stop of the Tab key.
+    view.querySelectorAll("a[href]").forEach((link) => link.setAttribute("tabindex", "-1"))
+  }
   noteOf(view).hidden = !visual || edits
   setButtons(editor)
   describe(view)
@@ -512,6 +516,13 @@ function touches(view, selector) {
   return [...view.querySelectorAll(selector)].some((element) => range.intersectsNode(element))
 }
 
+// True when the selection has one end in the view, and the other end out of it.
+function straddles(view) {
+  const { anchorNode, focusNode } = document.getSelection() ?? {}
+
+  return Boolean(anchorNode && focusNode) && view.contains(anchorNode) !== view.contains(focusNode)
+}
+
 const inView = (view, range) =>
   Boolean(range) && view.contains(range.startContainer) && view.contains(range.endContainer)
 
@@ -589,9 +600,23 @@ const itemOf = (view, node) => {
   return item && view.contains(item) ? item : null
 }
 
-// The boxes of the view that are in no item of a list.
+// True when nothing is before a node in its line.
+function startsLine(node) {
+  let before = node.previousSibling
+  while (before?.nodeType === Node.TEXT_NODE && !before.data) {
+    before = before.previousSibling
+  }
+
+  return !before || before.nodeName === "BR"
+}
+
+// The boxes of the view that start a line, and are in no item of a list. The box of a task
+// starts its item, and a browser can make one paragraph of the items, with a break between
+// them. A box with text before it is of the writer of the text.
 const looseBoxes = (view) =>
-  [...view.querySelectorAll("input[type=checkbox]:first-child")].filter((box) => !box.closest("li"))
+  [...view.querySelectorAll("input[type=checkbox]")].filter(
+    (box) => !box.closest("li") && startsLine(box),
+  )
 
 // The box of a task is of an item of a list. It goes away with its item, and so does the
 // space after it.
@@ -839,7 +864,7 @@ const FILE = new RegExp(
   "i",
 )
 // The name of a site: words with dots between them, and the last word is of letters.
-const SITE = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?=[:/?#]|$)/u
+const SITE = /^(?:[\p{L}\p{M}\p{N}-]+\.)+[\p{L}\p{M}]{2,}(?=[:/?#]|$)/u
 // A computer with no such name: this one, or the four numbers of its address.
 const LOCAL = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?=[:/?#]|$)/i
 
@@ -943,8 +968,11 @@ function onBarClick(event) {
   const name = action.replace("mark-", "")
   if (isVisual(button)) {
     const view = viewOf(button)
-    enter(view)
-    run(view, name)
+    // A selection that goes out of the view is not for its bar.
+    if (!straddles(view)) {
+      enter(view)
+      run(view, name)
+    }
   } else {
     mark(inputOf(button), name)
   }
@@ -1263,7 +1291,7 @@ function onViewKey(event) {
   // The last line: nothing is after the cursor but the end of that line.
   const last = after === "" || after === "\n"
   const leaves = document.getSelection().isCollapsed && !event.shiftKey
-  if (leaves && last && line.endsWith("\n")) {
+  if (leaves && last && (line === "" || line.endsWith("\n"))) {
     leaveCode(block)
   } else {
     command("insertLineBreak")

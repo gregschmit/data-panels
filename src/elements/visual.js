@@ -1218,8 +1218,9 @@ export function visualHtml(root, holds = true) {
       paragraph.append(child)
     }
   }
-  // A text with nothing to see is no text.
-  const empty = !box.textContent.trim() && !box.querySelector("img, hr, input, table")
+  // A text with nothing to see is no text. The spaces of a block of code are text.
+  const code = [...box.querySelectorAll("pre")].some((block) => block.textContent)
+  const empty = !code && !box.textContent.trim() && !box.querySelector("img, hr, input, table")
 
   return empty ? "" : box.innerHTML
 }
@@ -1290,7 +1291,7 @@ export function pastedHtml(format, pasted) {
       ? cleanHtml(markdownToHtml(htmlToMarkdown(cleanHtml(html))))
       : keptHtml(html),
   )
-  oneSpace(box)
+  oneSpace(box, format === "markdown")
   unlockBoxes(box)
   // Words of one paragraph, and nothing beside it, go in the line of the cursor.
   const [first, ...others] = box.childNodes
@@ -1305,8 +1306,10 @@ export function pastedHtml(format, pasted) {
  * spaces that a user types in other text as spaces that do not break.
  *
  * @param {Node} root
+ * @param {boolean} codes  The spaces of a code are its text: Markdown keeps each of them.
+ *   HTML shows them as it shows other spaces.
  */
-function oneSpace(root) {
+function oneSpace(root, codes) {
   /** @type {Text|null} */
   let last = null
   // Nothing is in the line, or the line ends with a space: a space here shows nothing.
@@ -1346,8 +1349,7 @@ function oneSpace(root) {
           walk(child)
         }
         endLine()
-      } else if (tag === "img" || tag === "input" || tag === "code") {
-        // The spaces of a code are its text: Markdown keeps each of them.
+      } else if (tag === "img" || tag === "input" || (tag === "code" && codes)) {
         last = null
         fresh = false
       } else {
@@ -1368,7 +1370,7 @@ function oneSpace(root) {
  */
 export function visualContent(format, text) {
   const content = format === "markdown" ? cleanHtml(markdownToHtml(text)) : keptHtml(text)
-  oneSpace(content)
+  oneSpace(content, format === "markdown")
   unlockBoxes(content)
   if (format === "markdown") {
     // The parser ends each line of a block of code with the end of a line. A browser writes

@@ -927,7 +927,8 @@ was there:
   style, a comment, an `id`, a `span`), and Markdown with a block that shows nothing (a heading
   with no text). The user changes such a text as text.
 - A text box that the page locks (`readonly`, `disabled`) shows its text, and no button changes
-  it. The view of one that is `disabled` takes no focus, as the text box takes none.
+  it. The view of one that is `disabled` takes no focus, as the text box takes none, and its
+  links are no stops of the Tab key.
 
 The visual mode is the editor of the browser (`contenteditable`), with no library. Its limits:
 
