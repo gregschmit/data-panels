@@ -57,8 +57,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Quality
 
-- [ ] Give each parameter a type. `npm run types` looks for a value that can be null, but not
-      for a parameter with no type (`noImplicitAny` of TypeScript, about 890 places).
+- [ ] Make the loose types exact, and remove the casts that they need: `ListResult` of
+      `src/core/list.js` does not tell a list, one record and a failure apart; `recordPermits`
+      takes any resource; `Field.association` and `SummaryRow.src` are nullable where the
+      panel knows that they are set.
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
 - [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.

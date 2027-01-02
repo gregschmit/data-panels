@@ -1074,7 +1074,7 @@ function flatten(list) {
  */
 function showSections(list, keeps) {
   const seen = new Set()
-  const take = (names) =>
+  const take = (/** @type {string[]} */ names) =>
     names.filter((name) => keeps(name) && !seen.has(name) && Boolean(seen.add(name)))
   /** @type {ShowSection[]} */
   const sections = []
@@ -1098,7 +1098,11 @@ function showSections(list, keeps) {
   return sections.filter((section) => section.fields.length > 0)
 }
 
-// The greatest width of the show dialog, or null for the width of the panel's styles.
+/**
+ * @param {*} given  The `showModal` option.
+ * @returns {string|null}  The greatest width of the show dialog, or null for the width of the
+ *   panel's styles.
+ */
 function showWidth(given) {
   const width = isObject(given) ? given.width : null
 
@@ -1600,7 +1604,7 @@ export function buildResource(config, schema = null, sample = null) {
   })
   // The detail view: the tabs, the side panel, then the sections of the other fields. A field
   // is in one of them.
-  const shows = (name) => Boolean(fields[name]) && !fields[name].writeOnly
+  const shows = (/** @type {string} */ name) => Boolean(fields[name]) && !fields[name].writeOnly
   const tabs = [...new Set(lists.showTabs || [])].filter(
     (name) => shows(name) && Boolean(fields[name].association?.panel),
   )
