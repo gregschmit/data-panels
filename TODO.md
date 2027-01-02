@@ -39,7 +39,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       whole page. Today each message loads the records again (`live`).
 - [ ] Live updates: test against Action Cable and Django Channels in the harnesses. The fast
       tests use a fake socket, and the demo uses server-sent events.
-- [ ] A dialog of the panel in place of the browser's `confirm()`.
 - [ ] Words in other languages: every word of the panel from one table that the page can
       change, and a `locale` option for numbers and dates.
 - [ ] Load the full record for Show and Edit, for an API whose list leaves fields out.

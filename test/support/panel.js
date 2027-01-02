@@ -115,7 +115,8 @@ export function place(src, config = {}, prepare = null) {
 
   const panel = document.createElement("data-panel")
   panel.src = src
-  panel.config = { fetch, ...config }
+  // The tests answer a question of the panel with the `confirm` of the page.
+  panel.config = { fetch, confirm: (message) => globalThis.confirm(message), ...config }
   prepare?.(panel)
   document.body.append(panel)
 

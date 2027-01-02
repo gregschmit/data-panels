@@ -536,3 +536,72 @@ test("keeps a value that is none of the choices of its field", async () => {
   await submit(panel, form)
   assert.deepEqual(mock.calls.findLast((call) => call.method !== "GET").body, { name: "Bobby" })
 })
+
+test("asks in a dialog of its own before it deletes a record", async () => {
+  const panel = await mount("/api/users", { confirm: null })
+  const question = () => panel.querySelector(":scope > dialog.dp-confirm")
+  const writes = () => mock.calls.filter((call) => call.method === "DELETE").length
+
+  const remove = button(rows(panel)[1], "Delete")
+  remove.focus()
+  remove.click()
+  await settle(panel)
+  assert.equal(question().getAttribute("role"), "alertdialog")
+  assert.equal(question().open, true)
+  assert.match(text(question()), /Are you sure you want to delete this record\?/)
+  assert.ok(document.activeElement === button(question(), "Cancel"), "a slip does not delete")
+
+  // No: nothing goes to the API.
+  button(question(), "Cancel").click()
+  await settle(panel)
+  assert.ok(!question())
+  assert.equal(writes(), 0)
+
+  // The Escape key closes the dialog, which is a "no" too.
+  remove.click()
+  await settle(panel)
+  question().dispatchEvent(new Event("close"))
+  await settle(panel)
+  assert.ok(!question())
+  assert.equal(writes(), 0)
+
+  remove.click()
+  await settle(panel)
+  button(question(), "Delete").click()
+  await settle(panel)
+  assert.ok(!question())
+  assert.equal(sent(-2), "DELETE /api/users/2")
+})
+
+test("asks the question of an action in the dialog, with the name of the action", async () => {
+  const panel = await mount("/api/users", {
+    confirm: null,
+    memberActions: [{ name: "promote", label: "Make admin", inline: true, confirm: "Sure?" }],
+  })
+
+  button(rows(panel)[1], "Make admin").click()
+  await settle(panel)
+  const question = panel.querySelector(":scope > dialog.dp-confirm")
+  assert.match(text(question), /^Sure\?/)
+  assert.ok(document.activeElement === button(question, "Make admin"))
+
+  button(question, "Make admin").click()
+  await settle(panel)
+  assert.equal(mock.calls.findLast((call) => call.method === "POST").path, "/api/users/2/promote")
+})
+
+test("gives the question to the function of the page, when there is one", async () => {
+  const asked = []
+  const panel = await mount("/api/users", {
+    selectable: true,
+    confirm: async (message, context) => {
+      asked.push([message, context.action, context.records.map((record) => record.id)])
+      return false
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Delete")
+  assert.ok(!panel.querySelector("dialog"))
+  assert.deepEqual(asked, [["Are you sure you want to delete this record?", "delete", [2]]])
+  assert.equal(mock.calls.filter((call) => call.method === "DELETE").length, 0)
+})

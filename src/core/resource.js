@@ -148,6 +148,10 @@ export const DEFAULTS = {
   memberActions: [],
   /** Show the extra actions that the schema lists. */
   discoverActions: true,
+  /** Ask the user before a delete, and before an action with `confirm`:
+   * `(message, { action, records, panel }) => boolean`, or a promise of one. Default: a dialog
+   * of the panel. */
+  confirm: null,
   /** Edit one field at a time in the detail view, with a pencil button. */
   inlineEdit: false,
   /** Give each row a checkbox, to delete (or act on) several records at once. */
@@ -679,6 +683,7 @@ export function inheritedConfig(resource, src) {
     headers: originOf(src) === originOf(resource.src) ? resource.headers : undefined,
     csrf: resource.csrf,
     fetch: resource.fetch,
+    confirm: resource.confirm,
     schema: resource.schema === false ? false : undefined,
     errorsKey: resource.errorsKey,
     nonFieldErrorKeys: resource.nonFieldErrorKeys,

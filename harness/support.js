@@ -18,9 +18,6 @@ if (!origin) {
 const nativeFetch = globalThis.fetch
 
 GlobalRegistrator.register({ url: `${origin}/` })
-// The emulator has no dialogs.
-globalThis.confirm = () => true
-
 export const { html } = await import("../src/index.js")
 
 /** The requests of the panels: `{ method, path, body }`. */
@@ -93,7 +90,7 @@ export async function mount(src, config = {}) {
 
   const panel = document.createElement("data-panel")
   panel.src = src
-  panel.config = { fetch, ...config }
+  panel.config = { fetch, confirm: () => true, ...config }
   document.body.append(panel)
   await settle(panel)
 

@@ -238,6 +238,7 @@ export class DataPanel extends LitElement {
     _paused: { state: true },
     _liveState: { state: true },
     _dialog: { state: true },
+    _question: { state: true },
   }
 
   constructor() {
@@ -281,6 +282,8 @@ export class DataPanel extends LitElement {
     this._paused = false
     /** The form of a new associated record, over the page. */
     this._dialog = null
+    /** What the panel asks the user now: `{ message, label, danger, resolve }`. */
+    this._question = null
 
     /** What the API said of the records that the inputs of associations offer, by URL. */
     this._options = new Map()
@@ -372,9 +375,11 @@ export class DataPanel extends LitElement {
 
   // A dialog can open, and an input can take the focus, only when it is in the page.
   updated() {
-    const dialog = this.querySelector(":scope > dialog.dp-dialog")
-    if (dialog && !dialog.open) {
-      dialog.showModal?.()
+    for (const dialog of this.querySelectorAll(":scope > dialog.dp-dialog")) {
+      if (!dialog.open) {
+        dialog.showModal?.()
+        dialog.querySelector(":scope > .dp-confirm-actions [autofocus]")?.focus()
+      }
     }
 
     if (this._focusId) {
@@ -414,6 +419,7 @@ export class DataPanel extends LitElement {
     this._filtersOpen = false
     this._paused = false
     this._dialog = null
+    this._answer(false)
     this._options = new Map()
     this._pickers = new Map()
     this._rowIds = new Map()
@@ -1155,8 +1161,50 @@ export class DataPanel extends LitElement {
     this._focusPencil(key, field)
   }
 
+  /**
+   * Ask the user a question with the answers yes and no.
+   *
+   * @param {string} message
+   * @param {object} options
+   * @param {string} options.label  The words of the button that says yes.
+   * @param {boolean} [options.danger]
+   * @param {string} options.action  The name of the action that asks.
+   * @param {object[]} options.records  The records of the action.
+   * @returns {Promise<boolean>}
+   */
+  async _ask(message, { label, danger = false, action, records }) {
+    const custom = this._resource.confirm
+    if (custom) {
+      return Boolean(await custom(message, { action, records, panel: this }))
+    }
+
+    // One question at a time: a new question is a "no" to the old one.
+    this._answer(false)
+    return new Promise((resolve) => {
+      this._question = { message, label, danger, resolve }
+    })
+  }
+
+  _answer(yes) {
+    const question = this._question
+    if (!question) {
+      return
+    }
+
+    this._question = null
+    // The browser gives the focus back to the button that asked.
+    this.querySelector(":scope > dialog.dp-confirm")?.close?.()
+    question.resolve(yes)
+  }
+
   async _delete(record, key) {
-    if (!confirm("Are you sure you want to delete this record?")) {
+    const sure = await this._ask("Are you sure you want to delete this record?", {
+      label: "Delete",
+      danger: true,
+      action: "delete",
+      records: [record],
+    })
+    if (!sure) {
       return
     }
 
@@ -1194,7 +1242,13 @@ export class DataPanel extends LitElement {
     if (!records.length || !this._permitsAll(records, "delete")) {
       return
     }
-    if (!confirm(`Are you sure you want to delete ${records.length} records?`)) {
+    const sure = await this._ask(`Are you sure you want to delete ${records.length} records?`, {
+      label: "Delete",
+      danger: true,
+      action: "delete",
+      records,
+    })
+    if (!sure) {
       return
     }
 
@@ -1236,8 +1290,16 @@ export class DataPanel extends LitElement {
     if (byRequest && !this._permitsAll(records, action.name)) {
       return
     }
-    if (action.confirm && !confirm(action.confirm)) {
-      return
+    if (action.confirm) {
+      const sure = await this._ask(action.confirm, {
+        label: action.label ?? humanize(action.name),
+        danger: action.danger,
+        action: action.name,
+        records: records || [],
+      })
+      if (!sure) {
+        return
+      }
     }
 
     const setupId = this._setupId
@@ -1935,7 +1997,7 @@ export class DataPanel extends LitElement {
 
   // The browser gives the focus back to the button that opened the dialog.
   _closeDialog() {
-    this.querySelector(":scope > dialog.dp-dialog")?.close?.()
+    this.querySelector(":scope > dialog.dp-create")?.close?.()
     this._dialog = null
   }
 
@@ -2055,15 +2117,16 @@ export class DataPanel extends LitElement {
     `
   }
 
-  // The tooltip of a long press, and the form of a new associated record.
+  // The tooltip of a long press, the form of a new associated record, and a question.
   _renderOverlays() {
     const dialog = this._dialog
+    const question = this._question
 
     return html`
       ${
         dialog
           ? html`<dialog
-              class="dp-dialog"
+              class="dp-dialog dp-create"
               aria-label=${`New ${dialog.config.recordTitle}`}
               @close=${() => (this._dialog = null)}
             >
@@ -2076,6 +2139,41 @@ export class DataPanel extends LitElement {
                   this._closeDialog()
                 }}
               ></data-panel>
+            </dialog>`
+          : nothing
+      }
+      ${
+        question
+          ? html`<dialog
+              class="dp-dialog dp-confirm"
+              role="alertdialog"
+              aria-labelledby="${this._uid}-question"
+              @close=${() => this._answer(false)}
+            >
+              <p id="${this._uid}-question">${question.message}</p>
+              <div class="dp-confirm-actions">
+                <button
+                  type="button"
+                  class="dp-button ${question.danger ? "dp-button-danger" : "dp-button-primary"}"
+                  data-action="yes"
+                  ?autofocus=${!question.danger}
+                  @click=${() => this._answer(true)}
+                >
+                  ${question.label}
+                </button>
+                <button
+                  type="button"
+                  class="dp-button"
+                  data-action="no"
+                  ?autofocus=${
+                    // A slip of the finger does not delete.
+                    question.danger
+                  }
+                  @click=${() => this._answer(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </dialog>`
           : nothing
       }

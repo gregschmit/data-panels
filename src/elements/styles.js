@@ -212,6 +212,14 @@ const CSS = `
   data-panel .dp-button-primary:hover {
     background-color: color-mix(in srgb, var(--_dp-accent) 85%, var(--_dp-fg));
   }
+  data-panel .dp-button-danger {
+    background-color: var(--_dp-danger);
+    border-color: var(--_dp-danger);
+    color: var(--_dp-bg);
+  }
+  data-panel .dp-button-danger:hover {
+    background-color: color-mix(in srgb, var(--_dp-danger) 85%, var(--_dp-fg));
+  }
 
   data-panel .dp-header {
     display: flex;
@@ -731,6 +739,12 @@ const CSS = `
     border: none;
     border-radius: var(--_dp-radius);
     color: var(--_dp-fg);
+  }
+  data-panel .dp-confirm {
+    width: min(26em, 94vw);
+  }
+  data-panel .dp-confirm p {
+    margin: 0 0 0.4em;
   }
   data-panel .dp-dialog::backdrop {
     background-color: rgb(0 0 0 / 0.45);
