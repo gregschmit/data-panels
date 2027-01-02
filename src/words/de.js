@@ -91,7 +91,7 @@ export default {
   "Visual": "Visuell",
   "Address of the link": "Adresse des Links",
   "This text has parts that the visual editor cannot keep. Change it as text.":
-    "Dieser Text hat Teile, die der visuelle Editor nicht erhalten kann. Ändern Sie ihn als Text.",
+    "Dieser Text enthält Teile, die der visuelle Editor nicht beibehalten kann. Bearbeiten Sie ihn als Text.",
 
   // What the panel says of its state.
   "Loading": "Lädt",

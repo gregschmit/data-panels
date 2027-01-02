@@ -103,7 +103,7 @@ export default {
   "Visual": "مرئي",
   "Address of the link": "عنوان الرابط",
   "This text has parts that the visual editor cannot keep. Change it as text.":
-    "في هذا النص أجزاء لا يستطيع المحرر المرئي حفظها. عدّله كنص.",
+    "يحتوي هذا النص على أجزاء لا يستطيع المحرر المرئي الاحتفاظ بها. عدّله كنص.",
 
   // What the panel says of its state. A number after the words needs no form of the noun.
   "Loading": "جارٍ التحميل",
