@@ -34,6 +34,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
+- [ ] A narrow panel keeps its table (asked on 2027-01-01): no cards in place of the rows. The
+      table scrolls sideways, and the user sorts by the headings of the columns, as on a wide
+      screen.
+
 - [ ] Live updates: change only the record that a message names, in place of a load of the
       whole page. Today each message loads the records again (`live`).
 - [ ] Live updates: test against Action Cable and Django Channels in the harnesses. The fast
@@ -56,8 +60,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       Report it upstream.
 - [ ] Django REST Framework: the `OPTIONS` metadata does not say which fields are associations,
       or whether a choice can be blank or null. The page must say it, or use drf-spectacular.
-- [ ] Django REST Framework: a subform needs a serializer that writes nested records. Add one to
-      the harness, and a live test.
 - [ ] Read the associations of a drf-spectacular document (a field that is a key of another
       resource).
 

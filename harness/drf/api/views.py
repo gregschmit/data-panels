@@ -12,6 +12,7 @@ from .serializers import (
     AccountSerializer,
     EmailSerializer,
     MessageSerializer,
+    NestedUserSerializer,
     TeamSerializer,
     UserSerializer,
 )
@@ -59,6 +60,13 @@ class CursorUserViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = UserSerializer
     pagination_class = ByCursorPagination
     filter_backends = []
+
+
+# The same users, each with its emails: a write of a user writes them too.
+class NestedUserViewSet(viewsets.ModelViewSet):
+    queryset = User.objects.prefetch_related("emails")
+    serializer_class = NestedUserSerializer
+    search_fields = ["login"]
 
 
 class TeamViewSet(viewsets.ModelViewSet):

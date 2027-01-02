@@ -413,6 +413,47 @@ test("shows the records of a has-many association in a nested panel", async () =
   )
 })
 
+test("writes the records of a subform with a serializer that takes the whole list", async () => {
+  const login = "live-whole-list"
+  const user = await api("/api/nested-users/", {
+    method: "POST",
+    body: { login, emails: [{ email: "one@example.com" }, { email: "two@example.com" }] },
+  })
+  const panel = await mount(`/api/nested-users/?search=${login}`, {
+    fieldConfig: {
+      // The serializer takes the emails under the name of the field, and has no mark for a
+      // record to remove.
+      emails: {
+        type: "array",
+        association: {
+          input: "form",
+          nested: { param: "emails", replace: true },
+          form: { recordTitle: "Email", fields: ["email", "is_primary"] },
+        },
+      },
+    },
+  })
+  const items = (form) => [...form.querySelectorAll("[data-dp-sub=emails] > [data-dp-item]")]
+  const emails = async () =>
+    (await api(`/api/nested-users/${user.id}/`)).emails.map((email) => email.email)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.equal(items(form).length, 2)
+  fill(items(form)[0], "email", "first@example.com")
+  await click(panel, items(form)[1], "Remove")
+  await click(panel, form, "Add Email")
+  fill(items(form).at(-1), "email", "third@example.com")
+  await submit(panel, form)
+
+  assert.equal(last("PATCH").status, 200)
+  assert.deepEqual(
+    last("PATCH").body.emails.map((email) => email.email),
+    ["first@example.com", "third@example.com"],
+  )
+  assert.deepEqual(await emails(), ["first@example.com", "third@example.com"])
+})
+
 test("shows and edits a resource that is one record", async () => {
   const panel = await mount("/api/account/", { inlineEdit: true })
 
