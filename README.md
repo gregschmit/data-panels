@@ -166,64 +166,65 @@ panel and for the panels that it makes.
 
 ### Options
 
-| Option                                                         | Default                         | Purpose                                                                                                                                                                                    |
-| -------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src`                                                          |                                 | URL of the resource. A query string becomes a fixed filter.                                                                                                                                |
-| `singular`                                                     | detect                          | The resource is one record.                                                                                                                                                                |
-| `schema`                                                       | `OPTIONS`                       | An OpenAPI document, the URL of one, or `false` to ask nothing.                                                                                                                            |
-| `mode`                                                         | `"panel"`                       | `"create"` shows only the form of a new record.                                                                                                                                            |
-| `title`, `recordTitle`                                         | from the API                    | The heading, and the name of one record ("New User"). `title: false` gives no heading: with no description either, the search box is at the start of the header.                           |
-| `description`                                                  | from the API                    | Text, or a template, below the title. Default: what the OpenAPI document, or the `OPTIONS` answer of Django REST Framework, says of the resource. `false` for nothing.                     |
-| `help`                                                         |                                 | Text or a template for the Help action.                                                                                                                                                    |
-| `canExport`, `exportFields`                                    | `false`, the fields of the list | Show an Export button. It gives the list as a CSV file: every page, with the search, the filters and the order that the list has. A warning shows when the list changed during the export. |
-| `pkField`                                                      | `"id"`                          | The primary key.                                                                                                                                                                           |
-| `fields`                                                       | from the API                    | The names of the fields, in order.                                                                                                                                                         |
-| `fieldConfig`                                                  |                                 | Options by field name (see below).                                                                                                                                                         |
-| `resources`                                                    |                                 | The configuration of each resource of the API, by its address (see above).                                                                                                                 |
-| `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list, and `showFields`, can hold groups: `["login", { Contact: ["email"] }]`.                                                                              |
-| `showSide`, `showTabs`, `showTitle`                            |                                 | The side panel, the tabs and the title of the detail view of a record (see The view of one record, below).                                                                                 |
-| `showModal`                                                    | `false`                         | Show a record in a large dialog, one record at a time: `true`, or `{ width: "60em" }`. With `urlState`, a link opens the record.                                                           |
-| `renderers`                                                    |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
-| `editors`                                                      |                                 | Editors of other projects by field type, in place of the input of the panel: `{ html: "trix" }` (see Rich text, below).                                                                    |
-| `markdown`                                                     | markdown-it of the page         | The parser of Markdown: a parser of markdown-it, or a function that gives the HTML of a text. `false`: Markdown is text (see Rich text, below).                                            |
-| `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`                          | Set to `false` to remove an action that the API has.                                                                                                                                       |
-| `actionPermissionField`                                        | `"can_$action?"`                | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                                                        |
-| `collectionActions`, `memberActions`                           |                                 | Your own actions (see below).                                                                                                                                                              |
-| `discoverActions`                                              | `true`                          | Show the extra actions that the API describes.                                                                                                                                             |
-| `confirm`                                                      | a dialog                        | Ask the user before a delete, and before an action with `confirm`: `(message, { action, records, panel }) => boolean`, or a promise of one.                                                |
-| `inlineEdit`                                                   | `false`                         | The user changes one value at a time, in the table and in the detail view, with a click on the value (see Edit in place, below).                                                           |
-| `inlinePencil`                                                 | `false`                         | A pencil button beside the value opens its input, and a click on the value does not.                                                                                                       |
-| `inlineModal`                                                  | `false`                         | The input of the one value shows in a dialog over the page: `true`, the message of the dialog, or `{ message, alert }`.                                                                    |
-| `selectable`                                                   | `false`                         | A checkbox on each row, to delete (or act on) several records at once.                                                                                                                     |
-| `fetchRecord`                                                  | `false`                         | Ask the API for the record when the user opens Show or Edit. Use it when the list leaves fields out.                                                                                       |
-| `endpoints`                                                    |                                 | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`. See also `deleteMany`, below.                                                             |
-| `createValues`                                                 |                                 | Fixed values for each new record.                                                                                                                                                          |
-| `query`                                                        |                                 | Extra query parameters for the list.                                                                                                                                                       |
-| `headers`                                                      |                                 | Extra request headers: an object, or a function that returns one. Only the origin of `src` gets them.                                                                                      |
-| `csrf`                                                         | `true`                          | Send the page's Rails or Django CSRF token with same-origin writes.                                                                                                                        |
-| `fetch`                                                        |                                 | A replacement for `fetch`.                                                                                                                                                                 |
-| `errorsKey`, `nonFieldErrorKeys`                               |                                 | Where an error response keeps its errors, when the panel does not find them.                                                                                                               |
-| `partNames`                                                    | `"plain"`                       | The names of the parts of a write that has a file: `"plain"`, or `"brackets"` as Rails and PHP read them (see Files, below).                                                               |
-| `clientSide`                                                   | `false`                         | Load every record once, then sort, search, filter and page in the browser.                                                                                                                 |
-| `sortable`                                                     | from the API                    | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                                       |
-| `searchable`                                                   | from the API                    | Show a search box. By default the box shows only when the API says that it can search. `searchParam` (`"search"`) goes with it.                                                            |
-| `searchWidth`                                                  | from the theme                  | The width of the search box: a CSS width (`"24em"`, `"40%"`) or a number of pixels. A narrow panel gives the box a line of its own.                                                        |
-| `filterFields`                                                 | from the API                    | The fields that the user can filter by.                                                                                                                                                    |
-| `pinnedFilters`                                                | none                            | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                                         |
-| `filterPlace`                                                  | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
-| `frequentFilters`                                              | `3`                             | A filter that the user added this many times shows from the start, in this browser. `false` keeps no count.                                                                                |
-| `scopes`                                                       | none                            | Parts of the records that the user chooses with one press each (see below). `scopeParam` (`"scope"`) goes with it.                                                                         |
-| `scopeCounts`                                                  | `false`                         | Show the count of the records of each scope: `true`, a key of the response of the list, or `{ src, key }` for an endpoint (see below).                                                     |
-| `summary`                                                      | none                            | Rows at the foot of the table, with a value below a column, such as a sum: one row, or a list of rows (see below).                                                                         |
-| `pagination`                                                   |                                 | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page.           |
-| `urlState`                                                     | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
-| `autoRefreshSeconds`                                           |                                 | Load the records again at this interval. The user can pause it.                                                                                                                            |
-| `live`                                                         |                                 | Load the records again when the server says that they changed (see below).                                                                                                                 |
-| `compact`, `compactWidth`                                      | `"auto"`, `640`                 | Icons in place of words, for a narrow panel: by the width of the panel, or `true` or `false`.                                                                                              |
-| `hideBelow`                                                    |                                 | The columns that a narrow panel leaves out: `{ created_at: 900 }` takes the column away when the panel is narrower than 900 pixels. The user can show it again.                            |
-| `chooseColumns`                                                | `true`                          | The user can hide, show and move the columns, with the Columns button. The browser keeps the choice.                                                                                       |
-| `words`, `locale`                                              | English, the browser's          | Other words for the panel, and the locale of numbers and dates (see below).                                                                                                                |
-| `inflections`, `defaultInflections`                            | `{}`, `true`                    | The words of a name that get a form of their own in a label: `{ sku: "SKU" }`. They add to the words that the panel knows. `defaultInflections: false` leaves those out (see below).       |
+| Option                                                     | Default                         | Purpose                                                                                                                                                                                    |
+| ---------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src`                                                      |                                 | URL of the resource. A query string becomes a fixed filter.                                                                                                                                |
+| `singular`                                                 | detect                          | The resource is one record.                                                                                                                                                                |
+| `schema`                                                   | `OPTIONS`                       | An OpenAPI document, the URL of one, or `false` to ask nothing.                                                                                                                            |
+| `mode`                                                     | `"panel"`                       | `"create"` shows only the form of a new record.                                                                                                                                            |
+| `title`, `recordTitle`                                     | from the API                    | The heading, and the name of one record ("New User"). `title: false` gives no heading: with no description either, the search box is at the start of the header.                           |
+| `description`                                              | from the API                    | Text, or a template, below the title. Default: what the OpenAPI document, or the `OPTIONS` answer of Django REST Framework, says of the resource. `false` for nothing.                     |
+| `help`                                                     |                                 | Text or a template for the Help action.                                                                                                                                                    |
+| `canExport`, `exportFields`                                | `false`, the fields of the list | Show an Export button. It gives the list as a CSV file: every page, with the search, the filters and the order that the list has. A warning shows when the list changed during the export. |
+| `pkField`                                                  | `"id"`                          | The primary key.                                                                                                                                                                           |
+| `fields`                                                   | from the API                    | The names of the fields, in order.                                                                                                                                                         |
+| `fieldConfig`                                              |                                 | Options by field name (see below).                                                                                                                                                         |
+| `resources`                                                |                                 | The configuration of each resource of the API, by its address (see above).                                                                                                                 |
+| `listFields`, `showFields`, `createFields`, `updateFields` | `fields`                        | The fields of each view. A form list, and `showFields`, can hold groups: `["login", { Contact: ["email"] }]`.                                                                              |
+| `showSide`, `showTabs`, `showTitle`                        |                                 | The side panel, the tabs and the title of the detail view of a record (see The view of one record, below).                                                                                 |
+| `showModal`                                                | `false`                         | Show a record in a large dialog, one record at a time: `true`, or `{ width: "60em" }`. With `urlState`, a link opens the record.                                                           |
+| `renderers`                                                |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
+| `editors`                                                  |                                 | Editors of other projects by field type, in place of the input of the panel: `{ html: "trix" }` (see Rich text, below).                                                                    |
+| `markdown`                                                 | markdown-it of the page         | The parser of Markdown: a parser of markdown-it, or a function that gives the HTML of a text. `false`: Markdown is text (see Rich text, below).                                            |
+| `canShow`, `canCreate`, `canUpdate`, `canDelete`           | `true`                          | Set to `false` to remove an action that the API has.                                                                                                                                       |
+| `canRefresh`                                               |                                 | Show the Refresh button. Default: only when the records do not load by themselves (see below).                                                                                             |
+| `actionPermissionField`                                    | `"can_$action?"`                | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                                                        |
+| `collectionActions`, `memberActions`                       |                                 | Your own actions (see below).                                                                                                                                                              |
+| `discoverActions`                                          | `true`                          | Show the extra actions that the API describes.                                                                                                                                             |
+| `confirm`                                                  | a dialog                        | Ask the user before a delete, and before an action with `confirm`: `(message, { action, records, panel }) => boolean`, or a promise of one.                                                |
+| `inlineEdit`                                               | `false`                         | The user changes one value at a time, in the table and in the detail view, with a click on the value (see Edit in place, below).                                                           |
+| `inlinePencil`                                             | `false`                         | A pencil button beside the value opens its input, and a click on the value does not.                                                                                                       |
+| `inlineModal`                                              | `false`                         | The input of the one value shows in a dialog over the page: `true`, the message of the dialog, or `{ message, alert }`.                                                                    |
+| `selectable`                                               | `false`                         | A checkbox on each row, to delete (or act on) several records at once.                                                                                                                     |
+| `fetchRecord`                                              | `false`                         | Ask the API for the record when the user opens Show or Edit. Use it when the list leaves fields out.                                                                                       |
+| `endpoints`                                                |                                 | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`. See also `deleteMany`, below.                                                             |
+| `createValues`                                             |                                 | Fixed values for each new record.                                                                                                                                                          |
+| `query`                                                    |                                 | Extra query parameters for the list.                                                                                                                                                       |
+| `headers`                                                  |                                 | Extra request headers: an object, or a function that returns one. Only the origin of `src` gets them.                                                                                      |
+| `csrf`                                                     | `true`                          | Send the page's Rails or Django CSRF token with same-origin writes.                                                                                                                        |
+| `fetch`                                                    |                                 | A replacement for `fetch`.                                                                                                                                                                 |
+| `errorsKey`, `nonFieldErrorKeys`                           |                                 | Where an error response keeps its errors, when the panel does not find them.                                                                                                               |
+| `partNames`                                                | `"plain"`                       | The names of the parts of a write that has a file: `"plain"`, or `"brackets"` as Rails and PHP read them (see Files, below).                                                               |
+| `clientSide`                                               | `false`                         | Load every record once, then sort, search, filter and page in the browser.                                                                                                                 |
+| `sortable`                                                 | from the API                    | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                                       |
+| `searchable`                                               | from the API                    | Show a search box. By default the box shows only when the API says that it can search. `searchParam` (`"search"`) goes with it.                                                            |
+| `searchWidth`                                              | from the theme                  | The width of the search box: a CSS width (`"24em"`, `"40%"`) or a number of pixels. A narrow panel gives the box a line of its own.                                                        |
+| `filterFields`                                             | from the API                    | The fields that the user can filter by.                                                                                                                                                    |
+| `pinnedFilters`                                            | none                            | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                                         |
+| `filterPlace`                                              | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
+| `frequentFilters`                                          | `3`                             | A filter that the user added this many times shows from the start, in this browser. `false` keeps no count.                                                                                |
+| `scopes`                                                   | none                            | Parts of the records that the user chooses with one press each (see below). `scopeParam` (`"scope"`) goes with it.                                                                         |
+| `scopeCounts`                                              | `false`                         | Show the count of the records of each scope: `true`, a key of the response of the list, or `{ src, key }` for an endpoint (see below).                                                     |
+| `summary`                                                  | none                            | Rows at the foot of the table, with a value below a column, such as a sum: one row, or a list of rows (see below).                                                                         |
+| `pagination`                                               |                                 | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page.           |
+| `urlState`                                                 | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
+| `autoRefreshSeconds`                                       |                                 | Load the records again at this interval. The user can pause it (see below).                                                                                                                |
+| `live`                                                     |                                 | Load the records again when the server says that they changed (see below).                                                                                                                 |
+| `compact`, `compactWidth`                                  | `"auto"`, `640`                 | Icons in place of words, for a narrow panel: by the width of the panel, or `true` or `false`.                                                                                              |
+| `hideBelow`                                                |                                 | The columns that a narrow panel leaves out: `{ created_at: 900 }` takes the column away when the panel is narrower than 900 pixels. The user can show it again.                            |
+| `chooseColumns`                                            | `true`                          | The user can hide, show and move the columns, with the Columns button. The browser keeps the choice.                                                                                       |
+| `words`, `locale`                                          | English, the browser's          | Other words for the panel, and the locale of numbers and dates (see below).                                                                                                                |
+| `inflections`, `defaultInflections`                        | `{}`, `true`                    | The words of a name that get a form of their own in a label: `{ sku: "SKU" }`. They add to the words that the panel knows. `defaultInflections: false` leaves those out (see below).       |
 
 ### Field options
 
@@ -650,7 +651,8 @@ panel.config = {
 
 An action takes `name`, `label`, `method` (default `POST`), `path` (default: the name), `confirm`,
 `danger`, `icon`, `inline`, `hidden`, `batch`, `refresh` (load the records again afterward) and
-`run`. The icons are bundled: `plus`, `eye`, `pencil`, `trash`, `refresh`, `pause`, `play`, `help`,
+`run`. The icons are bundled: `plus`, `eye`, `pencil`, `trash`, `refresh`, `pause`, `play`, `online`,
+`offline`, `help`,
 `filter`, `columns`, `download`, `search`, `more`, `check`, `close`, `up`, `down`, `left`, `right`
 and `bolt`.
 
@@ -1147,16 +1149,55 @@ panel.config = {
   message about that write gives no second load.
 - The panel loads the records when the connection opens, unless it opened before the first load:
   a change can come between the two.
-- When the connection is lost, the header says so, and the panel connects again: after about 1
-  second, then after longer waits, up to 30 seconds. When the connection is back, the panel loads
-  the records, because it can have missed a message.
-- The header has a Pause button. The changes that come during a pause, or while the page is
-  hidden, show when the updates go on.
+- When the connection is lost, the header and the status button say so (see below), and the
+  panel connects again: after about 1 second, then after longer waits, up to 30 seconds. When
+  the connection is back, the panel loads the records, because it can have missed a message.
+- A click on the status button pauses the updates. The changes that come during a pause, or
+  while the page is hidden, show when the updates go on.
 - The browser sends no `headers` with these connections. Use the cookie of the page, or put a
   token in the URL.
 
 For an API with no such connection, `autoRefreshSeconds` loads the records at an interval, with
-the same Pause button.
+the same status button.
+
+### Refresh, and the state of the server
+
+One place has the refresh of the records: the head of the last column of the table, after the
+Columns button. A panel with no table (a resource that is one record, or a list that did not
+load) has it at the end of its header.
+
+- With no automatic updates, the place has a Refresh button.
+- With `autoRefreshSeconds` or `live`, the records load by themselves, so the place has a
+  status button and no Refresh button. `canRefresh: true` keeps the Refresh button too, and
+  `canRefresh: false` takes it away from every panel.
+
+The status button shows the state of the server by its icon and its color, and says it when
+the pointer is over it, with what a click does:
+
+| State                             | A click                                         |
+| --------------------------------- | ----------------------------------------------- |
+| The server answers.               | Pauses the automatic updates.                   |
+| The automatic updates are paused. | Lets them go on, and loads the records at once. |
+| The connection of `live` is lost. | Connects now, with no wait.                     |
+| The server does not answer.       | Asks the server now, with no wait.              |
+
+A short message beside the button says what the click did.
+
+The server does not answer when a request of the panel fails with no response (no network, or
+no server), or with the status 502, 503 or 504 of a proxy. Then:
+
+- The header says so, and the status button shows it. Each try gives no new error message.
+- The buttons that need the server stop: New, Show, Edit, Delete, the actions, Save, the pages,
+  the order and the scopes. With `clientSide`, the pages and the order go on. The records stay,
+  and so does an open form with its text. The search and the filters stay too.
+- The panel asks again every 5 seconds, or at the interval of `autoRefreshSeconds` when that is
+  shorter, and when the browser says that the network is back. Not during a pause: a pause
+  stops every request that the panel makes by itself.
+- When the server answers, the buttons go on and the header says so for a moment.
+
+The panel sends `dp-connection` with `{ up: false }` and then `{ up: true }`. A panel with no
+automatic updates does not follow the state of its server: it says that the request failed,
+and the user tries again.
 
 ### Words and locale
 
@@ -1252,10 +1293,11 @@ record, `76em` by default), and a `-bg` and `-fg` pair for each of `--dp-info`,
 | `resource`            | The normalized options, with what the API said.                                                                                                                 |
 | `dp-load` event       | After each good load, also of one record: `{ records, page }`.                                                                                                  |
 | `dp-change` event     | After a write: `{ action, record }`. An action on several records gives one event, with `records`. A delete of several records gives one event for each record. |
-| `dp-error` event      | After a failed load: `{ error }`.                                                                                                                               |
+| `dp-error` event      | After a failed load: `{ error }`. Not for each try while the server gives no answer.                                                                            |
 | `dp-export` event     | After the panel gave the list as a CSV file: `{ records }`.                                                                                                     |
 | `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                                                                                                                 |
 | `dp-live` event       | With `live`: the connection is `open` or `lost`: `{ state }`.                                                                                                   |
+| `dp-connection` event | With automatic updates: the server gives no answer, or answers again: `{ up }`.                                                                                 |
 
 ### TypeScript
 

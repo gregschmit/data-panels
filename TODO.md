@@ -31,14 +31,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] One place for refresh, to the right of the Columns button. With `autoRefreshSeconds`
-      (or live updates), it is a status button: it shows if the server answers, and a click
-      pauses and continues the automatic refresh, with a short message that says what the
-      click did. The text on hover says the state of the server and what a click does.
-      Without automatic refresh, it is an icon-only Refresh button. The header has no Refresh
-      button when the refresh is automatic.
-- [ ] Show that the server does not answer, and disable the buttons until it answers again.
-- [ ] Demo: an Advanced option that cuts the connection to the server.
 - [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
       with Action Text and direct uploads. The demo has no place for a file to go to.
 

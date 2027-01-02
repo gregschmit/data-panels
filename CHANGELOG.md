@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- One place has the refresh of the records: the head of the last column, after the Columns
+  button. It has a Refresh button with no word. With `autoRefreshSeconds` or `live` it has a
+  status button in its place, which shows the state of the server, and a click on it pauses
+  the automatic updates. The header has no Refresh button and no Pause button any more.
+  `canRefresh: true` keeps the Refresh button beside the status button.
+- A panel with automatic updates knows when its server gives no answer. It says so, stops the
+  buttons that need the server, and asks again until the server answers. It sends
+  `dp-connection`. It does not send `dp-error` for each of those tries.
+- The records load at once when the user ends a pause of `autoRefreshSeconds`.
 - The detail view of a record has a row for each value, with a line between two rows, and a
   dim word in the place of a value that is not there. An object in `showFields` makes a
   section with a title. `showSide` puts fields in a side panel, which is beside the sections
