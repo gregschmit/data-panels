@@ -298,3 +298,80 @@ test("takes no count while the panel is out of the page, and asks when it return
   await settle(panel)
   assert.equal(requests(before).length, 2)
 })
+
+// The API refuses the requests for a list that the test names.
+const refuse = (wanted) => {
+  mock.api = createMockApi()
+  mock.api.handle = ((handle) => (request) =>
+    wanted(new URL(request.url).search)
+      ? new Response(JSON.stringify({ detail: "Down" }), { status: 500 })
+      : handle(request))(mock.api.handle)
+}
+
+test("shows no count of the list of another scope while a list loads, or after it fails", async () => {
+  refuse((query) => query.includes("scope=online&page_size=5") || query.includes("search=bob"))
+  const panel = await mount("/api/users", { ...config, scopeCounts: true })
+
+  // The list of the scope is on its way: each scope keeps the count of its own list.
+  const release = hold((call) => call.path.endsWith("scope=admins&page_size=5"))
+  bars(panel)[0].querySelector("[data-scope=admins]").click()
+  await tick(panel, 10)
+  assert.equal(rows(panel).length, 5)
+  assert.deepEqual(pills(panel), [["All (57)", "*Admins (12)", "Online (14)"]])
+  release()
+  await settle(panel)
+  assert.deepEqual(pills(panel), [["All (57)", "*Admins (12)", "Online (14)"]])
+
+  // The list of this scope did not come: the list that shows is still that of the admins.
+  await press(panel, "online")
+  assert.ok(panel.querySelector(".dp-alert"))
+  assert.deepEqual(pills(panel), [["All (57)", "Admins (12)", "*Online (14)"]])
+
+  // Nothing tells the counts of a search that failed.
+  await search(panel, "bob")
+  assert.deepEqual(pills(panel), [["All", "Admins", "*Online"]])
+})
+
+test("shows no count by name after the load of another list fails", async () => {
+  const counts = [
+    { scopeCounts: "scope_counts" },
+    { scopeCounts: { src: "/api/users/scope_counts" } },
+  ]
+  for (const option of counts) {
+    refuse((query) => query.includes("search=bob"))
+    const src = option.scopeCounts.src ? "/api/users" : "/api/users?totals=1"
+    const panel = await mount(src, { ...config, ...option })
+    assert.deepEqual(pills(panel), [["*All (57)", "Admins (12)", "Online (14)"]])
+
+    // They stay while the new list loads.
+    const release = hold((call) => call.path.includes("search=alice"))
+    await search(panel, "alice", (node) => tick(node, 10))
+    assert.deepEqual(pills(panel), [["*All (57)", "Admins (12)", "Online (14)"]])
+    release()
+    await settle(panel)
+    assert.deepEqual(pills(panel), [["*All (7)", "Admins (2)", "Online (2)"]])
+
+    await search(panel, "bob")
+    assert.ok(panel.querySelector(".dp-alert"))
+    assert.deepEqual(pills(panel), [["*All", "Admins", "Online"]])
+
+    // The list comes again: so do its counts.
+    await search(panel, "alice")
+    assert.deepEqual(pills(panel), [["*All (7)", "Admins (2)", "Online (2)"]])
+    panel.remove()
+  }
+})
+
+test("asks for no count of a scope when the API does not count its records", async () => {
+  const panel = await mount("/api/drf/users/?paging=cursor", {
+    ...config,
+    scopeCounts: true,
+    pagination: { pageSize: 5, params: { cursor: "cursor" } },
+  })
+  const lists = () => requests().filter((call) => call.startsWith("GET"))
+
+  assert.equal(lists().length, 1)
+  await press(panel, "admins")
+  assert.deepEqual(pills(panel), [["All", "*Admins", "Online"]])
+  assert.equal(lists().length, 2)
+})

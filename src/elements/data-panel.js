@@ -432,6 +432,9 @@ export class DataPanel extends LitElement {
     this._scopeCountQuery = null
     /** The number of the last request for the counts of the scopes. */
     this._scopeCountId = 0
+    /** @type {string|null} Which records the list that shows has (see `_scopeKey`). It is not
+     * the list that the user asked for while that one loads, or after its load failed. */
+    this._shownKey = null
     /** @type {import("../core/list.js").SortKey[]} */
     this._sort = []
     this._search = ""
@@ -750,6 +753,7 @@ export class DataPanel extends LitElement {
     this._scopeCounts = new Map()
     this._scopeCountData = null
     this._scopeCountQuery = null
+    this._shownKey = null
     this._alert = null
     this._view = null
     this._rowViews = new Map()
@@ -1075,6 +1079,7 @@ export class DataPanel extends LitElement {
         this._seenPageSize = list.page.pageSize
       }
       this._show(list.records, list.page)
+      this._shownKey = this._scopeKey(this._resource, state)
     }
 
     this._reloadFull()
@@ -1175,6 +1180,11 @@ export class DataPanel extends LitElement {
     const resource = this._resource
     const counts = resource?.scopeCounts
     if (!counts || (!counts.each && !counts.src) || this._isSingular || this._records === null) {
+      return
+    }
+
+    // An API that gives no count of the list gives none of the list of a scope.
+    if (counts.each && !resource.clientSide && this._page && this._page.count === null) {
       return
     }
 
@@ -1279,18 +1289,26 @@ export class DataPanel extends LitElement {
       return null
     }
 
+    const state = this._listState()
     if (counts.each) {
-      if (pressed) {
+      const scopes = pressed ? state.scopes : this._scopesWith(group, name)
+      const key = this._scopeKey(resource, { ...state, scopes })
+      // The list that shows can be the one of another scope: the list of a scope that the
+      // user pressed is still on its way, or did not come.
+      if (key === this._shownKey) {
         return this._page ? this._page.count : this._records.length
       }
 
-      const scopes = this._scopesWith(group, name)
-      return (
-        this._scopeCounts.get(this._scopeKey(resource, { ...this._listState(), scopes })) ?? null
-      )
+      return this._scopeCounts.get(key) ?? null
     }
 
     // The counts by the name of the scope, from an endpoint or from the response of the list.
+    // They stay while a new list loads, but not after a load that failed: they are of other
+    // records then.
+    const key = counts.src ? this._scopeCountQuery : this._shownKey
+    if (key !== this._scopeKey(resource, state) && !this._loading) {
+      return null
+    }
     const data = counts.src ? this._scopeCountData : this._payload
     const table = counts.key ? readKey(data, counts.key) : data
     const value = readKey(table, name ?? "all")
@@ -1803,6 +1821,7 @@ export class DataPanel extends LitElement {
       ? localList(this._all, resource, { ...state, page: 1, pageSize: null }).records
       : null
     this._show(list.records, list.page)
+    this._shownKey = this._scopeKey(this._resource, state)
     this._saveUrl()
   }
 
