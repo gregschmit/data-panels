@@ -207,3 +207,11 @@ a {
   background-color: var(--demo-link);
   color: light-dark(white, #101114);
 }
+
+/* The editor that the page of the editors makes by itself. */
+.demo-box {
+  min-height: 6em;
+  padding: 0.5em 0.7em;
+  border: 1px solid var(--demo-muted);
+  border-radius: 6px;
+}

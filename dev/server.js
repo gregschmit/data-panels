@@ -3,6 +3,7 @@
 //
 // Usage: npm run dev   (PORT=8080 by default)
 
+import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize, sep } from "node:path"
@@ -17,9 +18,21 @@ const TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json",
+  ".svg": "image/svg+xml",
 }
 
 const api = createMockApi({ bulk: true })
+
+// One page of the demo shows editors of other projects. They are development dependencies, and
+// the first start of the server collects their files.
+if (!existsSync(join(ROOT, "dev", "vendor", "editors", "ready.json"))) {
+  try {
+    const { collectEditors } = await import("../scripts/editors.js")
+    await collectEditors()
+  } catch (error) {
+    console.warn(`The page of the editors has no editors: ${error.message}`)
+  }
+}
 
 // The open streams of `/api/events`. Each write to the mock API sends them a message, for the
 // `live` option.

@@ -940,6 +940,9 @@ the one that cleans the HTML that it shows: Trix, Lexxy, TinyMCE and Quill 2 do 
 does it for an editor of your own. When an editor does not start, because the page did not load it,
 the panel says so in the console and shows a plain text box with the text.
 
+The demo has a page with each of these editors (`npm run dev`, then **Editors of other projects**
+in the menu).
+
 ### Live updates
 
 With `live`, the panel keeps a connection to the server, and loads the records again when a
@@ -1158,12 +1161,13 @@ import { describeOpenAPI, buildResource, parseList, request } from "data-panels/
 ## Development
 
 ```sh
-npm install       # Only for the tests, the formatter and the type check.
+npm install       # Only for the tests, the formatter, the type check and the demo.
 npm run dev       # The demo and a mock API, at http://localhost:8080.
 npm test
 npm run format
 npm run types     # Check the types (see below).
 npm run vendor    # Download the pinned Lit bundle again.
+npm run editors   # Collect the editors of other projects for the demo again.
 npm run test:rrf  # Live tests against Rails REST Framework. Needs Ruby.
 npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 ```
@@ -1185,6 +1189,12 @@ subject. To add a page, write it there and name it in `dev/pages.js`, which is t
 script with the class `shown` gives one panel its configuration, and the page shows the text of
 that script below the panel. A test runs each of those scripts. The Advanced button of the
 demo makes each answer of the API late, to show the panels with a slow API.
+
+One page of the demo shows editors of other projects (Trix, Lexxy, TinyMCE, Quill, CodeMirror,
+Lexical). They are development dependencies, and the package has none of them. The first
+`npm run dev` collects their files in `dev/vendor/editors`, which is not in git. `lexical` and
+its parts have the exact version that Lexxy uses, because two copies of Lexical in one page do
+not work together.
 
 The types are JSDoc comments in the source. `npm run types` does three things with them: it
 checks the source, it writes the declaration files of the package to `types/`, and it compiles

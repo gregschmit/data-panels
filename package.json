@@ -44,13 +44,25 @@
     "prepublishOnly": "npm run check && npm run types && npm test",
     "prepack": "node scripts/types.js",
     "vendor": "node scripts/vendor-lit.js",
+    "editors": "node scripts/editors.js",
     "test:rrf": "node harness/run.js rrf",
     "test:drf": "node harness/run.js drf"
   },
   "devDependencies": {
+    "@37signals/lexxy": "^1.0.8",
+    "@codemirror/lang-markdown": "^6.5.3",
     "@happy-dom/global-registrator": "^21.0.4",
+    "@lexical/history": "0.53.0",
+    "@lexical/html": "0.53.0",
+    "@lexical/rich-text": "0.53.0",
+    "codemirror": "^6.0.2",
+    "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "lexical": "0.53.0",
     "prettier": "^3.10.3",
+    "quill": "^2.0.3",
+    "tinymce": "^8.12.0",
+    "trix": "^2.1.21",
     "typescript": "^7.1.2"
   }
 }

@@ -2,21 +2,40 @@
 // of a page works as the page shows it.
 
 import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
 import { access, readdir, readFile } from "node:fs/promises"
 import { test } from "node:test"
 
 import { PAGES } from "../../dev/pages.js"
+import { BUNDLES, COPIES } from "../../scripts/editors.js"
 import * as format from "../../src/core/format.js"
 import de from "../../src/words/de.js"
 import { defaults, html, mount } from "../support/panel.js"
 
-const { cleanHtml, markdownToHtml } = await import("../../src/index.js")
+const { cleanHtml, codemirror, lexical, markdownToHtml, tinymce } =
+  await import("../../src/index.js")
 
 const ROOT = new URL("../../", import.meta.url)
 const DEV = new URL("dev/", ROOT)
 const EXAMPLES = PAGES.map((page) => page.path).filter(Boolean)
 // What an example can import, by the name that the example gives it.
-const IMPORTS = { html, format, de, defaults, cleanHtml, markdownToHtml }
+const IMPORTS = {
+  html,
+  format,
+  de,
+  defaults,
+  cleanHtml,
+  codemirror,
+  lexical,
+  markdownToHtml,
+  tinymce,
+}
+// The editors of other projects are not in the repository: `scripts/editors.js` collects them.
+const EDITORS = "dev/vendor/editors/"
+const COLLECTED = existsSync(new URL(`${EDITORS}ready.json`, ROOT))
+const collects = (name) =>
+  Object.hasOwn(BUNDLES, name) ||
+  COPIES.some(([, place]) => name === place || name.startsWith(`${place}/`))
 
 test("has an entry of the menu for each page of examples, and a page for each entry", async () => {
   const files = (await readdir(new URL("examples/", DEV))).map((name) => `examples/${name}`)
@@ -45,7 +64,14 @@ for (const path of EXAMPLES) {
     const named = [...page.matchAll(/(?:href|src)="(\.[^"]+)"/g)].map((match) => match[1])
     assert.ok(named.length >= 2)
     for (const file of [...named, ...Object.values(map)]) {
-      await access(new URL(file, new URL(path, ROOT)))
+      const url = new URL(file, new URL(path, ROOT))
+      const [, editor] = url.pathname.split(EDITORS)
+      if (editor) {
+        assert.ok(collects(editor), `scripts/editors.js does not collect ${editor}`)
+      }
+      if (!editor || COLLECTED) {
+        await access(url)
+      }
     }
 
     const warnings = []
@@ -53,12 +79,20 @@ for (const path of EXAMPLES) {
     // An example can say how each resource looks, for the panels after it.
     t.after(() => delete defaults.resources)
     for (const [, script] of scripts) {
-      // The page gets each import from its import map. Here the test gives them.
-      const body = script.replace(/^\s*import .+ from "(.+)"$/gm, (line, name) => {
+      // The page gets each import from its import map. Here the test gives them. The parts
+      // of an editor of another project are not here: the example only hands them on.
+      const parts = {}
+      const body = script.replace(/^\s*import (.+) from "(.+)"$/gm, (line, names, name) => {
         assert.ok(name in map, `${name} is not in the import map`)
+        if (map[name].includes(EDITORS)) {
+          for (const part of names.replace(/[{}]/g, "").split(",")) {
+            parts[part.trim()] = () => ({})
+          }
+        }
 
         return ""
       })
+      const given = { ...IMPORTS, ...parts }
 
       const holders = {}
       const fake = {
@@ -66,7 +100,7 @@ for (const path of EXAMPLES) {
         querySelectorAll: () => [],
         addEventListener: () => {},
       }
-      new Function("document", ...Object.keys(IMPORTS), body)(fake, ...Object.values(IMPORTS))
+      new Function("document", ...Object.keys(given), body)(fake, ...Object.values(given))
       // A script can also connect the panels of the page, and give no configuration.
       if (!Object.keys(holders).length) {
         continue

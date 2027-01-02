@@ -9,6 +9,7 @@ export const PAGES = [
   { path: "examples/summary.html", title: "Summary rows" },
   { path: "examples/columns.html", title: "Columns and values" },
   { path: "examples/richtext.html", title: "Rich text" },
+  { path: "examples/editors.html", title: "Editors of other projects" },
   { path: "examples/actions.html", title: "Actions" },
   { path: "examples/associations.html", title: "Associations" },
   { path: "examples/nested.html", title: "Nested panels" },

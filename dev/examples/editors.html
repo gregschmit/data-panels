@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Editors of other projects: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+
+    <!-- The editors, as a page of an application loads them. The package has none of them:
+         `node scripts/editors.js` collects these files from the development dependencies. -->
+    <link rel="stylesheet" href="../dev/vendor/editors/trix/trix.css" />
+    <script src="../dev/vendor/editors/trix/trix.js"></script>
+    <link rel="stylesheet" href="../dev/vendor/editors/lexxy/lexxy.css" />
+    <script type="module" src="../dev/vendor/editors/lexxy/lexxy.js"></script>
+    <script src="../dev/vendor/editors/tinymce/tinymce.min.js"></script>
+    <link rel="stylesheet" href="../dev/vendor/editors/quill/quill.snow.css" />
+    <script src="../dev/vendor/editors/quill/quill.js"></script>
+
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "data-panels": "../src/index.js",
+          "codemirror-parts": "../dev/vendor/editors/codemirror/codemirror.js",
+          "lexical-parts": "../dev/vendor/editors/lexical/lexical.js"
+        }
+      }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Editors of other projects</h1>
+
+      <p class="demo-lead">
+        The panel has an editor of its own for rich text (see
+        <a href="richtext.html">Rich text</a>). A page that has loaded another editor can use that
+        one: the <code>editors</code> option names an editor for each type of field. The panel does
+        not bring these editors, and it does not depend on them. Press <b>Edit</b> on a record to
+        see each one.
+      </p>
+
+      <h2>Trix</h2>
+      <p>
+        The editor of Action Text. The page has the script and the style sheet of Trix, and the
+        option names it.
+      </p>
+      <data-panel id="trix"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#trix").config = {
+          src: "/api/articles",
+          editors: { html: "trix" },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+
+      <h2>Lexxy</h2>
+      <p>The editor that Rails moves to after Trix. It is an element of the page, as Trix is.</p>
+      <data-panel id="lexxy"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#lexxy").config = {
+          src: "/api/articles",
+          editors: { html: "lexxy" },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+
+      <h2>TinyMCE</h2>
+      <p>
+        <code>tinymce()</code> takes the options of <code>tinymce.init</code>. TinyMCE asks each
+        page to say under which license it runs: this page has the files of TinyMCE under the
+        <a href="../dev/vendor/editors/tinymce/license.md">GNU General Public License</a>.
+      </p>
+      <data-panel id="tinymce"></data-panel>
+      <script type="module" class="shown">
+        import { tinymce } from "data-panels"
+
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches
+        document.querySelector("#tinymce").config = {
+          src: "/api/articles",
+          editors: {
+            html: tinymce({
+              license_key: "gpl",
+              plugins: "link lists",
+              toolbar: "bold italic | blocks | link | bullist numlist | blockquote",
+              height: 260,
+              skin: dark ? "oxide-dark" : "oxide",
+              content_css: dark ? "dark" : "default",
+            }),
+          },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+
+      <h2>Quill</h2>
+      <p><code>quill()</code> takes the options of the editor. The name alone has the defaults.</p>
+      <data-panel id="quill"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#quill").config = {
+          src: "/api/articles",
+          editors: { html: "quill" },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+
+      <h2>CodeMirror</h2>
+      <p>
+        An editor of text that stays text, here for Markdown. CodeMirror 6 has no script that makes
+        its parts global, so the page gives them to <code>codemirror()</code>.
+      </p>
+      <data-panel id="codemirror"></data-panel>
+      <script type="module" class="shown">
+        import { codemirror } from "data-panels"
+        // In an application: from "codemirror" and from "@codemirror/lang-markdown".
+        import { EditorView, basicSetup, markdown } from "codemirror-parts"
+
+        document.querySelector("#codemirror").config = {
+          src: "/api/articles",
+          editors: {
+            markdown: codemirror({
+              EditorView,
+              extensions: [basicSetup, markdown(), EditorView.lineWrapping],
+            }),
+          },
+          listFields: ["title", "body"],
+          createFields: ["title", "body"],
+          updateFields: ["title", "body"],
+        }
+      </script>
+
+      <h2>Lexical</h2>
+      <p>
+        The framework under Lexxy. It has no editor that is ready to use: this one has the keys of
+        rich text (Ctrl+B, Ctrl+I) and no bar of buttons. The page gives the parts to
+        <code>lexical()</code>.
+      </p>
+      <data-panel id="lexical"></data-panel>
+      <script type="module" class="shown">
+        import { lexical } from "data-panels"
+        // In an application: from "lexical", "@lexical/rich-text", "@lexical/html" and
+        // "@lexical/history".
+        import { core, richText, html, history } from "lexical-parts"
+
+        document.querySelector("#lexical").config = {
+          src: "/api/articles",
+          editors: { html: lexical({ core, richText, html, history }) },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+
+      <h2>Your own editor</h2>
+      <p>
+        An editor is a function. It gets an empty element of the form and the text of the field,
+        puts the editor there, and tells the panel each change. It can give back a way to take the
+        focus and a way to clean up. This one is a box of the browser that the user can type in.
+      </p>
+      <data-panel id="own"></data-panel>
+      <script type="module" class="shown">
+        import { cleanHtml } from "data-panels"
+
+        function box({ host, value, change, id, label }) {
+          const element = document.createElement("div")
+          element.id = id
+          element.className = "demo-box"
+          element.contentEditable = "true"
+          element.setAttribute("role", "textbox")
+          element.setAttribute("aria-label", label)
+          // The text of the API is never put in the page as it came.
+          element.append(cleanHtml(value))
+          element.addEventListener("input", () => change(element.innerHTML))
+          host.append(element)
+
+          return { focus: () => element.focus() }
+        }
+
+        document.querySelector("#own").config = {
+          src: "/api/articles",
+          editors: { html: box },
+          listFields: ["title", "notes"],
+          createFields: ["title", "notes"],
+          updateFields: ["title", "notes"],
+        }
+      </script>
+    </main>
+  </body>
+</html>

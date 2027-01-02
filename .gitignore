@@ -226,3 +226,6 @@ harness/drf/tmp/
 
 # The declaration files: `npm run types` and `npm pack` write them.
 /types/
+
+# The editors of other projects, for a page of the demo: `node scripts/editors.js` writes them.
+/dev/vendor/

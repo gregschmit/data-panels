@@ -2,3 +2,4 @@ src/vendor
 types
 test/fixtures
 package-lock.json
+dev/vendor
