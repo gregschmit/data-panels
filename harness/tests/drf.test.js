@@ -294,6 +294,34 @@ test("chooses associated records that the API gives as primary keys", async () =
   assert.deepEqual([saved.manager, saved.teams], [3, [2, 4]])
 })
 
+test("filters by a record of an association", async () => {
+  const panel = await mount("/api/users/", {
+    filterFields: ["manager", "teams"],
+    fieldConfig: {
+      manager: { displayFields: ["login"], association: { src: "/api/users/" } },
+      teams: { association: { src: "/api/teams/", many: true } },
+    },
+  })
+
+  // The teams fit on one page, so the filter lists them.
+  await addFilter(panel, "Teams")
+  const teams = panel.querySelector("[data-filter=teams] select")
+  const sales = [...teams.options].find((option) => text(option) === "Sales").value
+  await change(panel, teams, sales)
+  assert.equal(sent(), `GET /api/users/?teams=${sales}`)
+  const shown = rows(panel).map((row, i) => value(panel, i, "Teams"))
+  assert.ok(shown.length > 0 && shown.every((names) => names.includes("Sales")), String(shown))
+  panel.querySelector("[data-filter=teams] [data-action=remove-filter]").click()
+  await settle(panel)
+
+  // The users do not fit on one page, so the filter takes the key of one.
+  await addFilter(panel, "Manager")
+  await change(panel, panel.querySelector("[data-filter=manager] input"), "3")
+  assert.equal(sent(), "GET /api/users/?manager=3")
+  const managers = rows(panel).map((row, i) => value(panel, i, "Manager"))
+  assert.ok(managers.length > 0 && managers.every((login) => login === "carol3"), String(managers))
+})
+
 test("shows the records of a has-many association in a nested panel", async () => {
   const { user, panel } = await userPanel("live-nested", {
     showFields: ["login", "name", "emails"],
