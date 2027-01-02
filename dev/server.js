@@ -54,7 +54,11 @@ async function serveFile(pathname, res) {
   }
 
   try {
-    const content = await readFile(join(ROOT, relative))
+    let content = await readFile(join(ROOT, relative))
+    // The demo page uses the API of this server. With no such mark, it runs the API itself.
+    if (relative === "dev/index.html") {
+      content = content.toString().replace("<html ", '<html data-api="server" ')
+    }
     res.writeHead(200, {
       "Content-Type": TYPES[extname(relative)] || "application/octet-stream",
       "Cache-Control": "no-store",

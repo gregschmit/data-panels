@@ -15,6 +15,9 @@ needs no other configuration: the fields, labels, types and available actions co
 It is inspired by [ActiveScaffold](https://github.com/activescaffold/active_scaffold) and
 [DataTables](https://datatables.net).
 
+Try it in the [demo](https://gregschmit.github.io/data-panels/). The API of the demo runs in the
+page, so nothing that you change there goes to a server.
+
 > This is an early release. Options can change before version 1.0.
 
 With a bundler or an import map, install the package and import it once:
@@ -452,6 +455,10 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 [happy-dom](https://github.com/capricorn86/happy-dom) against the mock API in `dev/mock-api.js`.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
+
+CI runs the formatter check and the fast tests on each push. From `master`, it then puts the
+demo page on GitHub Pages. That copy of the page has no server, so it runs the mock API in the
+browser.
 
 To release: give the "Unreleased" part of [CHANGELOG.md](CHANGELOG.md) its version, then
 

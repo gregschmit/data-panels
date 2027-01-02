@@ -21,3 +21,31 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+
+  # The demo page, with the mock API in the browser: https://gregschmit.github.io/data-panels/
+  pages:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collect the demo page and the source
+        run: |
+          mkdir -p _site/dev
+          cp dev/index.html _site/index.html
+          cp dev/mock-api.js _site/dev/
+          cp -R src _site/src
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -31,8 +31,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       notes. CI does not publish.
 - [ ] Test by hand in Safari on a Mac and on an iPhone. The demo was driven in Chrome, in
       Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
-- [ ] Put the demo on GitHub Pages. The mock API is plain JavaScript, so it can run in the
-      page through the `fetch` option.
 
 ## Features
 

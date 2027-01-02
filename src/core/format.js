@@ -234,10 +234,15 @@ export const INFLECTIONS = {
 export function humanize(name, inflections = INFLECTIONS) {
   // The form of a word that the table knows, also with a number after it: `oauth2`.
   const formOf = (word) => {
-    const [, stem, digits] = /^(.*?)(\d*)$/.exec(word.toLowerCase())
+    const lower = word.toLowerCase()
+    // A loop, because a pattern would try each start again in a long row of digits.
+    let end = lower.length
+    while (end > 0 && lower[end - 1] >= "0" && lower[end - 1] <= "9") {
+      end--
+    }
     for (const [key, rest] of [
-      [stem + digits, ""],
-      [stem, digits],
+      [lower, ""],
+      [lower.slice(0, end), lower.slice(end)],
     ]) {
       // A name such as `constructor` is also a part of every object.
       if (key && Object.hasOwn(inflections, key) && typeof inflections[key] === "string") {
