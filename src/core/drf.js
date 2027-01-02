@@ -68,6 +68,9 @@ export function describeDRF(doc) {
 
   return {
     title: doc.name.endsWith(" List") ? null : name,
+    // The documentation string of the view.
+    description:
+      typeof doc.description === "string" && doc.description.trim() ? doc.description.trim() : null,
     recordTitle: name,
     pkField: null,
     hasMember: Boolean(actions.POST),

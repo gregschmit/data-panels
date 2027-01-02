@@ -528,3 +528,22 @@ test("refreshes on a timer until it leaves the page", async () => {
   await wait(100)
   assert.equal(mock.calls.length, removed, "a removed panel does not refresh")
 })
+
+test("shows below the title what the API, or the page, says of the resource", async () => {
+  const described = (panel) => panel.querySelector(":scope > .dp-description")
+  const panel = await mount("/api/users")
+  assert.equal(panel.querySelector(":scope > .dp-header").nextElementSibling, described(panel))
+  assert.equal(text(described(panel)), "The people of the demo, with their teams and their emails.")
+
+  // A blank line starts a new paragraph. Text is never read as HTML.
+  panel.remove()
+  const own = await mount("/api/users", { description: "One <b>line</b>\nof text.\n\nTwo." })
+  assert.deepEqual(
+    [...described(own).children].map((part) => part.textContent),
+    ["One <b>line</b>\nof text.", "Two."],
+  )
+
+  own.remove()
+  assert.equal(described(await mount("/api/users", { description: false })), null)
+  assert.equal(described(await mount("/api/teams")), null, "the API says nothing of the teams")
+})

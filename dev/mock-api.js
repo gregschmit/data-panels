@@ -119,7 +119,7 @@ const SCHEMAS = {
 }
 
 // The part of the document that Rails REST Framework returns from `OPTIONS`.
-function openapi(name, title, { singular = false, extra = {} } = {}) {
+function openapi(name, title, { singular = false, extra = {}, description } = {}) {
   const { ok, write } = operations(name)
   const paths = singular
     ? { "/": { get: ok, patch: write, put: write } }
@@ -131,7 +131,7 @@ function openapi(name, title, { singular = false, extra = {} } = {}) {
 
   return {
     openapi: "3.1.1",
-    info: { title },
+    info: { title, description },
     paths,
     components: { schemas: { [name]: SCHEMAS[name] } },
     "x-rrf-primary_key": "id",
@@ -141,7 +141,7 @@ function openapi(name, title, { singular = false, extra = {} } = {}) {
 // What Django REST Framework returns from `OPTIONS`.
 const DRF_METADATA = {
   name: "User List",
-  description: "",
+  description: "The same people, as Django REST Framework serves them.",
   renders: ["application/json", "text/html"],
   parses: ["application/json"],
   actions: {
@@ -544,6 +544,7 @@ export function createMockApi({ users: count = 57 } = {}) {
       if (!id && method === "OPTIONS") {
         return json(
           openapi("User", "Users", {
+            description: "The people of the demo, with their teams and their emails.",
             extra: {
               "/ping": { get: { summary: "Ping", responses: {} } },
               "/{id}/promote": { post: { summary: "Promote", responses: {} } },

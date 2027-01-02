@@ -9,6 +9,7 @@ The first version for use. Version 0.0.1 only held the name on npm.
 - The panel reads the description that the API gives of itself: an OpenAPI document (Rails REST
   Framework, drf-spectacular) or the `OPTIONS` metadata of Django REST Framework. It also works
   with no description, from the configuration or from the first record.
+- The description that the API gives of the resource shows below the title (`description`).
 - Sort, search, filter and page, on the server or in the browser (`clientSide`).
 - Filters that the user adds from a list of the fields, pinned filters, ranges for numbers and
   dates, and a place beside the records for a wide panel (`filterPlace`).

@@ -364,3 +364,20 @@ test("reads the choices that drf-spectacular describes", () => {
     ["Set Password"],
   )
 })
+
+test("takes what the document says of the resource", () => {
+  const paths = { "/users": { get: { tags: ["people"], responses: {} } }, "/users/{id}": {} }
+  const own = { openapi: "3.1.0", info: { title: "Users", description: " The people. \n" }, paths }
+  assert.equal(describeOpenAPI(own, "/users").description, "The people.")
+
+  // The document of a whole API describes the API. The tag of the list describes the resource.
+  const whole = {
+    ...own,
+    info: { title: "Shop", description: "Everything of the shop." },
+    tags: [{ name: "people", description: "Who buys." }],
+    paths: { ...paths, "/orders": { get: { description: "The orders.", responses: {} } } },
+  }
+  assert.equal(describeOpenAPI(whole, "/users").description, "Who buys.")
+  assert.equal(describeOpenAPI(whole, "/orders").description, "The orders.")
+  assert.equal(describeOpenAPI({ ...whole, tags: [] }, "/users").description, null)
+})

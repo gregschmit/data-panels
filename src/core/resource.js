@@ -126,6 +126,9 @@ export const DEFAULTS = {
   title: null,
   /** The name of one record, as in "New User". Default: from the API, else "Record". */
   recordTitle: null,
+  /** Text, or a template, below the title. Null: what the API says of the resource. False:
+   * nothing. */
+  description: null,
   /** Text, or a template, shown by the Help action. */
   help: null,
   /** Other words for the panel, by the keys of `WORDS` in `words.js`: `{ new: "Add" }`. */
@@ -596,6 +599,7 @@ export function buildResource(config, schema = null, sample = null) {
       schema?.title ??
       (humanize(path.split("/").findLast(Boolean) ?? "") || phrase(config.words, "records")),
     recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
+    description: (config.description ?? schema?.description) || null,
     locale: validLocale(config.locale),
     live: normalizeLive(config.live),
     fields,

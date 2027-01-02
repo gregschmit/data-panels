@@ -62,3 +62,11 @@ test("gives no schema when the metadata names no fields", () => {
   assert.equal(isDRFMetadata({ openapi: "3.1.0", paths: {} }), false)
   assert.equal(describeDRF(null), null)
 })
+
+test("takes the documentation of the view as the description", () => {
+  assert.equal(describeDRF(metadata).description, null)
+  assert.equal(
+    describeDRF({ ...metadata, description: "The users.\n\nAdmins see all of them." }).description,
+    "The users.\n\nAdmins see all of them.",
+  )
+})

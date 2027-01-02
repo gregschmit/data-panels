@@ -2933,107 +2933,125 @@ export class DataPanel extends LitElement {
     const listed = sortable.some((field) => [field.name, `-${field.name}`].includes(sorted))
 
     return html`<div class="dp-header">
-      <span class="dp-title">${resource.title} ${this._busy ? this._spinner() : nothing}</span>
-      <span class="dp-toolbar">
-        ${
-          loaded && resource.searchable && !this._isSingular
-            ? html`<input
-                type="search"
-                class="dp-search"
-                placeholder=${this._t("search")}
-                aria-label=${this._t("search")}
-                .value=${this._search}
-                @input=${(event) => this._setSearch(event.target.value, true)}
-                @change=${(event) => this._setSearch(event.target.value)}
-              />`
-            : nothing
-        }
-        ${
-          loaded && sortable.length && !this._isSingular
-            ? html`<select
-                class="dp-sort-select"
-                aria-label=${this._t("sortBy")}
-                @change=${(event) => {
-                  this._sort = parseSort(event.target.value)
-                  this._listChanged()
-                }}
-              >
-                <option value="" ?selected=${!listed} .selected=${!listed}>
-                  ${this._t("sort")}
-                </option>
-                ${sortable.flatMap((field) =>
-                  [field.name, `-${field.name}`].map(
-                    (value) =>
-                      html`<option
-                        value=${value}
-                        ?selected=${value === sorted}
-                        .selected=${value === sorted}
-                      >
-                        ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
-                      </option>`,
-                  ),
-                )}
-              </select>`
-            : nothing
-        }
-        ${
-          loaded && resource.filterFields.length && !this._isSingular
-            ? this._button({
-                label: this._t(filtered ? "filterOn" : "filter"),
-                icon: "filter",
-                action: "filter",
-                pressed: this._filtersOpen,
-                onClick: () => this._toggleFilters(),
-              })
-            : nothing
-        }
-        ${
-          resource.help
-            ? this._button({
-                label: this._t("help"),
-                icon: "help",
-                action: "help",
-                onClick: () => this._toggleView(PANEL, "help"),
-              })
-            : nothing
-        }
-        ${
-          // The element stays, so that a screen reader says each change of its words.
-          resource.live
-            ? html`<span class="dp-live-lost dp-muted" role="status"
-                >${
-                  this._liveState === "lost"
-                    ? this._t("reconnecting")
-                    : this._liveBack
-                      ? this._t("connectedAgain")
-                      : nothing
-                }</span
-              >`
-            : nothing
-        }
-        ${
-          resource.autoRefreshSeconds || resource.live
-            ? this._button({
-                label: this._t(this._paused ? "resume" : "pause"),
-                icon: this._paused ? "play" : "pause",
-                action: "pause",
-                onClick: () => this._togglePause(),
-              })
-            : nothing
-        }
-        ${
-          resource.can.refresh
-            ? this._button({
-                label: this._t("refresh"),
-                icon: "refresh",
-                action: "refresh",
-                onClick: () => this.refresh(),
-              })
-            : nothing
-        }
-        ${actions}
-      </span>
-    </div>`
+        <span class="dp-title">${resource.title} ${this._busy ? this._spinner() : nothing}</span>
+        <span class="dp-toolbar">
+          ${
+            loaded && resource.searchable && !this._isSingular
+              ? html`<input
+                  type="search"
+                  class="dp-search"
+                  placeholder=${this._t("search")}
+                  aria-label=${this._t("search")}
+                  .value=${this._search}
+                  @input=${(event) => this._setSearch(event.target.value, true)}
+                  @change=${(event) => this._setSearch(event.target.value)}
+                />`
+              : nothing
+          }
+          ${
+            loaded && sortable.length && !this._isSingular
+              ? html`<select
+                  class="dp-sort-select"
+                  aria-label=${this._t("sortBy")}
+                  @change=${(event) => {
+                    this._sort = parseSort(event.target.value)
+                    this._listChanged()
+                  }}
+                >
+                  <option value="" ?selected=${!listed} .selected=${!listed}>
+                    ${this._t("sort")}
+                  </option>
+                  ${sortable.flatMap((field) =>
+                    [field.name, `-${field.name}`].map(
+                      (value) =>
+                        html`<option
+                          value=${value}
+                          ?selected=${value === sorted}
+                          .selected=${value === sorted}
+                        >
+                          ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
+                        </option>`,
+                    ),
+                  )}
+                </select>`
+              : nothing
+          }
+          ${
+            loaded && resource.filterFields.length && !this._isSingular
+              ? this._button({
+                  label: this._t(filtered ? "filterOn" : "filter"),
+                  icon: "filter",
+                  action: "filter",
+                  pressed: this._filtersOpen,
+                  onClick: () => this._toggleFilters(),
+                })
+              : nothing
+          }
+          ${
+            resource.help
+              ? this._button({
+                  label: this._t("help"),
+                  icon: "help",
+                  action: "help",
+                  onClick: () => this._toggleView(PANEL, "help"),
+                })
+              : nothing
+          }
+          ${
+            // The element stays, so that a screen reader says each change of its words.
+            resource.live
+              ? html`<span class="dp-live-lost dp-muted" role="status"
+                  >${
+                    this._liveState === "lost"
+                      ? this._t("reconnecting")
+                      : this._liveBack
+                        ? this._t("connectedAgain")
+                        : nothing
+                  }</span
+                >`
+              : nothing
+          }
+          ${
+            resource.autoRefreshSeconds || resource.live
+              ? this._button({
+                  label: this._t(this._paused ? "resume" : "pause"),
+                  icon: this._paused ? "play" : "pause",
+                  action: "pause",
+                  onClick: () => this._togglePause(),
+                })
+              : nothing
+          }
+          ${
+            resource.can.refresh
+              ? this._button({
+                  label: this._t("refresh"),
+                  icon: "refresh",
+                  action: "refresh",
+                  onClick: () => this.refresh(),
+                })
+              : nothing
+          }
+          ${actions}
+        </span>
+      </div>
+      ${this._renderDescription(resource.description)}`
+  }
+
+  // What the API, or the page, says of the resource. A blank line starts a new paragraph, and
+  // the other ends of lines are those of the source text only.
+  _renderDescription(description) {
+    if (!description) {
+      return nothing
+    }
+
+    const parts =
+      typeof description === "string"
+        ? description
+            .split(/\n\s*\n/)
+            .filter((part) => part.trim())
+            .map((part) => html`<div>${part.trim()}</div>`)
+        : description
+    return html`<div class="dp-description">${parts}</div>`
   }
 
   // The first blocks of the box: the alert, the help, and the filters.

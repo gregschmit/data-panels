@@ -54,6 +54,7 @@ import { humanize } from "./format.js"
 /**
  * @typedef {object} ResourceSchema
  * @property {string|null} title
+ * @property {string|null} [description]  What the API says of the resource.
  * @property {string|null} [recordTitle]  The name of one record, when the API gives it.
  * @property {string|null} pkField
  * @property {boolean} hasMember  True when there is a path for one record, such as `/users/{id}`.
@@ -383,6 +384,7 @@ export function describeOpenAPI(doc, src) {
 
   return {
     title: title || null,
+    description: description(doc, collection, own),
     pkField,
     hasMember: Boolean(member),
     fields,
@@ -399,6 +401,20 @@ export function describeOpenAPI(doc, src) {
     queryParams: queryParams(doc, collection),
     anyQuery: Object.keys(doc).some((key) => key.startsWith("x-rrf-")),
   }
+}
+
+// What the document says of the resource. A document for a whole API describes the API in
+// `info`, so the tag of the list, or the list itself, is the better source there.
+function description(doc, collection, own) {
+  const tag = collection.get?.tags?.[0]
+  const tagged = (doc.tags || []).find((item) => item?.name === tag)?.description
+  const found =
+    (own && doc.info?.description) ||
+    tagged ||
+    collection.description ||
+    collection.get?.description
+
+  return typeof found === "string" && found.trim() ? found.trim() : null
 }
 
 // The names of the query parameters that the document declares for the list.

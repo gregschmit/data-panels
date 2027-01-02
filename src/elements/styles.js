@@ -233,6 +233,14 @@ const CSS = `
     font-size: 1.25em;
     font-weight: 600;
   }
+  data-panel .dp-description {
+    display: grid;
+    gap: 0.4em;
+    max-width: 50em;
+    margin: -0.1em 0 0.5em;
+    color: var(--_dp-muted);
+    overflow-wrap: anywhere;
+  }
   data-panel .dp-toolbar {
     display: flex;
     flex-wrap: wrap;
