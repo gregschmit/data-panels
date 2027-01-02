@@ -31,18 +31,9 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
-      with Action Text and direct uploads. The demo has no place for a file to go to.
-
-## Quality
-
-- [ ] Make the loose types exact, and remove the casts that they need: `ListResult` of
-      `src/core/list.js` does not tell a list, one record and a failure apart; `recordPermits`
-      takes any resource; `Field.association` and `SummaryRow.src` are nullable where the
-      panel knows that they are set.
-- [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
-      not in CI, because they need Ruby and Python.
-- [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.
-- [ ] Decide where the buttons for the refresh go in a narrow panel. The head of the table
-      keeps its buttons in sight there (Columns, Refresh, the state), and two or three of them
-      cover a quarter to a third of the headings until the user scrolls the table.
+- [ ] Give the kitchen sink automatic updates, so that the cut of the connection in the demo
+      shows there. A panel with only `live` must also find out that its server is down.
+- [ ] Narrow panel: Refresh and the state go first in the buttons of the header, before
+      Filters. The head of the last column has only the Columns button. The last column stays
+      in sight at the right, and each row has all its actions in the More menu, so that the
+      column is one button wide.
