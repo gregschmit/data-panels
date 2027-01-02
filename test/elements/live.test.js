@@ -390,3 +390,156 @@ test("loads the changes of the time that the page was hidden when it shows again
   await settle(panel)
   assert.equal(loads(), before + 1)
 })
+
+// A message names the record that changed, and can have the record.
+const named = {
+  url: "/cable",
+  changed: (data) => (data.id ? { id: data.id, record: data.record } : Boolean(data.all)),
+}
+const requests = (from) => mock.calls.slice(from).map((call) => `${call.method} ${call.path}`)
+const say = async (panel, ...messages) => {
+  messages.forEach((message) => newest().say(message))
+  await pause()
+  await settle(panel)
+}
+
+test("loads only the record that a message names", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+  const loaded = []
+  panel.addEventListener("dp-load", (event) => loaded.push(event.detail.records[1].name))
+
+  mock.api.users[1].name = "Changed"
+  await say(panel, { id: 2 })
+  assert.deepEqual(requests(before), ["GET /api/users/2"])
+  assert.match(text(rows(panel)[1]), /Changed/)
+  assert.deepEqual(loaded, ["Changed"])
+
+  // The panel does not have this record, so it asks nothing.
+  assert.ok(rows(panel).length < 40)
+  await say(panel, { id: 40 })
+  assert.equal(mock.calls.length, before + 1)
+
+  // Two messages about a record in one burst are one request.
+  await say(panel, { id: 2 }, { id: "2" })
+  assert.deepEqual(requests(before + 1), ["GET /api/users/2"])
+})
+
+test("takes the record from the message, with no request", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+  const login = mock.api.users[1].login
+
+  // The message has only the field that changed.
+  await say(panel, { id: 2, record: { name: "From the message" } })
+  assert.equal(mock.calls.length, before)
+  assert.match(text(rows(panel)[1]), /From the message/)
+  assert.ok(text(rows(panel)[1]).includes(login), "the other fields stay")
+  assert.equal(panel.records[1].id, 2)
+
+  // A record with another key is not this record: the list tells what is true.
+  await say(panel, { id: 2, record: { id: 3, name: "Another" } })
+  await pause()
+  await settle(panel)
+  assert.deepEqual(requests(before), ["GET /api/users"])
+  assert.doesNotMatch(text(rows(panel)[1]), /Another|From the message/)
+})
+
+test("loads the list when the record of a message is gone", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+  const second = text(rows(panel)[2])
+
+  mock.api.users.splice(1, 1)
+  await say(panel, { id: 2 })
+  await pause()
+  await settle(panel)
+  assert.deepEqual(requests(before), ["GET /api/users/2", "GET /api/users"])
+  assert.equal(text(rows(panel)[1]), second)
+})
+
+test("loads the list once when a burst names many records, or the list too", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+
+  await say(panel, ...[1, 2, 3, 4, 5, 6].map((id) => ({ id })))
+  assert.deepEqual(requests(before), ["GET /api/users"])
+
+  await say(panel, { id: 1 }, { all: true }, { id: 2 })
+  assert.deepEqual(requests(before + 1), ["GET /api/users"])
+})
+
+test("loads the list for the changes of single records that came during a pause", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+
+  button(header(panel), "Pause").click()
+  await settle(panel)
+  await say(panel, { id: 2 })
+  assert.equal(mock.calls.length, before)
+
+  button(header(panel), "Resume").click()
+  await pause()
+  await settle(panel)
+  assert.deepEqual(requests(before), ["GET /api/users"])
+})
+
+test("drops the load of one record when a load of the list started after it", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const release = hold((call) => call.path === "/api/users/2")
+
+  newest().say({ id: 2 })
+  await pause()
+  await tick(panel)
+  assert.equal(mock.calls.at(-1).path, "/api/users/2")
+
+  // The list is newer than the answer that is still on its way.
+  mock.api.users[1].name = "List"
+  mock.gate = null
+  await panel.refresh()
+  await tick(panel)
+  assert.match(text(rows(panel)[1]), /List/)
+
+  mock.api.users[1].name = "Late"
+  release()
+  await pause()
+  await settle(panel)
+  assert.match(text(rows(panel)[1]), /List/)
+})
+
+test("puts a changed record in its new place in a list that the browser sorts", async () => {
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    clientSide: true,
+    fields: ["id", "login", "age"],
+    initialSort: "age",
+    pagination: { pageSize: [10] },
+    live: named,
+  })
+  await open(panel)
+  const before = mock.calls.length
+  const first = panel.records[0]
+
+  // The record is on a later page: the panel has it all the same.
+  const last = panel._all.at(-1)
+  assert.ok(!panel.records.includes(last))
+  await say(panel, { id: last.id, record: { age: 1 } })
+  assert.equal(mock.calls.length, before)
+  assert.deepEqual(panel.records[0], { ...last, age: 1 })
+  assert.equal(panel.records[1].id, first.id)
+})
+
+test("loads the whole of a resource that is one record", async () => {
+  const panel = await mount("/api/account", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+
+  await say(panel, { id: 1 })
+  assert.deepEqual(requests(before), ["GET /api/account"])
+})

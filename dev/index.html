@@ -151,7 +151,19 @@
       document.querySelector("#users").config = {
         recordTitle: "User",
         pagination: { pageSize: [5, 10, 20, 50] },
-        live: server ? { url: "/api/events", type: "sse" } : null,
+        live: server
+          ? {
+              url: "/api/events",
+              type: "sse",
+              // A change of one user loads that user only. A new user, or a user that is gone,
+              // loads the list.
+              changed: ({ method, path }) => {
+                const id = /^\/api\/users\/(\d+)$/.exec(path)?.[1]
+
+                return id && method !== "DELETE" ? { id } : true
+              },
+            }
+          : null,
         initialSort: "-id",
         listFields: [
           "id",

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the
+  panel loads only that record. With `{ id, record }` it sends no request.
+
 ## 0.1.0 - 2027-01-01
 
 The first version for use. Version 0.0.1 only held the name on npm.

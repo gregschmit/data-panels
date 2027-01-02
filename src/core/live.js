@@ -15,9 +15,19 @@
  *   those with no name.
  * @property {boolean} [withCredentials]  For an event stream at another origin: send the
  *   cookies. The stream of the page's own origin always gets them.
- * @property {(data: *, panel: HTMLElement) => boolean} [changed]  Does this message say that
- *   the records changed? `data` is the message, read as JSON when it is JSON. Default: every
- *   message, but not the ones that only keep the connection alive.
+ * @property {(data: *, panel: HTMLElement) => boolean|LiveChange} [changed]  Does this message
+ *   say that the records changed? `data` is the message, read as JSON when it is JSON. Default:
+ *   every message, but not the ones that only keep the connection alive.
+ */
+
+/**
+ * An answer of `changed` that names the one record that changed. The panel loads that record
+ * only, and only when it has the record.
+ *
+ * @typedef {object} LiveChange
+ * @property {string|number} id  The primary key of the record.
+ * @property {object} [record]  The record as it is now, or the fields of it that changed. With
+ *   it, the panel sends no request.
  */
 
 /**
@@ -28,7 +38,7 @@
  * @property {Function|null} subscribe
  * @property {string[]} events
  * @property {boolean} withCredentials
- * @property {(data: *, panel: *) => boolean} changed
+ * @property {(data: *, panel: *) => boolean|LiveChange} changed
  */
 
 // Action Cable, Phoenix and others send these to keep the connection alive. The message that

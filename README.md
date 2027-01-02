@@ -376,6 +376,28 @@ events to hear, beside the events with no name), `withCredentials` (send cookies
 `changed` (a function from the message to true or false). Without `changed`, every message
 counts, except those that only keep the connection alive.
 
+`changed` can also name the one record that changed: it returns `{ id }`, the primary key of the
+record. The panel then asks the API for that record only, and puts it in the place of the old
+one. With `{ id, record }` the panel sends no request: it takes the record from the message,
+which can have only the fields that changed.
+
+```js
+// Each message is `{ action, id }`. Only an update is a change of one record.
+panel.config = {
+  live: {
+    url: "/ws/users",
+    changed: (data) => (data.action === "update" ? { id: data.id } : true),
+  },
+}
+```
+
+- The panel changes only a record that it has: one of the page, or with `clientSide` one of the
+  list. It does nothing for another record, so return `true` for a new record and for one that is
+  gone: the list loads then.
+- In a list that the server sorts and filters, the record stays in its row until the next load.
+  With `clientSide`, the browser puts it in its new place.
+- More than 5 such records in one burst give one load of the list. So do the changes that come
+  during a pause, and a record that the API does not have any more.
 - A burst of messages gives one load. A write of the panel loads the records when it ends, so a
   message about that write gives no second load.
 - The panel loads the records when the connection opens, unless it opened before the first load:
@@ -459,7 +481,7 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 | `refresh()`           | Load the records again.                                                                                                                                         |
 | `records`, `selected` | The records on screen, and those that the user selected.                                                                                                        |
 | `resource`            | The normalized options, with what the API said.                                                                                                                 |
-| `dp-load` event       | After each good load: `{ records, page }`.                                                                                                                      |
+| `dp-load` event       | After each good load, also of one record: `{ records, page }`.                                                                                                  |
 | `dp-change` event     | After a write: `{ action, record }`. An action on several records gives one event, with `records`. A delete of several records gives one event for each record. |
 | `dp-error` event      | After a failed load: `{ error }`.                                                                                                                               |
 | `dp-export` event     | After the panel gave the list as a CSV file: `{ records }`.                                                                                                     |

@@ -93,7 +93,7 @@ const server = createServer(async (req, res) => {
   res.writeHead(response.status, Object.fromEntries(response.headers))
   res.end(Buffer.from(await response.arrayBuffer()))
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && response.status < 400) {
-    const message = JSON.stringify({ type: "changed", path: url.pathname })
+    const message = JSON.stringify({ type: "changed", method: req.method, path: url.pathname })
     streams.forEach((stream) => stream.write(`data: ${message}\n\n`))
   }
   console.log(`${req.method} ${url.pathname}${url.search} -> ${response.status}`)

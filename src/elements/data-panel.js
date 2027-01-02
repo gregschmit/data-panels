@@ -85,6 +85,8 @@ const WIDE = 900
 const MAX_SEARCHES = 10
 // How long to wait after a message of the `live` connection before the records load.
 const LIVE_WAIT_MS = 250
+// More changed records than this in one burst: one load of the list is less work.
+const LIVE_ONES = 5
 // How long the header says that the connection is back.
 const LIVE_BACK_MS = 4000
 // The most requests for single associated records of one source, to show their names.
@@ -389,6 +391,11 @@ export class DataPanel extends LitElement {
     this._liveTimer = null
     /** A change came while the panel could not load: paused, hidden, or in a load. */
     this._liveMissed = false
+    /** The changes that wait: of the list as a whole, and of single records by their key. */
+    this._liveWhole = false
+    this._liveOnes = new Map()
+    /** The number of the newest load of one record, by the key of the record. */
+    this._liveLoads = new Map()
     this._liveStarts = 0
     /** The connection came back a moment ago. */
     this._liveBack = false
@@ -768,6 +775,8 @@ export class DataPanel extends LitElement {
     clearTimeout(this._liveTimer)
     this._liveTimer = null
     this._liveMissed = false
+    this._liveWhole = false
+    this._liveOnes = new Map()
     this._loading = true
 
     const state = this._listState()
@@ -1393,8 +1402,9 @@ export class DataPanel extends LitElement {
     const current = () => started === this._liveStarts
     const watcher = watchLive(live, {
       message: (data) => {
-        if (live.changed(data, this) && current()) {
-          this._liveChange()
+        const change = live.changed(data, this)
+        if (change && current()) {
+          this._liveChange(change)
         }
       },
       state: (state) => {
@@ -1430,6 +1440,9 @@ export class DataPanel extends LitElement {
     this._live = null
     this._liveState = null
     this._liveMissed = false
+    this._liveWhole = false
+    this._liveOnes = new Map()
+    this._liveLoads = new Map()
     this._liveBack = false
     clearTimeout(this._liveBackTimer)
     clearTimeout(this._liveTimer)
@@ -1445,9 +1458,28 @@ export class DataPanel extends LitElement {
     return this._busy || this._loading || views.some((view) => view?.busy)
   }
 
-  // The records changed on the server. Changes can come in bursts, so wait a moment, then load
-  // the records once.
-  _liveChange() {
+  /**
+   * The records changed on the server. Changes can come in bursts, so wait a moment, then load
+   * the records once.
+   *
+   * @param {*} [change]  What the `changed` function of the `live` option said. With the key of
+   *   one record (`{ id }`), only that record loads (see `_liveOne`).
+   */
+  _liveChange(change = true) {
+    const id = isObject(change) && !isBlank(change.id) ? String(change.id) : null
+    const room = this._liveOnes.size < LIVE_ONES || this._liveOnes.has(id)
+    // One record is the whole of a singular resource.
+    if (id === null || this._isSingular || !room) {
+      this._liveWhole = true
+    } else {
+      this._liveOnes.set(id, isObject(change.record) ? change.record : null)
+    }
+    this._liveWait()
+  }
+
+  // Look at the changes that wait, after a moment.
+  _liveWait() {
+    // One load shows all that came, when the updates go on.
     if (this._paused || document.hidden) {
       this._liveMissed = true
       return
@@ -1463,12 +1495,77 @@ export class DataPanel extends LitElement {
       // it ends, and a load that is in progress can be too old to have this change: look again
       // after one more wait.
       if (this._paused || document.hidden || this._working()) {
-        this._liveChange()
+        this._liveWait()
         return
       }
 
-      this.refresh({ quiet: true })
+      const ones = this._liveOnes
+      const whole = this._liveWhole
+      this._liveOnes = new Map()
+      this._liveWhole = false
+      if (whole) {
+        this.refresh({ quiet: true })
+        return
+      }
+      ones.forEach((record, id) => this._liveOne(id, record))
     }, LIVE_WAIT_MS)
+  }
+
+  /**
+   * One record changed on the server. Ask the API for that record only, or take it from the
+   * message, and put it in the place of the old one. A record that the panel does not have
+   * needs nothing: the message does not say where it belongs in the list.
+   *
+   * @param {string} id  The key of the record.
+   * @param {object|null} given  The record, or the part of it that changed, from the message.
+   */
+  async _liveOne(id, given) {
+    const resource = this._resource
+    const pk = resource.pkField
+    // With `clientSide`, the panel has the records of every page.
+    const list = () => (resource.clientSide ? this._all : this._records) || []
+    const find = () =>
+      list().findIndex((record) => !isBlank(record[pk]) && String(record[pk]) === id)
+    const old = list()[find()]
+    if (!old || !this._reachable(old)) {
+      return
+    }
+
+    const setupId = this._setupId
+    const requestId = this._requestId
+    const load = (this._liveLoads.get(id) ?? 0) + 1
+    this._liveLoads.set(id, load)
+    const result = given ? { ok: true, data: given } : await this._request(this._recordUrl(old))
+    // A newer load of this record has what this one has, and more.
+    if (setupId !== this._setupId || this._liveLoads.get(id) !== load) {
+      return
+    }
+    this._liveLoads.delete(id)
+    // So has a load of the list that started after this one.
+    const index = find()
+    if (requestId !== this._requestId || index < 0) {
+      return
+    }
+
+    const record = result.ok && isObject(result.data) ? result.data : null
+    // A record with another key is another record.
+    if (!record || !(isBlank(record[pk]) || String(record[pk]) === id)) {
+      // The record can be gone. The list tells.
+      this._liveChange()
+      return
+    }
+
+    // The fields that only the list gives stay, and so does the key of the row.
+    const next = [...list()]
+    next[index] = { ...next[index], ...record, [pk]: next[index][pk] }
+    if (resource.clientSide) {
+      this._all = next
+      this._showLocal()
+    } else {
+      this._show(next, this._page)
+    }
+    this._reloadFull(next[index][pk])
+    this._emit("dp-load", { records: this._records, page: this._page })
   }
 
   _togglePause() {
@@ -1659,11 +1756,15 @@ export class DataPanel extends LitElement {
     return view?.kind === "show" && !view.editing && !view.busy
   }
 
-  // The list came again, so the records of the open detail views can be old too.
-  _reloadFull() {
+  /**
+   * The list came again, so the records of the open detail views can be old too.
+   *
+   * @param {*} [only]  The key of the one row that changed. Default: every row.
+   */
+  _reloadFull(only) {
     for (const [key, view] of this._rowViews) {
       const entry = this._full.get(key)
-      if (!entry || !this._takesNew(view)) {
+      if (!entry || !this._takesNew(view) || (only !== undefined && key !== only)) {
         continue
       }
       // One request at a time for a record, so that many loads of the list do not keep its

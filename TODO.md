@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Live updates: change only the record that a message names, in place of a load of the
-      whole page. Today each message loads the records again (`live`).
 - [ ] Live updates: test against Action Cable and Django Channels in the harnesses. The fast
       tests use a fake socket, and the demo uses server-sent events.
 - [ ] Ship tables of words for some languages. The page can give its own with `words`.
