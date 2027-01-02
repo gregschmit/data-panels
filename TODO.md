@@ -34,6 +34,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       parameter of the request, or one or more filters, and the panel then hides those
       filters. Scopes come in groups: the scopes of one group exclude each other, or the user
       can choose more than one of them, and the groups go together in one request.
+- [ ] A summary row at the bottom of the table: sums, counts, averages and the like, for any
+      column, as the developer defines them. A value comes from the records of the page, or
+      from all the records: a key of the paged response, or an endpoint of its own. With
+      nothing defined, the row does not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
