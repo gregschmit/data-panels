@@ -235,6 +235,27 @@ function messages(value) {
   return [].concat(value ?? []).filter((item) => typeof item === "string" && item)
 }
 
+// The errors under a key. An object, or a list of objects, holds the errors of nested records:
+// Django REST Framework answers that way. Their keys get the path, such as `emails.1.email`.
+function collect(key, value, found) {
+  const list = messages(value)
+  if (list.length) {
+    found[key] = list
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => {
+      if (item && typeof item === "object") {
+        collect(`${key}.${i}`, item, found)
+      }
+    })
+  } else if (value && typeof value === "object") {
+    for (const [name, item] of Object.entries(value)) {
+      collect(`${key}.${name}`, item, found)
+    }
+  }
+}
+
 /**
  * Read the field errors of an error response. Rails REST Framework sends
  * `{ message, errors: { field: [...] } }`. Django REST Framework sends `{ field: [...] }`.
@@ -262,15 +283,12 @@ export function parseErrors(data, baseKeys = [], errorsKey = "errors") {
       continue
     }
 
-    const list = messages(value)
-    if (!list.length) {
-      continue
-    }
-
+    const found = {}
+    collect(key, value, found)
     if (baseKeys.includes(key) || (!nested && key === errorsKey)) {
-      result.base.push(...list)
+      result.base.push(...Object.values(found).flat())
     } else {
-      result.fields[key] = list
+      Object.assign(result.fields, found)
     }
   }
 

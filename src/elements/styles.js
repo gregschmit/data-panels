@@ -583,9 +583,15 @@ const CSS = `
     display: inline-flex;
     align-items: center;
     gap: 0.15em;
+    box-sizing: border-box;
+    max-width: 100%;
     padding-inline-start: 0.7em;
     background-color: var(--_dp-hover);
     border-radius: 1em;
+  }
+  data-panel .dp-tag > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   data-panel .dp-tag .dp-btn {
     justify-content: center;
@@ -640,11 +646,22 @@ const CSS = `
     font-weight: 600;
   }
   data-panel .dp-subform-item.dp-removed {
+    border-style: dashed;
+  }
+  data-panel .dp-subform-note {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5em;
-    border-style: dashed;
+  }
+  data-panel .dp-subform-fields {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  data-panel .dp-subform-fields[hidden] {
+    display: none;
   }
 
   /* A menu and a tooltip are popovers: the browser draws them above the page, so that nothing */
@@ -860,7 +877,8 @@ const CSS = `
     }
     data-panel .dp-menu,
     data-panel .dp-tip,
-    data-panel .dp-dialog {
+    data-panel .dp-dialog,
+    data-panel .dp-tag {
       border: 1px solid;
     }
   }

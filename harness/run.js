@@ -7,6 +7,7 @@
 // The applications start from the same records each time. See `harness/README.md`.
 
 import { spawn, spawnSync } from "node:child_process"
+import { createServer } from "node:net"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -80,6 +81,18 @@ const port = Number(process.env.PORT) || app.port
 const origin = `http://127.0.0.1:${port}`
 const env = { ...process.env, ...app.env }
 
+// The tests change records, so they must not run against some other application that has the
+// port already.
+const free = await new Promise((resolve) => {
+  const probe = createServer()
+  probe.once("error", () => resolve(false))
+  probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)))
+})
+if (!free) {
+  console.error(`Port ${port} is in use. Stop what uses it, or set PORT.`)
+  process.exit(1)
+}
+
 if (app.setup) {
   const [command, ...args] = app.setup
   const done = spawnSync(command, args, { cwd: app.cwd, env, stdio: "inherit" })
@@ -112,7 +125,8 @@ try {
     await new Promise((resolve) => server.on("exit", resolve))
   } else {
     const tests = spawn(process.execPath, ["--test", join(HERE, "tests", `${name}.test.js`)], {
-      env: { ...process.env, HARNESS_URL: origin },
+      // The tests expect the dates and numbers of this locale.
+      env: { ...process.env, HARNESS_URL: origin, LC_ALL: "en_US.UTF-8" },
       stdio: "inherit",
     })
     status = await new Promise((resolve) => tests.on("exit", resolve))

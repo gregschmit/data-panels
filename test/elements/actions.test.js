@@ -8,6 +8,7 @@ import {
   click,
   count,
   createMockApi,
+  fill,
   header,
   mock,
   mount,
@@ -505,4 +506,33 @@ test("does not start a long press when the finger moves", async (t) => {
   await wait(550)
   assert.equal("open" in panel.querySelector(":scope > .dp-tip").dataset, false)
   touch("pointerup", 40)
+})
+
+test("keeps a value that is none of the choices of its field", async () => {
+  mock.api = createMockApi()
+  mock.api.users[1].status = "retired"
+  const panel = await mount("/api/plain/users?limit=5", {
+    schema: false,
+    fieldConfig: {
+      status: {
+        options: [
+          { value: "online", label: "On" },
+          { value: "", label: "None" },
+        ],
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const select = form.querySelector("select[name=status]")
+  assert.deepEqual(
+    [...select.options].map((option) => text(option)),
+    ["retired", "On", "None"],
+  )
+  assert.equal(select.value, "")
+
+  fill(form, "name", "Bobby")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.findLast((call) => call.method !== "GET").body, { name: "Bobby" })
 })

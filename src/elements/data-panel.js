@@ -65,6 +65,8 @@ const MAX_PAGES = 100
 
 // How many searches of one input of an association to keep the results of.
 const MAX_SEARCHES = 10
+// How long to wait before a second request for a list of options that did not come.
+const RETRY_MS = 5000
 
 // In a URL, these are not names: they point at the directory, or above it.
 const DOTS = [".", ".."]
@@ -290,7 +292,6 @@ export class DataPanel extends LitElement {
     this._formKey = 0
     this._timer = null
     this._typingTimer = null
-    this._pickerTimer = null
     /** The id of the input that gets the focus after the next render. */
     this._focusId = null
     this._observer = null
@@ -658,7 +659,9 @@ export class DataPanel extends LitElement {
         kept.add(key)
       }
     })
-    if ([...this._rowViews.keys()].some((key) => !kept.has(key))) {
+    const gone = [...this._rowViews.keys()].filter((key) => !kept.has(key))
+    if (gone.length) {
+      gone.forEach((key) => this._dropPickers(key))
       this._rowViews = new Map([...this._rowViews].filter(([key]) => kept.has(key)))
     }
     if ([...this._selected].some((key) => !kept.has(key))) {
@@ -721,6 +724,12 @@ export class DataPanel extends LitElement {
   }
 
   _setView(key, view) {
+    // What the user did in the inputs of a form goes away with the form.
+    const old = this._getView(key)
+    if (old && (old.kind !== view?.kind || old.editing !== view?.editing)) {
+      this._dropPickers(key)
+    }
+
     if (key === PANEL) {
       this._view = view
       return
@@ -753,7 +762,6 @@ export class DataPanel extends LitElement {
 
     const inside = this.contains(document.activeElement)
     this._setView(key, null)
-    this._dropPickers(key)
     await this.updateComplete
     if (inside && !this.contains(document.activeElement)) {
       this._focusAction(key, view.kind)
@@ -811,9 +819,10 @@ export class DataPanel extends LitElement {
 
   _stopTyping() {
     clearTimeout(this._typingTimer)
-    clearTimeout(this._pickerTimer)
     this._typingTimer = null
-    this._pickerTimer = null
+    for (const picker of this._pickers.values()) {
+      clearTimeout(picker.timer)
+    }
   }
 
   /**
@@ -956,7 +965,7 @@ export class DataPanel extends LitElement {
         kind: view.kind,
         message: result.error,
         baseErrors: parsed.base,
-        errors: parsed.fields,
+        errors: this._subformErrors(fields, key, parsed.fields),
       })
       return
     }
@@ -1037,7 +1046,6 @@ export class DataPanel extends LitElement {
 
     if (open) {
       this._setView(key, { kind: "show" })
-      this._dropPickers(key)
     }
     this._emit("dp-change", { action: "update", record: result.data })
     await this.refresh()
@@ -1050,7 +1058,6 @@ export class DataPanel extends LitElement {
   // Close the input of a field in the detail view, and go back to its pencil.
   async _stopInline(key, field) {
     this._setView(key, { kind: "show" })
-    this._dropPickers(key)
     await this.updateComplete
     this._focusPencil(key, field)
   }
@@ -1215,11 +1222,12 @@ export class DataPanel extends LitElement {
     const { src, pk } = field.association
     const entry = this._optionsOf(src)
     let list = entry.lists.get(search)
-    if (list) {
+    // A list that did not come is asked for again, but not at once: each answer gives a render.
+    if (list && !(list.failed && Date.now() - list.failed > RETRY_MS)) {
       return list
     }
 
-    list = { records: [], loading: true }
+    list = { records: [], loading: true, failed: 0 }
     entry.lists.set(search, list)
     const searches = [...entry.lists.keys()].filter(Boolean)
     if (searches.length > MAX_SEARCHES) {
@@ -1237,15 +1245,34 @@ export class DataPanel extends LitElement {
       const found = result.ok ? parseList(result.data, { ...resource, singular: false }, state) : {}
       list.records = found.records || []
       list.loading = false
+      list.failed = result.ok ? 0 : Date.now()
       // The API has more records than it sent, so the input gets a search box.
       entry.long ||= Boolean(found.page?.hasNext)
       for (const record of list.records) {
         entry.known.set(String(record[pk]), record)
       }
       this.requestUpdate()
+      this._keepPickerFocus()
     })
 
     return list
+  }
+
+  // New results can take away the result that has the focus. The search box takes the focus
+  // then, with its results open.
+  async _keepPickerFocus() {
+    const option = document.activeElement
+    if (!option?.matches?.(".dp-options [role=option]") || option.closest("data-panel") !== this) {
+      return
+    }
+
+    const search = option.closest(".dp-picker").querySelector(".dp-picker-search")
+    await this.updateComplete
+    if (option.isConnected || !search.isConnected) {
+      return
+    }
+    search.focus()
+    this._openPicker(search.getAttribute("aria-controls").replace(/-list$/, ""), true)
   }
 
   /**
@@ -1276,8 +1303,10 @@ export class DataPanel extends LitElement {
         search: "",
         picks: new Map(),
         list: null,
-        // For an input that searches: the chosen keys, and whether its results show.
+        // For an input that searches: the keys that the user chose (null until the user
+        // changes the choice), the keys of the record, and whether the results show.
         chosen: null,
+        base: [],
         open: false,
         // For a subform: its records.
         items: null,
@@ -1317,9 +1346,12 @@ export class DataPanel extends LitElement {
       ]),
     )
 
+    // A new record starts with the default of the field.
+    const current = record ? record[field.name] : field.default
+
     // The list can be one page, or the result of a search, so the records in use may not be in it.
     const others = new Map()
-    for (const item of record ? [].concat(record[field.name] ?? []) : []) {
+    for (const item of [].concat(current ?? [])) {
       const pk = isObject(item) ? item[association.pk] : item
       if (!isBlank(pk) && !listed.has(JSON.stringify(pk))) {
         const label = isObject(item) ? summarize(field, item) : this._optionLabel(field, pk)
@@ -1332,7 +1364,9 @@ export class DataPanel extends LitElement {
       }
     }
 
-    picker.chosen ??= associationIds(field, record?.[field.name]).map((pk) => JSON.stringify(pk))
+    // Until the user changes the choice, it is that of the record: a refresh can change the
+    // record under an open form.
+    picker.base = associationIds(field, current).map((pk) => JSON.stringify(pk))
     const names = new Map([...others, ...listed])
 
     return {
@@ -1341,7 +1375,7 @@ export class DataPanel extends LitElement {
       searchable: selectable && this._optionsOf(association.src).long,
       loading: Boolean(picker.list?.loading),
       // For an input that searches.
-      chosen: picker.chosen.map((value) => ({
+      chosen: (picker.chosen ?? picker.base).map((value) => ({
         value,
         label: names.get(value) ?? this._optionLabel(field, JSON.parse(value)),
       })),
@@ -1353,21 +1387,22 @@ export class DataPanel extends LitElement {
   // An input that searches keeps its choice here, not in the page: the results come and go.
   _choose(field, id, item) {
     const picker = this._picker(id)
+    const chosen = picker.chosen ?? picker.base
     picker.picks.set(item.value, item.label)
     if (!field.association.many) {
       picker.chosen = [item.value]
       picker.open = false
-    } else if (picker.chosen.includes(item.value)) {
-      picker.chosen = picker.chosen.filter((value) => value !== item.value)
+    } else if (chosen.includes(item.value)) {
+      picker.chosen = chosen.filter((value) => value !== item.value)
     } else {
-      picker.chosen = [...picker.chosen, item.value]
+      picker.chosen = [...chosen, item.value]
     }
     this.requestUpdate()
   }
 
   _unchoose(id, value) {
     const picker = this._picker(id)
-    picker.chosen = picker.chosen.filter((other) => other !== value)
+    picker.chosen = (picker.chosen ?? picker.base).filter((other) => other !== value)
     this.requestUpdate()
   }
 
@@ -1382,8 +1417,8 @@ export class DataPanel extends LitElement {
   _searchPicker(id, text) {
     const picker = this._picker(id)
     picker.text = text
-    clearTimeout(this._pickerTimer)
-    this._pickerTimer = setTimeout(() => {
+    clearTimeout(picker.timer)
+    picker.timer = setTimeout(() => {
       picker.search = text.trim()
       this.requestUpdate()
     }, TYPING_MS)
@@ -1409,6 +1444,7 @@ export class DataPanel extends LitElement {
     const prefix = `${this._idOf(key)}-`
     for (const id of [...this._pickers.keys()]) {
       if (id.startsWith(prefix)) {
+        clearTimeout(this._pickers.get(id).timer)
         this._pickers.delete(id)
       }
     }
@@ -1475,10 +1511,26 @@ export class DataPanel extends LitElement {
   // The records of a subform: those of the record under edit, and those that the user added.
   _subItems(field, id, record) {
     const picker = this._picker(id)
-    picker.items ??= []
+    const { pk } = field.association
+    const old = picker.items || []
+    const kept = old.filter((item) => item.record)
+
+    // A refresh can change the records under an open form. Each record that is still there
+    // keeps what the user did to it. A record that is gone takes its form with it.
+    const saved = []
       .concat(record?.[field.name] ?? [])
       .filter(isObject)
-      .map((item) => ({ uid: ++picker.count, record: item, removed: false }))
+      .map((current, i) => {
+        const item = isBlank(current[pk])
+          ? kept[i]
+          : kept.find((other) => other.record[pk] === current[pk])
+        if (!item) {
+          return { uid: ++picker.count, record: current, removed: false }
+        }
+        item.record = current
+        return item
+      })
+    picker.items = [...saved, ...old.filter((item) => !item.record)]
 
     return picker.items
   }
@@ -1497,6 +1549,7 @@ export class DataPanel extends LitElement {
     const picker = this._picker(id)
     const items = this._subItems(field, id, record)
     const title = sub.recordTitle
+    const active = items.some((item) => !item.removed)
 
     // Change the records, then give the focus to what the change left in its place.
     const change = async (next, focus) => {
@@ -1521,7 +1574,7 @@ export class DataPanel extends LitElement {
           )
         : change(
             items.filter((other) => other !== item),
-            ":scope > .dp-subform-add",
+            ":scope > .dp-subform-add button",
           )
     const restore = (item) =>
       change(
@@ -1529,13 +1582,10 @@ export class DataPanel extends LitElement {
         `:scope > [data-dp-item="${item.uid}"] :is(${CONTROLS})`,
       )
 
-    // The server names the field of a record, but not always the record.
-    const own = new RegExp(`^${field.name.replace(/[^\w]/g, "\\$&")}\\.(\\d+)\\.(.+)$`)
-    const loose = Object.entries(errors).filter(
-      ([key]) => key.startsWith(`${field.name}.`) || key.startsWith(`${field.name}[`),
-    )
+    // The API names the field of a record, but not always the record.
+    const loose = Object.entries(errors).filter(([key]) => key.startsWith(`${field.name}.`))
     const problems = loose
-      .filter(([key]) => !own.test(key))
+      .filter(([key]) => !key.startsWith(`${field.name}.#`))
       .flatMap(([key, messages]) => {
         const name = key.split(".").at(-1)
         return messages.map((message) => `${sub.fields[name]?.label ?? name}: ${message}`)
@@ -1560,14 +1610,7 @@ export class DataPanel extends LitElement {
         (item) => item.uid,
         (item) => {
           const name = item.record ? summarize(field, item.record) || title : `New ${title}`
-          if (item.removed) {
-            return html`<div class="dp-subform-item dp-removed" data-dp-item=${item.uid}>
-              <span class="dp-muted">${name}: removed when you save.</span>
-              ${this._button({ label: "Undo", onClick: () => restore(item) })}
-            </div>`
-          }
-
-          const prefix = `${field.name}.${item.uid}.`
+          const prefix = `${field.name}.#${item.uid}.`
           const itemErrors = Object.fromEntries(
             loose
               .filter(([key]) => key.startsWith(prefix))
@@ -1576,16 +1619,38 @@ export class DataPanel extends LitElement {
           // Without a way to tell the API, a record that the API has cannot go.
           const removable = !item.record || nested.destroyKey || nested.replace
 
-          return html`<fieldset class="dp-subform-item" data-dp-item=${item.uid}>
+          return html`<fieldset
+            class="dp-subform-item ${item.removed ? "dp-removed" : ""}"
+            data-dp-item=${item.uid}
+          >
             <legend>${name}</legend>
-            ${renderFields(
-              this,
-              sub,
-              this._subFields(sub, field, item.record).map((subField) => subField.name),
-              { record: item.record, errors: itemErrors, idPrefix: `${id}-${item.uid}` },
-            )}
             ${
-              removable
+              item.removed
+                ? html`<div class="dp-subform-note">
+                    <span class="dp-muted">To be removed when you save.</span>
+                    ${
+                      // One record: the user removes the new record before the old one can return.
+                      many || !active
+                        ? this._button({ label: "Undo", onClick: () => restore(item) })
+                        : nothing
+                    }
+                  </div>`
+                : nothing
+            }
+            <fieldset class="dp-subform-fields" ?hidden=${item.removed} ?disabled=${item.removed}>
+              ${
+                // The inputs stay while the record is removed, so that Undo brings back what
+                // the user typed.
+                renderFields(
+                  this,
+                  sub,
+                  this._subFields(sub, field, item.record).map((subField) => subField.name),
+                  { record: item.record, errors: itemErrors, idPrefix: `${id}-${item.uid}` },
+                )
+              }
+            </fieldset>
+            ${
+              removable && !item.removed
                 ? this._button({
                     label: "Remove",
                     icon: "trash",
@@ -1599,7 +1664,7 @@ export class DataPanel extends LitElement {
         },
       )}
       ${
-        many || !items.some((item) => !item.removed)
+        many || !active
           ? html`<span class="dp-subform-add">
               ${this._button({ label: `Add ${title}`, icon: "plus", onClick: add })}
             </span>`
@@ -1631,7 +1696,9 @@ export class DataPanel extends LitElement {
 
       const { param, destroyKey, replace } = association.nested
       const sub = this._subResource(field)
+      // The records of the write, each with the number of its form.
       const list = []
+      const add = (item, data) => list.push({ uid: item.uid, data })
       let changed = false
 
       for (const item of items) {
@@ -1639,7 +1706,7 @@ export class DataPanel extends LitElement {
         if (item.removed) {
           changed = true
           if (destroyKey) {
-            list.push({ [association.pk]: pk, [destroyKey]: true })
+            add(item, { [association.pk]: pk, [destroyKey]: true })
           }
           continue
         }
@@ -1648,35 +1715,81 @@ export class DataPanel extends LitElement {
         const subFields = this._subFields(sub, field, item.record)
         const delta = readForm(subFields, inputs, item.record)
         for (const [name, messages] of Object.entries(delta.errors)) {
-          errors[`${field.name}.${item.uid}.${name}`] = messages
+          errors[`${field.name}.#${item.uid}.${name}`] = messages
         }
 
         const touched = !item.record || Object.keys(delta.body).length > 0
         changed ||= touched
         if (!item.record) {
-          list.push({ ...delta.body, ...sub.createValues })
+          add(item, { ...delta.body, ...sub.createValues })
         } else if (replace) {
-          list.push({
+          add(item, {
             [association.pk]: pk,
             ...readForm(subFields, inputs, item.record, true).body,
           })
         } else if (touched) {
-          list.push({ [association.pk]: pk, ...delta.body })
+          add(item, { [association.pk]: pk, ...delta.body })
         }
       }
 
       if (!changed) {
         continue
       }
-      if (association.many) {
-        body[param] = list
-      } else {
-        // One record: the one that stays, else the one that goes.
-        body[param] = list.find((item) => !(destroyKey && item[destroyKey])) ?? list[0] ?? null
-      }
+      // One record: the one that stays, else the one that goes.
+      const one = list.find((entry) => !(destroyKey && entry.data[destroyKey])) ?? list[0]
+      const sent = association.many ? list : [].concat(one ?? [])
+      body[param] = association.many ? sent.map((entry) => entry.data) : (one?.data ?? null)
+      // The API names a record with an error by its place in the write.
+      this._pickers.get(id).sent = sent.map((entry) => entry.uid)
     }
 
     return { body, errors }
+  }
+
+  /**
+   * Give the errors of the API for the records of a subform to the forms of those records. The
+   * API names a record by its place in the write: `emails.0.email`, `emails[0].email` or
+   * `emails_attributes.0.email`. The form names it by its own number: `emails.#3.email`.
+   *
+   * @param {Field[]} fields  The fields of the form.
+   * @param {*} key  The key of the form's view.
+   * @param {Record<string, string[]>} errors
+   */
+  _subformErrors(fields, key, errors) {
+    const result = { ...errors }
+
+    for (const field of fields) {
+      const association = field.association
+      const picker = this._pickers.get(`${this._idOf(key)}-${field.name}`)
+      if (association?.input !== "form" || !picker) {
+        continue
+      }
+
+      const sent = picker.sent || []
+      const names = [field.name, association.nested.param]
+      for (const [name, messages] of Object.entries(errors)) {
+        const prefix = names.find(
+          (item) => name.startsWith(`${item}.`) || name.startsWith(`${item}[`),
+        )
+        if (name !== association.nested.param && !prefix) {
+          continue
+        }
+
+        const rest = prefix ? name.slice(prefix.length) : ""
+        const [, a, b, path] = rest.match(/^(?:\.(\d+)|\[(\d+)\])\.(.+)$/) || []
+        const tail = path ?? rest.replace(/^\./, "")
+        // One record needs no place. An error of the whole list belongs to no record.
+        const one = association.many || !tail ? undefined : sent[0]
+        const uid = path ? sent[Number(a ?? b)] : one
+        const place = [field.name, uid === undefined ? null : `#${uid}`, tail || null]
+        const target = place.filter((part) => part !== null).join(".")
+
+        delete result[name]
+        result[target] = [...(result[target] || []), ...messages]
+      }
+    }
+
+    return result
   }
 
   // Open the form of a new associated record, over the page.
@@ -1737,7 +1850,9 @@ export class DataPanel extends LitElement {
       picker.picks.clear()
     }
     picker.picks.set(value, summarize(field, record))
-    picker.chosen = association.many ? [...new Set([...(picker.chosen || []), value])] : [value]
+    picker.chosen = association.many
+      ? [...new Set([...(picker.chosen ?? picker.base), value])]
+      : [value]
     this.requestUpdate()
     await this.updateComplete
 

@@ -284,3 +284,20 @@ test("clears a choice with the blank option, when the options have one", () => {
   assert.deepEqual(readForm([status], { status: "0" }, null).body, {}, "nothing changed")
   assert.deepEqual(readForm([status], { status: "0" }, { status: "on" }).body, { status: "" })
 })
+
+test("reads the errors of nested records", () => {
+  const drf = {
+    emails: [{}, { email: ["Enter a valid address."] }],
+    profile: { bio: ["Too long."] },
+  }
+  assert.deepEqual(parseErrors(drf).fields, {
+    "emails.1.email": ["Enter a valid address."],
+    "profile.bio": ["Too long."],
+  })
+
+  const mixed = { errors: { tags: ["is too long", { name: ["is blank"] }] } }
+  assert.deepEqual(parseErrors(mixed).fields, {
+    tags: ["is too long"],
+    "tags.1.name": ["is blank"],
+  })
+})

@@ -214,7 +214,11 @@ function renderSearchPicker(panel, field, id, state, extra, create) {
             class="dp-btn dp-icon-only"
             title="Remove"
             aria-label=${`Remove ${item.label}`}
-            @click=${() => panel._unchoose(id, item.value)}
+            @click=${(event) => {
+              // The button goes with its tag, so the search box takes the focus.
+              boxOf(event).querySelector(".dp-picker-search").focus()
+              panel._unchoose(id, item.value)
+            }}
           >
             ${icon("close")}
           </button>
@@ -395,8 +399,15 @@ function renderControl(panel, field, id, value, invalid, record, options) {
   if (field.options) {
     // A blank choice among the options is the way to clear the field.
     const blank = field.options.some((option) => isBlank(option.value))
+    // A value that is none of the choices stays until the user chooses another.
+    const raw = record?.[field.name]
+    const unknown = value === "" && !isBlank(raw)
     return html`<select class="dp-control" id=${id} name=${field.name} ${extra}>
-      ${blank ? nothing : html`<option value=""></option>`}
+      ${
+        blank && !unknown
+          ? nothing
+          : html`<option value="" ?selected=${value === ""}>${unknown ? String(raw) : ""}</option>`
+      }
       ${field.options.map(
         (option, i) =>
           html`<option value=${i} ?selected=${String(i) === value}>${option.label}</option>`,

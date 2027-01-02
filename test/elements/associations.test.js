@@ -7,6 +7,8 @@ import {
   change,
   click,
   count,
+  createMockApi,
+  fetch,
   fill,
   header,
   mock,
@@ -606,4 +608,209 @@ test("searches for the one record of a belongs-to association", async () => {
   await settle(panel)
   await submit(panel, panel.querySelector(".dp-edit form"))
   assert.deepEqual(mock.calls.at(-2).body, { manager_id: null })
+})
+
+test("forgets what the user did in a form when another view takes its place", async () => {
+  const panel = await mount("/api/users", SUBFORM)
+
+  await click(panel, rows(panel)[1], "Edit")
+  await click(panel, subItems(panel.querySelector(".dp-edit form"))[0], "Remove")
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, rows(panel)[1], "Edit")
+
+  const form = panel.querySelector(".dp-edit form")
+  assert.doesNotMatch(text(subItems(form)[0]), /removed when you save/)
+  fill(form, "login", "bobby")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.findLast((call) => call.method === "PATCH").body, { login: "bobby" })
+  assert.equal(mock.api.emails.filter((email) => email.user_id === 2).length, 2)
+})
+
+test("takes the records of an open subform from a refresh", async () => {
+  const config = structuredClone(SUBFORM)
+  config.fieldConfig.emails.association.nested = { replace: true }
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", config)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(subItems(form)[0], "email", "robert@example.com")
+
+  // Another user adds an email, and the panel loads the records again.
+  mock.api.emails.push({ id: 900, user_id: 2, email: "late@example.com", is_primary: false })
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(subItems(form).length, 3)
+  assert.equal(subItems(form)[0].querySelector("[name=email]").value, "robert@example.com")
+
+  await submit(panel, form)
+  assert.deepEqual(
+    mock.calls
+      .findLast((call) => call.method === "PATCH")
+      .body.emails_attributes.map((email) => email.id),
+    [3, 4, 900],
+    "a write that replaces the list has the new record too",
+  )
+})
+
+test("keeps what the user typed in a record of a subform through Remove and Undo", async () => {
+  const panel = await mount("/api/users", SUBFORM)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(subItems(form)[0], "email", "typed@example.com")
+  await click(panel, subItems(form)[0], "Remove")
+  assert.ok(subItems(form)[0].querySelector(".dp-subform-fields").hidden)
+  await click(panel, subItems(form)[0], "Undo")
+  assert.equal(subItems(form)[0].querySelector("[name=email]").value, "typed@example.com")
+
+  // The Add button takes the focus when a new record goes.
+  await click(panel, form, "Add Email")
+  await click(panel, subItems(form)[2], "Remove")
+  assert.ok(document.activeElement === button(form, "Add Email"))
+})
+
+test("has one active record at most in the subform of a single record", async () => {
+  const panel = await mount("/api/users", {
+    updateFields: ["login", "manager"],
+    fieldConfig: {
+      manager: { association: { input: "form", form: { recordTitle: "Manager" } } },
+    },
+  })
+  const items = (form) => [...form.querySelectorAll("[data-dp-sub=manager] > [data-dp-item]")]
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.equal(items(form).length, 1)
+  assert.ok(!button(form, "Add Manager"))
+
+  await click(panel, items(form)[0], "Remove")
+  await click(panel, form, "Add Manager")
+  assert.ok(!button(items(form)[0], "Undo"), "the new record is in the way")
+  assert.ok(!button(form, "Add Manager"))
+
+  await click(panel, items(form)[1], "Remove")
+  await click(panel, items(form)[0], "Undo")
+  assert.equal(items(form).length, 1)
+})
+
+test("shows the errors that the API gives for each record of a subform", async () => {
+  // Django REST Framework answers with a list: one object of errors for each record.
+  const refuse = (url, init) =>
+    init.method === "PATCH"
+      ? {
+          ok: false,
+          status: 400,
+          statusText: "Bad Request",
+          text: async () =>
+            JSON.stringify({
+              emails: [{}, { email: ["Enter a valid address."] }],
+              emails_attributes: ["Too many emails."],
+            }),
+        }
+      : fetch(url, init)
+  const panel = await mount("/api/users", { ...SUBFORM, fetch: refuse })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(subItems(form)[0], "email", "a@example.com")
+  await click(panel, form, "Add Email")
+  fill(subItems(form)[2], "email", "bad")
+  await submit(panel, form)
+
+  // The second record of the write is the third form: the second form did not change.
+  assert.ok(!subItems(form)[0].querySelector(".dp-invalid-text"))
+  assert.ok(!subItems(form)[1].querySelector(".dp-invalid-text"))
+  assert.equal(text(subItems(form)[2].querySelector(".dp-invalid-text")), "Enter a valid address.")
+  const whole = form.querySelector("[data-dp-sub=emails]").parentElement
+  assert.equal(text(whole.querySelector(":scope > .dp-invalid-text")), "Too many emails.")
+})
+
+test("does not send again the choice of a record that a refresh changed", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", {
+    fieldConfig: { teams: { association: { src: "/api/teams" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const picker = form.querySelector("[data-dp-set=teams]")
+  assert.deepEqual(tags(picker), ["Sales"])
+
+  // Another user changes the teams, and the panel loads the records again.
+  mock.api.users[1].team_ids = [1, 3]
+  await panel.refresh()
+  await settle(panel)
+  assert.deepEqual(tags(picker), ["Support", "Engineering"])
+
+  fill(form, "login", "bobby")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.findLast((call) => call.method === "PATCH").body, { login: "bobby" })
+})
+
+test("starts an input that searches with the default of the field", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { teams: { default: [1], association: { src: "/api/teams" } } },
+  })
+
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  const picker = form.querySelector("[data-dp-set=teams]")
+  assert.deepEqual(tags(picker), ["Support"])
+
+  // The search box takes the focus when a tag goes.
+  picker.querySelector(".dp-tag button").focus()
+  picker.querySelector(".dp-tag button").click()
+  await settle(panel)
+  assert.deepEqual(tags(picker), [])
+  assert.ok(document.activeElement === picker.querySelector(".dp-picker-search"))
+})
+
+test("keeps the focus in an input when new results take away the result that had it", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users", input: "search" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const picker = panel.querySelector(".dp-edit .dp-record-select")
+  const search = picker.querySelector(".dp-picker-search")
+  search.click()
+  await settle(panel)
+
+  // The user types, and goes into the old results before the new ones come.
+  search.value = "carol"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  results(picker)[0].focus()
+  assert.equal(text(document.activeElement), "alice1")
+  await wait(350)
+  await settle(panel)
+
+  assert.ok(results(picker).every((item) => text(item).startsWith("carol")))
+  assert.ok(document.activeElement === search)
+  assert.equal(search.getAttribute("aria-expanded"), "true")
+})
+
+test("searches in two inputs at the same time", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: {
+      manager: { association: { src: "/api/users", input: "search" } },
+      teams: { association: { src: "/api/teams" } },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const [manager, teams] = panel.querySelectorAll(".dp-edit .dp-picker-search")
+  for (const [input, value] of [
+    [manager, "carol"],
+    [teams, "des"],
+  ]) {
+    input.value = value
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  await wait(350)
+  await settle(panel)
+
+  const paths = mock.calls.map((call) => call.path)
+  assert.ok(paths.includes("/api/users?search=carol"))
+  assert.ok(paths.includes("/api/teams?search=des"))
 })
