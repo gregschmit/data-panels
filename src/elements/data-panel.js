@@ -2843,7 +2843,7 @@ export class DataPanel extends LitElement {
     const replace = Boolean(record) && endpoint.method === "PUT"
     const { words } = resource
     const { body, errors } = readForm(fields, readInputs(event.target), record, replace, words)
-    const nested = this._readSubforms(event.target, fields, this._idOf(key))
+    const nested = this._readSubforms(event.target, fields, this._idOf(key), null, replace)
     Object.assign(body, nested.body)
     Object.assign(errors, nested.errors)
     if (Object.keys(errors).length) {
@@ -4257,11 +4257,15 @@ export class DataPanel extends LitElement {
    * @param {Field[]} fields  The fields of the form, or of that record.
    * @param {string} idPrefix  The start of the ids of the inputs of those fields.
    * @param {SubformPlace|null} [owner]  The place of that record. Null: the form of the panel.
-   * @returns {{body: object, errors: Record<string, string[]>}}
+   * @param {boolean} [whole]  The write has the record of these fields in full. A list that
+   *   the API replaces then goes too, also when the user changed nothing in it.
+   * @returns {{body: object, errors: Record<string, string[]>, changed: boolean}}  `changed`:
+   *   the user made, changed or removed a record.
    */
-  _readSubforms(form, fields, idPrefix, owner = null) {
+  _readSubforms(form, fields, idPrefix, owner = null, whole = false) {
     const body = {}
     const errors = {}
+    let any = false
 
     for (const field of fields) {
       const association = field.association
@@ -4297,20 +4301,20 @@ export class DataPanel extends LitElement {
         const inputs = readInputs(itemRoot)
         const subFields = this._subFields(place, field, item.record)
         const delta = readForm(subFields, inputs, item.record, false, sub.words)
-        // The subforms of this record: their records are a part of the record.
-        const inner = this._readSubforms(itemRoot, subFields, `${id}-${item.uid}`, place)
-        Object.assign(delta.body, inner.body)
+        // The subforms of this record: their records are a part of the record. A record of
+        // a list that the API replaces goes in full.
+        const inner = this._readSubforms(itemRoot, subFields, `${id}-${item.uid}`, place, replace)
         for (const [name, messages] of Object.entries({ ...delta.errors, ...inner.errors })) {
           errors[`${field.name}.#${item.uid}.${name}`] = messages
         }
 
-        const touched = !item.record || Object.keys(delta.body).length > 0
+        const touched = !item.record || Object.keys(delta.body).length > 0 || inner.changed
         changed ||= touched
         if (touched) {
           edited.push(item.uid)
         }
         if (!item.record) {
-          add(item, { ...delta.body, ...sub.createValues })
+          add(item, { ...delta.body, ...inner.body, ...sub.createValues })
         } else if (replace) {
           add(item, {
             [association.pk]: pk,
@@ -4318,14 +4322,15 @@ export class DataPanel extends LitElement {
             ...inner.body,
           })
         } else if (touched) {
-          add(item, { [association.pk]: pk, ...delta.body })
+          add(item, { [association.pk]: pk, ...delta.body, ...inner.body })
         }
       }
 
       const picker = this._pickers.get(id)
       picker.sent = []
       picker.edited = []
-      if (!changed) {
+      any ||= changed
+      if (!changed && !(whole && replace)) {
         continue
       }
       // One record: the one that stays, else the one that goes.
@@ -4337,7 +4342,7 @@ export class DataPanel extends LitElement {
       picker.edited = edited
     }
 
-    return { body, errors }
+    return { body, errors, changed: any }
   }
 
   /**

@@ -726,6 +726,13 @@ The form edits an association in one of three ways:
   of those records, as Rails REST Framework does for a `has_one` with
   `accepts_nested_attributes_for`.
 
+`nested` says how the records of a subform go in the write. `param` is the key that takes them
+(`emails_attributes` for the field `emails`), and `destroyKey` is the key that removes a record
+(`_destroy`). `replace: true` is for an API that puts the list of the write in the place of the
+list that it has, as a nested serializer of Django REST Framework can: the write then has every
+record in full, and a record that is not in it is removed. A write that replaces the record
+(`PUT`) has such a list also when the user changed nothing in it.
+
 An error of a record of a subform shows at that record, when the API names the record by its
 place in the write: `emails[1].email`, or a list with the errors of each record, as Django REST
 Framework gives. Rails names only the field (`emails.email`), unless the association has
@@ -735,7 +742,8 @@ user made or changed, when that is one record. With more, it shows above the rec
 A record of a subform can have a subform of its own: set `input: "form"` for a field in the
 `form` of the association. The records go in the write inside their record
 (`emails_attributes: [{ id: 3, labels_attributes: [{ name: "…" }] }]`), and a record goes only
-when it, or a record inside it, changed. A form has three levels of subforms at most.
+when it, or a record inside it, changed. A record of a list with `replace` goes in full, with
+the lists with `replace` that it has. A form has three levels of subforms at most.
 
 ```js
 panel.config = {

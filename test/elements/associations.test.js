@@ -1461,6 +1461,81 @@ test("edits the records of a subform in a record of a subform, with one write", 
   })
 })
 
+test("sends the records of a record in full to an API that replaces the lists", async () => {
+  const config = structuredClone(DEEP)
+  const emails = config.fieldConfig.emails.association
+  emails.nested = { param: "emails", replace: true }
+  emails.form.fieldConfig.labels.association.nested = { param: "labels", replace: true }
+  const panel = await mount("/api/users", { ...config, fetch: deepFetch() })
+
+  // The user changes the second email only. The first goes as it is, with its labels: an
+  // API that replaces the list would take the labels of an email that has none in the write.
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(subItems(form)[1], "email", "robert@work.example")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails: [
+      {
+        id: 3,
+        email: "bob2@example.com",
+        // The notes of a label go as Rails takes them: only when they change.
+        labels: [
+          { id: 7, name: "Home" },
+          { id: 8, name: "Work" },
+        ],
+      },
+      { id: 4, email: "robert@work.example", labels: [] },
+    ],
+  })
+
+  // A change of a note is a change of its label, of its email and of the list.
+  await click(panel, rows(panel)[1], "Edit")
+  const again = panel.querySelector(".dp-edit form")
+  const home = deepItems(subItems(again)[0], "labels")[0]
+  fill(deepItems(home, "notes")[0], "text", "New")
+  await submit(panel, again)
+  assert.deepEqual(mock.calls.at(-2).body.emails[0].labels, [
+    { id: 7, name: "Home", notes_attributes: [{ id: 70, text: "New" }] },
+    { id: 8, name: "Work" },
+  ])
+
+  // Nothing changed: a write of parts has no list.
+  await click(panel, rows(panel)[1], "Edit")
+  const third = panel.querySelector(".dp-edit form")
+  fill(third, "login", "bobby")
+  await submit(panel, third)
+  assert.deepEqual(mock.calls.at(-2).body, { login: "bobby" })
+})
+
+test("sends a list that the API replaces in a write that replaces the record", async () => {
+  const config = structuredClone(SUBFORM)
+  config.fieldConfig.emails.association.nested = { param: "emails", replace: true }
+  config.endpoints = { update: { method: "PUT" } }
+  const panel = await mount("/api/users", config)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(form, "login", "bobby")
+  await submit(panel, form)
+  assert.equal(sent(-2), "PUT /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, {
+    login: "bobby",
+    emails: [
+      { id: 3, email: "bob2@example.com", is_primary: true },
+      { id: 4, email: "bob2@work.example", is_primary: false },
+    ],
+  })
+
+  // The records of Rails go only when they change, also in such a write.
+  const rails = await mount("/api/users", { ...SUBFORM, endpoints: config.endpoints })
+  await click(rails, rows(rails)[1], "Edit")
+  const other = rails.querySelector(".dp-edit form")
+  fill(other, "login", "bob")
+  await submit(rails, other)
+  assert.deepEqual(mock.calls.at(-2).body, { login: "bob" })
+})
+
 test("shows the errors of a record of a subform in a record of a subform", async () => {
   // The API names each record by its place in the write.
   const refuse = () => ({
