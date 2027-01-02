@@ -372,6 +372,15 @@ const CSS = `
   data-panel .dp-detail dd:last-of-type {
     border-bottom: 0;
   }
+  /* Each value has the room at its sides that a value that a click edits needs, so that the
+     lines are of one length. */
+  data-panel .dp-detail dd {
+    margin-inline: -0.3em;
+    padding-inline: 0.3em;
+  }
+  data-panel .dp-detail dd.dp-editable {
+    border-radius: 0;
+  }
   data-panel .dp-detail dt {
     padding-inline-end: 1em;
     color: var(--_dp-muted);
@@ -436,7 +445,6 @@ const CSS = `
   }
   data-panel .dp-tabs-select {
     display: none;
-    width: 100%;
     margin-bottom: 0.9em;
   }
   @container dp-detail (max-width: 34em) {

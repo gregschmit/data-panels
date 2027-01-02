@@ -2393,6 +2393,11 @@ export class DataPanel extends LitElement {
       list().findIndex((record) => !isBlank(record[pk]) && String(record[pk]) === id)
     const old = list()[find()]
     if (!old || !this._reachable(old)) {
+      // The record of the show dialog can be on another page of the list.
+      const opened = this._opened
+      if (!old && opened !== undefined && String(opened) === id) {
+        this._reloadFull(opened)
+      }
       return
     }
 
@@ -2574,6 +2579,8 @@ export class DataPanel extends LitElement {
     }
     if (!view && this._opened === key) {
       this._opened = undefined
+      // The address of the page names the record of the dialog.
+      this._saveUrl()
     }
     const views = new Map(this._rowViews)
     if (view) {
@@ -2726,11 +2733,7 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const opened = this._opened === key
     this._setView(key, null)
-    if (opened) {
-      this._saveUrl()
-    }
     await this.updateComplete
     if (inside && !this.contains(focused(this))) {
       this._focusAction(
@@ -2764,7 +2767,6 @@ export class DataPanel extends LitElement {
 
     // The dialog has the focus, or the browser took it away when the dialog closed.
     this._setView(key, null)
-    this._saveUrl()
     await this.updateComplete
     if (!this.contains(focused(this))) {
       this._focusAction(key, "show")

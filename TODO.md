@@ -31,21 +31,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Show one record in a large dialog, when an option says so: one record at a time, with a
-      greatest width that the page can set. With the option on, the address of the page keeps
-      the record that shows (`users_show=1`), so that a link opens that record, also when it
-      is not on the page of the list. No record shows at the top of the panel: a record shows
-      below its row, or in the dialog.
-- [ ] Make the two show views (below the row, and the dialog) look as the show page of Active
-      Admin does (the owner sent two screenshots):
-  - rows of a label and a value with more room on a wide screen, a line between the rows, and
-    a dim word for a value that is empty;
-  - sections with a title (panels of attributes), by the groups of `showFields`;
-  - a side panel for the metadata of the record (as "Meta" with the dates), at the side on a
-    wide screen and below the main part on a narrow one;
-  - the records of a has-many association in a section below the main part, as a table;
-  - tabs for other has-many associations, each with a nested data panel. On a narrow screen
-    the tabs are a dropdown.
 - [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
       with Action Text and direct uploads. The demo has no place for a file to go to.
 

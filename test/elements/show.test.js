@@ -111,6 +111,15 @@ test("says in the detail view that a value is not there", async () => {
   // The table has an empty cell.
   assert.equal(text(rows(panel)[0].querySelectorAll("td")[1]), "")
   none(rows(panel)[0].querySelector(".dp-blank"))
+
+  // A choice with no label for no value is not there.
+  const other = await mount("/api/users", {
+    fieldConfig: { status: { options: [{ value: "online", label: "Online" }] } },
+  })
+  await click(other, rows(other)[0], "Show")
+  assert.equal(valueOf(below(other), "Status"), "Empty")
+  await click(other, rows(other)[1], "Show")
+  assert.equal(valueOf(all(other, ".dp-view-row .dp-show")[1], "Status"), "Online")
 })
 
 test("gives the panel of a field a section with its title", async () => {
@@ -465,10 +474,12 @@ test("opens a record of the address that is not on the page", async () => {
   none(dialog(panel).querySelector("form.dp-inline"))
   assert.ok(dialog(panel).open)
 
-  // The list loads again, and the record with it.
+  // The list loads again, and the record with it. The ids of the dialog stay.
   const before = mock.calls.length
+  const id = panel._idOf(23)
   await panel.refresh()
   await settle(panel)
+  assert.equal(panel._idOf(23), id)
   assert.deepEqual(gets().slice(-2).sort(), ["/api/users", "/api/users/23"])
   assert.ok(mock.calls.length > before)
   assert.ok(dialog(panel).open)
@@ -541,6 +552,24 @@ test("keeps the dialog of a record that leaves the page of the list", async () =
   await settle(panel)
   assert.equal(panel._full.has(2), false)
   assert.equal(valueOf(dialog(panel), "Login"), "bob2")
+})
+
+test("loads the record of the dialog again when the server says that it changed", async () => {
+  history.replaceState(null, "", "/people?users.show=23")
+  const panel = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, pagination: { pageSize: 4 } },
+    named,
+  )
+  const before = gets().length
+
+  await panel._liveOne("23", null)
+  await settle(panel)
+  assert.deepEqual(gets().slice(before), ["/api/users/23"])
+  // A record that the panel does not show needs nothing.
+  await panel._liveOne("24", null)
+  await settle(panel)
+  assert.deepEqual(gets().slice(before), ["/api/users/23"])
 })
 
 test("runs an action of the dialog on a record that is not on the page", async () => {

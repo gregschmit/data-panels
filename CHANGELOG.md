@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The detail view of a record has a row for each value, with a line between two rows, and a
+  dim word in the place of a value that is not there. An object in `showFields` makes a
+  section with a title. `showSide` puts fields in a side panel, which is beside the sections
+  when the view is wide. A nested panel has a section of its own, with the title of the panel.
+- `showTabs` gives a tab to a nested panel. The panel asks for its records when the user opens
+  the tab. A narrow view has a list in the place of the tabs.
+- `showModal` shows a record in a large dialog, one record at a time. Edit in the dialog puts
+  the form there. With `urlState`, the address of the page names the record (`?users.show=7`),
+  so a link opens it, also when the record is on another page of the list. `showTitle` gives
+  the title of the view: a field, or a function of the record.
 - A record of a subform can have a subform of its own, to three levels. The records go in one
   write, each inside its record, and the errors of the API show at the record that they name.
 - `partNames: "brackets"` gives the parts of a write that has a file the names that Rails and

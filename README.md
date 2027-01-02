@@ -180,7 +180,9 @@ panel and for the panels that it makes.
 | `fields`                                                       | from the API                    | The names of the fields, in order.                                                                                                                                                         |
 | `fieldConfig`                                                  |                                 | Options by field name (see below).                                                                                                                                                         |
 | `resources`                                                    |                                 | The configuration of each resource of the API, by its address (see above).                                                                                                                 |
-| `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                                                 |
+| `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list, and `showFields`, can hold groups: `["login", { Contact: ["email"] }]`.                                                                              |
+| `showSide`, `showTabs`, `showTitle`                            |                                 | The side panel, the tabs and the title of the detail view of a record (see The view of one record, below).                                                                                 |
+| `showModal`                                                    | `false`                         | Show a record in a large dialog, one record at a time: `true`, or `{ width: "60em" }`. With `urlState`, a link opens the record.                                                           |
 | `renderers`                                                    |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
 | `editors`                                                      |                                 | Editors of other projects by field type, in place of the input of the panel: `{ html: "trix" }` (see Rich text, below).                                                                    |
 | `markdown`                                                     | markdown-it of the page         | The parser of Markdown: a parser of markdown-it, or a function that gives the HTML of a text. `false`: Markdown is text (see Rich text, below).                                            |
@@ -321,7 +323,8 @@ link, then shows the same records. `urlState: true` takes the name from the `id`
 name of its own: two panels with one name (or with no name) write over each other. The panel
 changes the address in place: it adds no entry to the history of the browser. A choice goes by
 its value. A choice with a blank value goes by its label, and only a list that filters in the
-browser (`clientSide`) reads it. A list with cursors keeps no page there, because a cursor is no page that an address
+browser (`clientSide`) reads it. With `showModal`, the address also names the record of the
+dialog (see The view of one record, below). A list with cursors keeps no page there, because a cursor is no page that an address
 can name.
 
 ### Scopes
@@ -520,6 +523,56 @@ The browser keeps the choice in `localStorage`, by the name of the panel (its `u
 its `id`) or by the path of the resource. Reset gives the columns of the page again. Set
 `chooseColumns: false` for a panel with no such button.
 
+### The view of one record
+
+Show opens the detail view of a record below its row. Each value has a row, and a value that is
+not there shows as a dim word. These options arrange the view:
+
+```js
+panel.config = {
+  src: "/api/users",
+  // An object makes a section with a title.
+  showFields: ["login", "name", { Account: ["is_admin", "balance"] }],
+  // The side panel.
+  showSide: ["id", "created_at", "updated_at"],
+  // A tab for a field that has a panel of records (see Associations, below).
+  showTabs: ["emails"],
+  // The title of the view, in place of "Show User": a field, or a function of the record.
+  showTitle: "name",
+}
+```
+
+- **Sections.** Each object of `showFields` is a section with a title. The fields before,
+  between and after the objects are sections with no title.
+- **Side panel.** The fields of `showSide` are beside the sections when the view is wide, and
+  below them when it is narrow. The list takes objects too. A section with no title there has
+  the title "Meta".
+- **Panels of records.** A field with a nested panel has a section of its own below the
+  values, with the title of the panel. A section that is one such field gives its title to the
+  panel: `{ "Mail addresses": ["emails"] }`.
+- **Tabs.** Each field of `showTabs` has a tab, after the tab of the values. The panel of a
+  tab asks the API for its records when the user opens the tab. A narrow view has a list in
+  the place of the tabs.
+
+A field is in one part of the view: a tab, else the side panel, else a section. A singular
+resource shows its record with the same parts.
+
+#### A dialog for one record
+
+```js
+panel.config = { src: "/api/users", urlState: "users", showModal: true }
+```
+
+With `showModal`, Show opens the record in a large dialog over the page, one record at a time.
+Edit in the dialog puts the form there, and a save shows the values again. Escape closes the
+form, then the dialog. `showModal: { width: "60em" }` gives the greatest width of the dialog,
+and so does the `--dp-show-width` property. The default is `76em`.
+
+With `urlState`, the address of the page names the record of the dialog: `?users.show=7`. A
+link with that address opens the record, also when the record is not on the page of the list
+that shows: the panel then asks the API for the record. A record below its row is not in the
+address.
+
 ### Edit in place
 
 With `inlineEdit`, the user changes one value at a time, with no form. A value that the update
@@ -694,7 +747,8 @@ two places:
   A click opens the panel below the row, and a second click closes it. With `limit: 0` the
   link is the count alone. When the API does not give the records, the link is the label of
   the field.
-- The detail view of the record has the panel below its values.
+- The detail view of the record has the panel in a section below its values, or in a tab
+  (see The view of one record, above).
 
 A record that the user makes in a nested panel belongs to the record of the row. The nested
 panel starts from what `resources` has for its address (see One configuration for each
@@ -1179,8 +1233,9 @@ Set the `--dp-*` custom properties on `data-panel`, or on any element around it.
 
 The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-muted`,
 `--dp-border`, `--dp-control-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`,
-`--dp-radius`, `--dp-font-family`, `--dp-font-size` and `--dp-search-width` (the width of the
-search box, `11em` by default), and a `-bg` and `-fg` pair for each of `--dp-info`,
+`--dp-radius`, `--dp-font-family`, `--dp-font-size`, `--dp-search-width` (the width of the
+search box, `11em` by default) and `--dp-show-width` (the greatest width of the dialog of a
+record, `76em` by default), and a `-bg` and `-fg` pair for each of `--dp-info`,
 `--dp-success`, `--dp-warning` and `--dp-error`.
 
 ### Element
