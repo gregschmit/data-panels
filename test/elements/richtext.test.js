@@ -170,6 +170,12 @@ test("gives the words of rich text, with no marks", () => {
   assert.equal(richText("html", '<p>An <img src="/i.png" alt="image"> here</p>'), "An image here")
   assert.equal(richText("markdown", "word ".repeat(30), 14), "word word word…")
   assert.equal(richText("markdown", "😀".repeat(20), 5), "😀😀😀😀😀…")
+  // What shows as one character stays whole: a family, a flag, a letter with its mark.
+  const family = "👨‍👩‍👧‍👦"
+  assert.equal(richText("markdown", family.repeat(4), 2), `${family}${family}…`)
+  assert.equal(richText("markdown", family.repeat(2), 2), family.repeat(2))
+  assert.equal(richText("markdown", "🇩🇪🇫🇷🇯🇵", 2), "🇩🇪🇫🇷…")
+  assert.equal(richText("markdown", "e\u0301e\u0301e\u0301", 2), "e\u0301e\u0301…")
   assert.equal(richText("html", null), "")
 })
 

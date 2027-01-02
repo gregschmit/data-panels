@@ -230,6 +230,9 @@ export function richContent(type, value) {
   return /** @type {DocumentFragment} */ (read(type, value).content.cloneNode(true))
 }
 
+/** @type {Intl.Segmenter|null|undefined} */
+let segmenter
+
 /**
  * The words of the value of a rich text field, with no marks, on one line.
  *
@@ -239,8 +242,25 @@ export function richContent(type, value) {
  */
 export function richText(type, value, limit = Infinity) {
   const { words } = read(type, value)
-  // A character can be two units of the text: the count is of characters.
-  const characters = words.length > limit ? Array.from(words) : []
+  if (words.length <= limit) {
+    return words
+  }
 
-  return characters.length > limit ? `${characters.slice(0, limit).join("").trimEnd()}…` : words
+  // What a reader sees as one character can be many units of the text: a letter with its
+  // marks, an emoji of a family. The cut is between two of them, where the browser can tell.
+  segmenter ??=
+    typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null
+  let end = 0
+  let count = 0
+  for (const part of segmenter ? segmenter.segment(words) : words) {
+    if (count === limit) {
+      return `${words.slice(0, end).trimEnd()}…`
+    }
+    end += (typeof part === "string" ? part : part.segment).length
+    count++
+  }
+
+  return words
 }
