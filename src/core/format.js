@@ -1,5 +1,7 @@
-// Turn field values into text for display. The functions use the browser's locale, and return an
-// empty string for a missing value.
+// Turn field values into text for display. The functions use the browser's locale unless they
+// get another, and return an empty string for a missing value.
+
+import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
@@ -14,8 +16,9 @@ function isValidDate(date) {
 /**
  * @param {string|number|Date} value  A date such as `2026-08-12`, or a full timestamp.
  * @param {Intl.DateTimeFormatOptions} [options]
+ * @param {string} [locale]
  */
-export function formatDate(value, options) {
+export function formatDate(value, options, locale) {
   if (isBlank(value)) {
     return ""
   }
@@ -28,7 +31,7 @@ export function formatDate(value, options) {
   // A date with no time is parsed as midnight UTC. Show that day, not the local day before it.
   const dateOnly = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
 
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(locale, {
     ...(dateOnly ? { timeZone: "UTC" } : {}),
     ...options,
   })
@@ -37,8 +40,9 @@ export function formatDate(value, options) {
 /**
  * @param {string} value  A time of day such as `08:30:00`. Rails sends `2000-01-01T08:30:00.000Z`.
  * @param {Intl.DateTimeFormatOptions} [options]
+ * @param {string} [locale]
  */
-export function formatTime(value, options) {
+export function formatTime(value, options, locale) {
   if (isBlank(value)) {
     return ""
   }
@@ -49,14 +53,15 @@ export function formatTime(value, options) {
   }
 
   // A time of day has no zone, so show the clock value as it is.
-  return date.toLocaleTimeString(undefined, { timeZone: "UTC", ...options })
+  return date.toLocaleTimeString(locale, { timeZone: "UTC", ...options })
 }
 
 /**
  * @param {string|number|Date} value
  * @param {Intl.DateTimeFormatOptions|"utc"} [options]
+ * @param {string} [locale]
  */
-export function formatDateTime(value, options) {
+export function formatDateTime(value, options, locale) {
   if (isBlank(value)) {
     return ""
   }
@@ -70,14 +75,15 @@ export function formatDateTime(value, options) {
     return date.toUTCString()
   }
 
-  return date.toLocaleString(undefined, options || undefined)
+  return date.toLocaleString(locale, options || undefined)
 }
 
 /**
  * @param {number|string} value
  * @param {Intl.NumberFormatOptions} [options]
+ * @param {string} [locale]
  */
-export function formatNumber(value, options) {
+export function formatNumber(value, options, locale) {
   if (isBlank(value)) {
     return ""
   }
@@ -87,7 +93,7 @@ export function formatNumber(value, options) {
     return String(value)
   }
 
-  return number.toLocaleString(undefined, options || undefined)
+  return number.toLocaleString(locale, options || undefined)
 }
 
 /**
@@ -108,14 +114,18 @@ export function optionIndex(field, value) {
   return options.findIndex((option) => option.label === value)
 }
 
-/** @param {Field} field */
-export function booleanText(field, value) {
+/**
+ * @param {Field} field
+ * @param {*} value
+ * @param {object} [words]  The `words` of the panel.
+ */
+export function booleanText(field, value, words) {
   const format = field.format || {}
   if (value === null || value === undefined) {
-    return format.null || "Null"
+    return format.null || phrase(words, "null")
   }
 
-  return value ? format.true || "True" : format.false || "False"
+  return value ? format.true || phrase(words, "true") : format.false || phrase(words, "false")
 }
 
 /**
@@ -185,10 +195,13 @@ function summaryFields(field, record) {
  *
  * @param {Field} field
  * @param {*} value
+ * @param {{locale?: string, words?: object}} [resource]  The resource of the field, for its
+ *   locale and its words.
  */
-export function formatValue(field, value) {
+export function formatValue(field, value, resource) {
+  const locale = resource?.locale
   if (field.options && Array.isArray(value)) {
-    return value.map((item) => formatValue(field, item)).join(", ")
+    return value.map((item) => formatValue(field, item, resource)).join(", ")
   }
   if (field.options) {
     const index = optionIndex(field, value)
@@ -199,17 +212,17 @@ export function formatValue(field, value) {
 
   switch (field.type) {
     case "boolean":
-      return booleanText(field, value)
+      return booleanText(field, value, resource?.words)
     case "date":
-      return formatDate(value, field.format)
+      return formatDate(value, field.format, locale)
     case "time":
-      return formatTime(value, field.format)
+      return formatTime(value, field.format, locale)
     case "datetime":
-      return formatDateTime(value, field.format)
+      return formatDateTime(value, field.format, locale)
     case "integer":
     case "number":
     case "decimal":
-      return formatNumber(value, field.format)
+      return formatNumber(value, field.format, locale)
     case "object":
       return summarize(field, value)
     case "array":

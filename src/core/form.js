@@ -1,6 +1,7 @@
 // Move values between records and form inputs, and read the errors of a rejected write.
 
 import { isBlank, optionIndex } from "./format.js"
+import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
@@ -107,9 +108,10 @@ export function toInput(field, value) {
  *
  * @param {Field} field
  * @param {string|boolean} raw
+ * @param {object} [words]  The `words` of the panel, for the error.
  * @returns {{value: *} | {error: string}}
  */
-export function fromInput(field, raw) {
+export function fromInput(field, raw, words) {
   if (field.association) {
     return { value: raw === "" ? null : JSON.parse(raw) }
   }
@@ -138,19 +140,19 @@ export function fromInput(field, raw) {
     case "integer": {
       const number = Number(raw)
       if (!Number.isInteger(number)) {
-        return { error: "must be a whole number" }
+        return { error: phrase(words, "mustBeWhole") }
       }
       // A larger number would change on its way through JavaScript.
-      return Number.isSafeInteger(number) ? { value: number } : { error: "is too large" }
+      return Number.isSafeInteger(number) ? { value: number } : { error: phrase(words, "tooLarge") }
     }
     case "number": {
       const number = Number(raw)
-      return Number.isNaN(number) ? { error: "must be a number" } : { value: number }
+      return Number.isNaN(number) ? { error: phrase(words, "mustBeNumber") } : { value: number }
     }
     case "datetime": {
       const date = new Date(raw)
       return Number.isNaN(date.getTime())
-        ? { error: "must be a date and time" }
+        ? { error: phrase(words, "mustBeDateTime") }
         : { value: date.toISOString() }
     }
     case "json":
@@ -159,7 +161,7 @@ export function fromInput(field, raw) {
       try {
         return { value: JSON.parse(raw) }
       } catch {
-        return { error: "must be valid JSON" }
+        return { error: phrase(words, "mustBeJSON") }
       }
     default:
       // A decimal stays a string, to keep its precision.
@@ -176,9 +178,10 @@ export function fromInput(field, raw) {
  * @param {Record<string, string|boolean>} inputs  The current input values, by field name.
  * @param {object|null} record  The record under edit, or null for a new one.
  * @param {boolean} [all]  Send the unchanged values too, for an API that replaces the record.
+ * @param {object} [words]  The `words` of the panel, for the errors.
  * @returns {{body: object, errors: Record<string, string[]>}}
  */
-export function readForm(fields, inputs, record, all = false) {
+export function readForm(fields, inputs, record, all = false, words = undefined) {
   const body = {}
   const errors = {}
 
@@ -212,7 +215,7 @@ export function readForm(fields, inputs, record, all = false) {
       continue
     }
 
-    const result = fromInput(field, raw)
+    const result = fromInput(field, raw, words)
     if ("error" in result) {
       errors[field.name] = [result.error]
     } else {

@@ -1,3 +1,5 @@
+import { phrase } from "./words.js"
+
 /**
  * The outcome of one HTTP request. A request never throws: look at `ok`.
  *
@@ -16,6 +18,7 @@
  * @property {Record<string, string>} [headers]
  * @property {typeof fetch} [fetch]
  * @property {AbortSignal} [signal]
+ * @property {object} [words]  The `words` of the panel, for the messages of this module.
  */
 
 /**
@@ -82,7 +85,8 @@ export async function request(url, options = {}) {
     })
     text = await response.text()
   } catch (error) {
-    return { ok: false, status: 0, data: null, error: `Request failed (${error.message})` }
+    const message = phrase(options.words, "requestFailed", { error: error.message })
+    return { ok: false, status: 0, data: null, error: message }
   }
 
   let data = null
@@ -103,7 +107,7 @@ export async function request(url, options = {}) {
         ok: false,
         status: response.status,
         data: null,
-        error: "Bad response (invalid JSON)",
+        error: phrase(options.words, "badResponse"),
       }
     }
 

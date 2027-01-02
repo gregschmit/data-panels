@@ -3,6 +3,7 @@
 
 import { humanize } from "./format.js"
 import { normalizeLive } from "./live.js"
+import { phrase } from "./words.js"
 
 /** @typedef {import("./openapi.js").FieldType} FieldType */
 /** @typedef {import("./openapi.js").Option} Option */
@@ -125,6 +126,11 @@ export const DEFAULTS = {
   recordTitle: null,
   /** Text, or a template, shown by the Help action. */
   help: null,
+  /** Other words for the panel, by the keys of `WORDS` in `words.js`: `{ new: "Add" }`. */
+  words: {},
+  /** The locale of numbers, of dates and of the order of text, such as `de-DE`. Default: that
+   * of the browser. */
+  locale: null,
 
   fields: null,
   fieldConfig: {},
@@ -246,6 +252,7 @@ const MERGED = {
   endpoints: 2,
   fieldConfig: 2,
   renderers: 1,
+  words: 1,
   query: 1,
   createValues: 1,
 }
@@ -569,8 +576,9 @@ export function buildResource(config, schema = null, sample = null) {
     title:
       config.title ??
       schema?.title ??
-      (humanize(path.split("/").findLast(Boolean) ?? "") || "Records"),
-    recordTitle: config.recordTitle ?? schema?.recordTitle ?? "Record",
+      (humanize(path.split("/").findLast(Boolean) ?? "") || phrase(config.words, "records")),
+    recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
+    locale: config.locale || undefined,
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
@@ -690,6 +698,8 @@ export function inheritedConfig(resource, src) {
     csrf: resource.csrf,
     fetch: resource.fetch,
     confirm: resource.confirm,
+    words: resource.words,
+    locale: resource.locale ?? null,
     schema: resource.schema === false ? false : undefined,
     errorsKey: resource.errorsKey,
     nonFieldErrorKeys: resource.nonFieldErrorKeys,

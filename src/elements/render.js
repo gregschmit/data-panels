@@ -3,6 +3,7 @@
 import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { icon } from "./icons.js"
 import { booleanText, formatValue, isBlank, summarize } from "../core/format.js"
+import { phrase } from "../core/words.js"
 import { toInput } from "../core/form.js"
 
 /** @typedef {import("../core/resource.js").Field} Field */
@@ -31,14 +32,14 @@ function context(panel, field, record) {
   return { field, record, value: record?.[field.name], panel, html }
 }
 
-function renderBoolean(field, value) {
+function renderBoolean(field, value, words) {
   const style = field.format?.style
   if (style === "text") {
-    return booleanText(field, value)
+    return booleanText(field, value, words)
   }
   if (style === "badge") {
     const kind = value === null || value === undefined ? "warning" : value ? "success" : "error"
-    return html`<span class="dp-badge dp-badge-${kind}">${booleanText(field, value)}</span>`
+    return html`<span class="dp-badge dp-badge-${kind}">${booleanText(field, value, words)}</span>`
   }
 
   return html`<input
@@ -62,7 +63,7 @@ function renderList(panel, field, list, record, detail) {
   const count = record?.[`${field.name}.count`] ?? list.length
   const more = count - shown.length
 
-  return more > 0 ? `${text}${text ? " " : ""}+${more} more` : text
+  return more > 0 ? `${text}${text ? " " : ""}${panel._t("andMore", { count: more })}` : text
 }
 
 /**
@@ -90,7 +91,7 @@ export function renderValue(panel, resource, field, record, detail = false) {
 
   const value = ctx.value
   if (field.type === "boolean" && !field.options) {
-    return renderBoolean(field, value)
+    return renderBoolean(field, value, resource.words)
   }
   if (Array.isArray(value) && !field.options && (field.type === "array" || field.association)) {
     return renderList(panel, field, value, record, detail)
@@ -102,7 +103,7 @@ export function renderValue(panel, resource, field, record, detail = false) {
     return html`<pre>${JSON.stringify(value, null, 2)}</pre>`
   }
 
-  return formatValue(field, value)
+  return formatValue(field, value, resource)
 }
 
 // The form finds its inputs by these, so the configuration cannot change them.
@@ -212,8 +213,8 @@ function renderSearchPicker(panel, field, id, state, extra, create) {
           <button
             type="button"
             class="dp-btn dp-icon-only"
-            title="Remove"
-            aria-label=${`Remove ${item.label}`}
+            title=${panel._t("remove")}
+            aria-label=${panel._t("removeRecord", { record: item.label })}
             @click=${(event) => {
               // The button goes with its tag, so the search box takes the focus.
               boxOf(event).querySelector(".dp-picker-search").focus()
@@ -228,9 +229,9 @@ function renderSearchPicker(panel, field, id, state, extra, create) {
       type="search"
       class="dp-control dp-picker-search"
       id=${many ? nothing : id}
-      placeholder="Search"
+      placeholder=${panel._t("search")}
       role="combobox"
-      aria-label=${`Search ${field.label}`}
+      aria-label=${panel._t("searchField", { field: field.label })}
       aria-expanded=${String(state.open)}
       aria-controls=${listId}
       aria-autocomplete="list"
@@ -278,7 +279,9 @@ function renderSearchPicker(panel, field, id, state, extra, create) {
             ${
               state.results.length
                 ? nothing
-                : html`<span class="dp-muted">${state.loading ? "Loading…" : "No records."}</span>`
+                : html`<span class="dp-muted"
+                    >${panel._t(state.loading ? "loadingList" : "noRecords")}</span
+                  >`
             }
           </div>`
         : nothing
@@ -301,8 +304,8 @@ function renderPicker(panel, field, id, value, extra, record) {
     ? html`<input
         type="search"
         class="dp-control dp-picker-search"
-        placeholder="Search"
-        aria-label=${`Search ${field.label}`}
+        placeholder=${panel._t("search")}
+        aria-label=${panel._t("searchField", { field: field.label })}
         .value=${state.text}
         @input=${(event) => panel._searchPicker(id, event.target.value)}
         @keydown=${keepEnter}
@@ -352,7 +355,9 @@ function renderPicker(panel, field, id, value, extra, record) {
       ${
         state.items.length
           ? nothing
-          : html`<span class="dp-muted">${state.loading ? "Loading…" : "No records."}</span>`
+          : html`<span class="dp-muted"
+              >${panel._t(state.loading ? "loadingList" : "noRecords")}</span
+            >`
       }
     </div>
   </div>`
@@ -611,8 +616,9 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {string} raw  What the input holds now.
  * @param {(raw: string, typing: boolean) => void} onChange  `typing` is true while the user
  *   types, and false when the value is complete.
+ * @param {object} [words]  The `words` of the panel.
  */
-export function renderFilter(field, id, raw, onChange) {
+export function renderFilter(field, id, raw, onChange, words) {
   const changed = (event) => onChange(event.target.value, false)
 
   let choices = null
@@ -623,14 +629,16 @@ export function renderFilter(field, id, raw, onChange) {
       .filter((choice) => choice.label !== "")
   } else if (field.type === "boolean") {
     choices = [
-      { value: "true", label: booleanText(field, true) },
-      { value: "false", label: booleanText(field, false) },
+      { value: "true", label: booleanText(field, true, words) },
+      { value: "false", label: booleanText(field, false, words) },
     ]
   }
 
   const control = choices
     ? html`<select class="dp-control" id=${id} @change=${changed}>
-        <option value="" ?selected=${raw === ""} .selected=${raw === ""}>Any</option>
+        <option value="" ?selected=${raw === ""} .selected=${raw === ""}>
+          ${phrase(words, "any")}
+        </option>
         ${choices.map(
           (choice) =>
             // The attribute is the choice at the start. After the user chooses, only the property

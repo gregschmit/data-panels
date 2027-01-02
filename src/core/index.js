@@ -30,3 +30,4 @@ export {
 } from "./list.js"
 export { toInput, fromInput, readForm, parseErrors, associationIds, setInput } from "./form.js"
 export * as format from "./format.js"
+export { WORDS, phrase } from "./words.js"

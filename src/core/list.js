@@ -1,6 +1,7 @@
 // Sorting, searching, filtering, paging, and reading a list response.
 
 import { formatValue, isBlank, optionIndex } from "./format.js"
+import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
@@ -162,7 +163,7 @@ function dig(object, path) {
  */
 export function parseList(payload, resource, state) {
   if (payload === null || payload === undefined) {
-    return { error: "Invalid payload (null)" }
+    return { error: phrase(resource.words, "invalidPayload", { reason: "null" }) }
   }
 
   if (Array.isArray(payload)) {
@@ -170,7 +171,8 @@ export function parseList(payload, resource, state) {
   }
 
   if (typeof payload !== "object") {
-    return { error: "Invalid payload (not an array or object)" }
+    const reason = "not an array or object"
+    return { error: phrase(resource.words, "invalidPayload", { reason }) }
   }
 
   // The record of a singular resource can have a list under the same key as a page has.
@@ -218,7 +220,7 @@ export function parseList(payload, resource, state) {
 }
 
 // Order two values of a field. Neither is blank.
-function compareValues(field, a, b) {
+function compareValues(field, a, b, resource) {
   switch (field.options ? "option" : field.type) {
     case "integer":
     case "number":
@@ -229,14 +231,18 @@ function compareValues(field, a, b) {
     case "datetime":
       return new Date(a).getTime() - new Date(b).getTime()
     default:
-      return formatValue(field, a).localeCompare(formatValue(field, b), undefined, {
-        numeric: true,
-        sensitivity: "base",
-      })
+      return formatValue(field, a, resource).localeCompare(
+        formatValue(field, b, resource),
+        resource.locale,
+        {
+          numeric: true,
+          sensitivity: "base",
+        },
+      )
   }
 }
 
-function matchesFilter(field, value, raw) {
+function matchesFilter(field, value, raw, resource) {
   if (field.options) {
     return [].concat(value ?? []).some((item) => optionIndex(field, item) === Number(raw))
   }
@@ -244,7 +250,7 @@ function matchesFilter(field, value, raw) {
     return String(Boolean(value)) === raw
   }
 
-  return formatValue(field, value).toLowerCase().includes(raw.toLowerCase())
+  return formatValue(field, value, resource).toLowerCase().includes(raw.toLowerCase())
 }
 
 /**
@@ -262,14 +268,18 @@ export function localList(all, resource, state) {
   if (search) {
     const fields = resource.listFields.map((name) => resource.fields[name])
     records = records.filter((record) =>
-      fields.some((field) => formatValue(field, record[field.name]).toLowerCase().includes(search)),
+      fields.some((field) =>
+        formatValue(field, record[field.name], resource).toLowerCase().includes(search),
+      ),
     )
   }
 
   for (const name of resource.filterFields) {
     const raw = state.filters?.[name]
     if (!isBlank(raw)) {
-      records = records.filter((record) => matchesFilter(resource.fields[name], record[name], raw))
+      records = records.filter((record) =>
+        matchesFilter(resource.fields[name], record[name], raw, resource),
+      )
     }
   }
 
@@ -286,7 +296,7 @@ export function localList(all, resource, state) {
           continue
         }
 
-        const order = compareValues(resource.fields[key.field], left, right)
+        const order = compareValues(resource.fields[key.field], left, right, resource)
         if (order) {
           return key.desc ? -order : order
         }
