@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Theme and words: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "data-panels": "../src/index.js",
+          "data-panels/words/de": "../src/words/de.js"
+        }
+      }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Theme and words</h1>
+
+      <p class="demo-lead">
+        The look of a panel is a few custom properties, and its words are one table. The selects at
+        the top of this page change the colors and the language of every panel of the demo.
+      </p>
+
+      <h2>A theme</h2>
+      <p>
+        Set the <code>--dp-*</code> properties on the panel, or on any element around it. The
+        defaults use <code>light-dark()</code>, so they follow the <code>color-scheme</code> of the
+        page.
+      </p>
+      <div class="berry">
+        <data-panel id="theme"></data-panel>
+      </div>
+      <style class="shown">
+        .berry {
+          --dp-accent: light-dark(#a21caf, #f0abfc);
+          --dp-radius: 0.9rem;
+          --dp-font-family: Georgia, serif;
+          --dp-search-width: 16em;
+        }
+      </style>
+      <script type="module" class="shown">
+        document.querySelector("#theme").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Dark, on a light page</h2>
+      <p>The panel follows the <code>color-scheme</code> of the element around it.</p>
+      <div class="night">
+        <data-panel id="night"></data-panel>
+      </div>
+      <style class="shown">
+        .night {
+          color-scheme: dark;
+          padding: 1rem;
+          border-radius: 0.75rem;
+          background-color: #101114;
+          color: #e8eaed;
+        }
+      </style>
+      <script type="module" class="shown">
+        document.querySelector("#night").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Your own rules</h2>
+      <p>
+        The panel renders into the page, and its styles are in a cascade layer. Any rule of the page
+        wins.
+      </p>
+      <data-panel id="rules"></data-panel>
+      <style class="shown">
+        #rules th {
+          font-size: 0.8em;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+        }
+        #rules .dp-title {
+          font-size: 1.4rem;
+        }
+      </style>
+      <script type="module" class="shown">
+        document.querySelector("#rules").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Icons in place of words</h2>
+      <p>
+        A narrow panel is compact by itself. <code>compact: true</code> makes a panel compact at
+        every width, and <code>false</code> keeps the words.
+      </p>
+      <data-panel id="compact"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#compact").config = {
+          src: "/api/users",
+          compact: true,
+          listFields: ["login", "name", "status", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Other words</h2>
+      <p>
+        <code>words</code> changes any word of the panel. <code>{name}</code> marks a value, and an
+        entry can be a function.
+      </p>
+      <data-panel id="words"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#words").config = {
+          src: "/api/users",
+          recordTitle: "Person",
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 4 },
+          words: {
+            new: "Add",
+            newRecord: "Add a {record}",
+            show: "Open",
+            search: "Find a person",
+            countOf: ({ shown, count }) => `${shown} of ${count} people`,
+          },
+        }
+      </script>
+
+      <h2>Another language</h2>
+      <p>
+        The package has the table of some languages. <code>locale</code> sets the form of numbers
+        and dates.
+      </p>
+      <data-panel id="german"></data-panel>
+      <script type="module" class="shown">
+        import de from "data-panels/words/de"
+
+        document.querySelector("#german").config = {
+          src: "/api/users",
+          words: de,
+          locale: "de",
+          listFields: ["login", "name", "balance", "created_at"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            balance: { format: { style: "currency", currency: "EUR" } },
+          },
+        }
+      </script>
+    </main>
+  </body>
+</html>

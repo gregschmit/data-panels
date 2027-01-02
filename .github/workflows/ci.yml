@@ -40,11 +40,12 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Collect the demo page and the source
+      - name: Collect the demo pages and the source
         run: |
           mkdir -p _site/dev
           cp dev/index.html _site/index.html
-          cp dev/mock-api.js _site/dev/
+          cp -R dev/examples _site/examples
+          cp dev/demo.css dev/demo.js dev/mock-api.js dev/pages.js _site/dev/
           cp -R src _site/src
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

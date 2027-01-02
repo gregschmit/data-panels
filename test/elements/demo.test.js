@@ -1,0 +1,74 @@
+// The pages of the demo: each page has its place in the menu and on the site, and each example
+// of a page works as the page shows it.
+
+import assert from "node:assert/strict"
+import { access, readdir, readFile } from "node:fs/promises"
+import { test } from "node:test"
+
+import { PAGES } from "../../dev/pages.js"
+import * as format from "../../src/core/format.js"
+import de from "../../src/words/de.js"
+import { html, mount } from "../support/panel.js"
+
+const ROOT = new URL("../../", import.meta.url)
+const DEV = new URL("dev/", ROOT)
+const EXAMPLES = PAGES.map((page) => page.path).filter(Boolean)
+// What an example can import, by the name that the example gives it.
+const IMPORTS = { html, format, de }
+
+test("has an entry of the menu for each page of examples, and a page for each entry", async () => {
+  const files = (await readdir(new URL("examples/", DEV))).map((name) => `examples/${name}`)
+  assert.deepEqual([...EXAMPLES].sort(), files.sort())
+  assert.equal(PAGES[0].path, "", "the first page of the site is the first entry")
+})
+
+test("copies each file of the demo to the site", async () => {
+  const workflow = await readFile(new URL(".github/workflows/ci.yml", ROOT), "utf8")
+  for (const name of await readdir(DEV)) {
+    // The site has no server.
+    if (name !== "server.js") {
+      assert.ok(workflow.includes(`dev/${name}`), name)
+    }
+  }
+})
+
+for (const path of EXAMPLES) {
+  test(`runs each example of ${path} with no warning`, async (t) => {
+    const page = await readFile(new URL(path, DEV), "utf8")
+    const map = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(page)[1]).imports
+    const scripts = [...page.matchAll(/<script type="module" class="shown">([\s\S]*?)<\/script>/g)]
+    assert.ok(scripts.length > 0)
+    // The site has the pages of `dev/examples` in `examples`, beside `dev` and `src`. Each file
+    // that the page names is there.
+    const named = [...page.matchAll(/(?:href|src)="(\.[^"]+)"/g)].map((match) => match[1])
+    assert.ok(named.length >= 2)
+    for (const file of [...named, ...Object.values(map)]) {
+      await access(new URL(file, new URL(path, ROOT)))
+    }
+
+    const warnings = []
+    t.mock.method(console, "warn", (message) => warnings.push(message))
+    for (const [, script] of scripts) {
+      // The page gets each import from its import map. Here the test gives them.
+      const body = script.replace(/^\s*import .+ from "(.+)"$/gm, (line, name) => {
+        assert.ok(name in map, `${name} is not in the import map`)
+
+        return ""
+      })
+
+      const holders = {}
+      const fake = { querySelector: (selector) => (holders[selector] ??= {}) }
+      new Function("document", ...Object.keys(IMPORTS), body)(fake, ...Object.values(IMPORTS))
+      const [[selector, { config }]] = Object.entries(holders)
+      assert.equal(Object.keys(holders).length, 1, "one panel for each script")
+      assert.ok(page.includes(`<data-panel id="${selector.slice(1)}"></data-panel>`), selector)
+
+      const panel = await mount(config.src, config)
+      assert.ok(panel.querySelector("tbody tr.dp-record, .dp-view dd, form"), selector)
+      // No DOM node goes to `assert.equal`: the report of a failure would take a minute.
+      assert.ok(panel.querySelector(".dp-alert-error") === null, selector)
+    }
+
+    assert.deepEqual(warnings, [])
+  })
+}

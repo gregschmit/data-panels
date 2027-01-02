@@ -15,8 +15,9 @@ needs no other configuration: the fields, labels, types and available actions co
 It is inspired by [ActiveScaffold](https://github.com/activescaffold/active_scaffold) and
 [DataTables](https://datatables.net).
 
-Try it in the [demo](https://gregschmit.github.io/data-panels/). The API of the demo runs in the
-page, so nothing that you change there goes to a server.
+Try it in the [demo](https://gregschmit.github.io/data-panels/). Its first page has every
+example, and its Examples menu has a page for each subject, with the code of each panel. The API
+of the demo runs in the page, so nothing that you change there goes to a server.
 
 > This is an early release. Options can change before version 1.0.
 
@@ -287,9 +288,8 @@ again. Set `chooseColumns: false` for a panel with no such button.
 With `inlineEdit`, the user changes one value at a time, with no form. A value that the update
 form has shows that it can change when the pointer is over it. A click on it puts its input in its
 place, with a button that saves and one that cancels. Enter in an input of one line saves, and
-Escape cancels. The write
-has only that field (with `PUT`, the whole record). This works in the table, in the detail view
-and in a singular resource.
+Escape cancels. The write has only that field (with `PUT`, the whole record). This works in the
+table, in the detail view and in a singular resource.
 
 ```js
 panel.config = {
@@ -721,7 +721,7 @@ import { describeOpenAPI, buildResource, parseList, request } from "data-panels/
 
 ```sh
 npm install       # Only for the tests, the formatter and the type check.
-npm run dev       # The demo page and a mock API, at http://localhost:8080.
+npm run dev       # The demo and a mock API, at http://localhost:8080.
 npm test
 npm run format
 npm run types     # Check the types (see below).
@@ -735,6 +735,11 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
 
+The demo is in `dev`: `index.html` is its first page, and `examples` has a page for each
+subject. To add a page, write it there and name it in `dev/pages.js`, which is the menu. A
+script with the class `shown` gives one panel its configuration, and the page shows the text of
+that script below the panel. A test runs each of those scripts.
+
 The types are JSDoc comments in the source. `npm run types` does three things with them: it
 checks the source, it writes the declaration files of the package to `types/`, and it compiles
 `test/types/use.ts`, a page in TypeScript, against those files. `npm pack` and `npm publish`
@@ -742,9 +747,9 @@ write the declaration files again, so they are not in git. Two declaration files
 hand: `src/global.d.ts` (the tag and the events) and `src/vendor/lit-all.min.d.ts` (the parts
 of Lit that the source uses).
 
-CI runs the formatter check, the type check and the fast tests on each push. From `master`, it then puts the
-demo page on GitHub Pages. That copy of the page has no server, so it runs the mock API in the
-browser.
+CI runs the formatter check, the type check and the fast tests on each push. From `master`, it
+then puts the demo on GitHub Pages. That copy has no server, so its pages run the mock API in
+the browser.
 
 To release: give the "Unreleased" part of [CHANGELOG.md](CHANGELOG.md) its version, then
 

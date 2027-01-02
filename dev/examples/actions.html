@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Actions: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Actions</h1>
+
+      <p class="demo-lead">
+        The builtin actions are New, Show, Edit, Delete and Refresh. The panel also shows the extra
+        actions that the API describes: the users of the demo have Promote. The configuration takes
+        actions away, and adds its own.
+      </p>
+
+      <h2>Read only</h2>
+      <p>The API can do more than this panel lets the user do.</p>
+      <data-panel id="readonly"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#readonly").config = {
+          src: "/api/users",
+          canCreate: false,
+          canUpdate: false,
+          canDelete: false,
+          // The extra actions that the API describes.
+          discoverActions: false,
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Your own actions</h2>
+      <p>
+        An action is a request to the API (<code>POST /api/users/{id}/promote</code>), or your own
+        code in <code>run</code>: the text that it returns shows to the user. Extra actions go in
+        the More menu unless they are <code>inline</code>.
+      </p>
+      <data-panel id="own"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#own").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "is_admin"],
+          pagination: { pageSize: 4 },
+          memberActions: [
+            // The API describes this one. The configuration adds a question and shows it in the row.
+            { name: "promote", confirm: "Make this user an admin?", inline: true },
+            {
+              name: "greet",
+              icon: "bolt",
+              run: ({ record }) => `Hello, ${record.name}!`,
+              // It changes nothing, so the records need no new load.
+              refresh: false,
+            },
+          ],
+          collectionActions: [
+            {
+              name: "count",
+              label: "Count admins",
+              run: ({ panel }) =>
+                `${panel.records.filter((record) => record.is_admin).length} admins on this page.`,
+              refresh: false,
+            },
+          ],
+        }
+      </script>
+
+      <h2>Hide an action of the API</h2>
+      <data-panel id="hidden"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#hidden").config = {
+          src: "/api/users",
+          canShow: false,
+          canRefresh: false,
+          memberActions: [{ name: "promote", hidden: true }],
+          listFields: ["login", "name", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Many records at once</h2>
+      <p>
+        With <code>selectable</code>, each row has a checkbox. The selected records get a Delete
+        button, and a button for each action with <code>batch</code>.
+      </p>
+      <data-panel id="many"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#many").config = {
+          src: "/api/users",
+          selectable: true,
+          memberActions: [{ name: "promote", batch: true }],
+          listFields: ["login", "name", "is_admin"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Export</h2>
+      <p>
+        The Export button gives the list as a CSV file: every page, with the search, the filters and
+        the order that the list has.
+      </p>
+      <data-panel id="export"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#export").config = {
+          src: "/api/users",
+          canExport: true,
+          exportFields: ["id", "login", "name", "age", "status"],
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Only a form</h2>
+      <p>
+        With <code>mode: "create"</code>, the panel is the form of a new record, and nothing else.
+      </p>
+      <data-panel id="form"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#form").config = {
+          src: "/api/users",
+          mode: "create",
+          recordTitle: "User",
+          createFields: ["login", "name", "status"],
+        }
+      </script>
+    </main>
+  </body>
+</html>

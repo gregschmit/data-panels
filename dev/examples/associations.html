@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Associations: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Associations</h1>
+
+      <p class="demo-lead">
+        A field can hold another record, or a list of them. The API of these panels describes its
+        associations: a user has a manager, teams and emails. The configuration says how a form
+        edits each one.
+      </p>
+
+      <h2>Choose one record</h2>
+      <p>
+        The form has a list of the records by default. With <code>input: "search"</code>, the user
+        searches the records and chooses from the results. Click Edit on a row.
+      </p>
+      <data-panel id="one"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#one").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "manager"],
+          updateFields: ["login", "manager"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            manager: { association: { src: "/api/users", input: "search" } },
+          },
+        }
+      </script>
+
+      <h2>Choose many, or make a new one</h2>
+      <p>
+        The chosen teams show as tags. With <code>create</code>, a button of the form makes a new
+        team.
+      </p>
+      <data-panel id="many"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#many").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "teams"],
+          updateFields: ["login", "teams"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            teams: { association: { src: "/api/teams", create: { recordTitle: "Team" } } },
+          },
+        }
+      </script>
+
+      <h2>A panel of the records that belong to one</h2>
+      <p>
+        Click Show on a row: the detail view has a panel of the emails of the user, with its own
+        actions.
+      </p>
+      <data-panel id="nested"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#nested").config = {
+          src: "/api/users",
+          listFields: ["login", "name"],
+          showFields: ["login", "name", "emails"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            emails: {
+              association: {
+                kind: "hasMany",
+                src: "/api/emails",
+                foreignKey: "user_id",
+                panel: { recordTitle: "Email", listFields: ["email", "is_primary"] },
+              },
+            },
+          },
+        }
+      </script>
+
+      <h2>A form inside the form</h2>
+      <p>
+        With <code>input: "form"</code>, the form of a user holds a form for each of its emails. One
+        write of the user makes, changes and removes them, as Rails does with nested attributes.
+        Click Edit on a row.
+      </p>
+      <data-panel id="subform"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#subform").config = {
+          src: "/api/users",
+          recordTitle: "User",
+          listFields: ["login", "name", "emails"],
+          createFields: ["login", "name", "emails"],
+          updateFields: ["login", "name", "emails"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            emails: {
+              association: {
+                input: "form",
+                // The API describes an email here.
+                src: "/api/emails",
+                foreignKey: "user_id",
+                panel: false,
+                form: { recordTitle: "Email" },
+              },
+            },
+          },
+        }
+      </script>
+
+      <h2>An API that gives only keys</h2>
+      <p>
+        Django REST Framework gives the key of the manager and the keys of the teams. The
+        configuration says where their records are, and which field names one.
+      </p>
+      <data-panel id="keys"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#keys").config = {
+          src: "/api/drf/users/",
+          title: "Users",
+          recordTitle: "User",
+          listFields: ["login", "name", "manager", "teams"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            manager: {
+              displayFields: ["login"],
+              association: { kind: "belongsTo", src: "/api/drf/users/" },
+            },
+            teams: { association: { kind: "habtm", src: "/api/drf/teams/" } },
+          },
+        }
+      </script>
+    </main>
+  </body>
+</html>

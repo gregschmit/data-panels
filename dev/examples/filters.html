@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Search and filters: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Search and filters</h1>
+
+      <p class="demo-lead">
+        The panel sorts, searches and filters on the server by default. It shows a search box, a
+        Filters button and the arrows of the headings only when the API says that it can do the
+        work, or when the configuration says so.
+      </p>
+
+      <h2>A wide search box</h2>
+      <p>
+        <code>searchWidth</code> is a CSS width, or a number of pixels. A narrow panel gives the box
+        a line of its own.
+      </p>
+      <data-panel id="wide"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#wide").config = {
+          src: "/api/users",
+          searchWidth: "24em",
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Filters from a button</h2>
+      <p>
+        The Filters button opens the filters. The user adds one from a box that lists the fields of
+        <code>filterFields</code>, and each filter has a button that takes it away.
+      </p>
+      <data-panel id="button"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#button").config = {
+          src: "/api/users",
+          filterFields: ["status", "is_admin", "age", "created_at", "manager", "teams"],
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Filters that are there from the start</h2>
+      <p>
+        A filter of <code>pinnedFilters</code> shows from the start, and stays. A filter that the
+        user added three times also shows from the start, in that browser:
+        <code>frequentFilters</code> changes the number, and <code>false</code> keeps no count.
+      </p>
+      <data-panel id="pinned"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#pinned").config = {
+          src: "/api/users",
+          filterFields: ["status", "is_admin", "age", "created_at"],
+          pinnedFilters: ["status", "is_admin"],
+          frequentFilters: false,
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Filters beside the records</h2>
+      <p>
+        With <code>filterPlace: "side"</code>, a panel of 900 pixels or more shows the filters
+        beside the records. A narrower one shows them above the records.
+        <code>pinnedFilters: true</code> pins them all.
+      </p>
+      <data-panel id="side"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#side").config = {
+          src: "/api/users",
+          filterPlace: "side",
+          filterFields: ["status", "is_admin", "manager"],
+          pinnedFilters: true,
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>A range</h2>
+      <p>
+        A number or a date can have a filter with two ends. The panel sends them as
+        <code>age_gte=30&amp;age_lte=40</code>, or under the two names of <code>filterParam</code>.
+      </p>
+      <data-panel id="range"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#range").config = {
+          src: "/api/users",
+          filterFields: ["age", "created_at"],
+          pinnedFilters: true,
+          listFields: ["login", "name", "age", "created_at"],
+          pagination: { pageSize: 5 },
+          fieldConfig: {
+            age: { filter: "range" },
+            // One input: the records of one day.
+            created_at: { filter: "value" },
+          },
+        }
+      </script>
+
+      <h2>The order at the start</h2>
+      <p>
+        <code>initialSort</code> names the columns, with a minus sign for the reverse order. A click
+        on a heading sorts by that column, a second click turns the order, and a third takes the
+        column out of the order.
+      </p>
+      <data-panel id="order"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#order").config = {
+          src: "/api/users",
+          initialSort: "-age,login",
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 5 },
+          fieldConfig: {
+            // The arrows of this one column are gone.
+            status: { sortable: false },
+          },
+        }
+      </script>
+
+      <h2>No search, no order, no filters</h2>
+      <p>The API of this panel can do all three. The configuration takes them away.</p>
+      <data-panel id="none"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#none").config = {
+          src: "/api/users",
+          searchable: false,
+          sortable: false,
+          filterFields: [],
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>In the browser</h2>
+      <p>
+        This API returns a plain list with every record, and it has no description. With
+        <code>clientSide</code>, the panel loads the list once, and sorts, searches, filters and
+        pages it with no more requests.
+      </p>
+      <data-panel id="browser"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#browser").config = {
+          src: "/api/plain/users",
+          schema: false,
+          clientSide: true,
+          fields: ["id", "login", "name", "is_admin", "age", "status"],
+          filterFields: ["is_admin", "status", "age"],
+          pinnedFilters: ["age"],
+          pagination: { pageSize: [5, 10, 25] },
+        }
+      </script>
+
+      <h2>The state in the address</h2>
+      <p>
+        With <code>urlState</code>, the address of the page keeps the page, the order, the search
+        and the filters of the panel. Search for a name, then load the page again.
+      </p>
+      <data-panel id="address"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#address").config = {
+          src: "/api/users",
+          // The name of this panel in the address: `?people.search=bob`.
+          urlState: "people",
+          filterFields: ["status"],
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+    </main>
+  </body>
+</html>

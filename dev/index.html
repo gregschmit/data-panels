@@ -6,40 +6,8 @@
     <title>data-panels demo</title>
     <!-- No icon: without this line, the browser asks the server for one. -->
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./dev/demo.css" />
     <style>
-      :root {
-        color-scheme: light dark;
-      }
-      /* A long address in the text must not make a narrow page wider. */
-      code {
-        overflow-wrap: anywhere;
-      }
-      /* With no server, each window has a mock API of its own. */
-      :root:not([data-api="server"]) .server {
-        display: none;
-      }
-      body {
-        max-width: 1200px;
-        margin: 0 auto;
-        padding: 0.75rem;
-        background-color: light-dark(white, #101114);
-        color: light-dark(#1b1d21, #e8eaed);
-        font-family: system-ui, sans-serif;
-      }
-      h2 {
-        margin-top: 2.5rem;
-      }
-      #mode,
-      #language {
-        float: inline-end;
-        margin-inline-start: 0.5rem;
-      }
-      .phone {
-        max-width: 390px;
-        padding: 0.5rem;
-        border: 1px solid light-dark(#c9ccd1, #3d4148);
-        border-radius: 1rem;
-      }
       /* A theme is a few custom properties. */
       .green {
         --dp-accent: light-dark(#0f766e, #5eead4);
@@ -49,27 +17,17 @@
     </style>
   </head>
   <body>
+    <header class="demo-bar"></header>
     <main>
-      <select id="language" aria-label="Language of the panels">
-        <option value="en">English</option>
-        <option value="ar">العربية</option>
-        <option value="de">Deutsch</option>
-        <option value="es">Español</option>
-        <option value="fr">Français</option>
-        <option value="ja">日本語</option>
-        <option value="pt">Português</option>
-        <option value="zh">中文</option>
-      </select>
-      <select id="mode" aria-label="Color mode">
-        <option value="light dark">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
       <h1>data-panels demo</h1>
       <p>
         The panels below use a mock API. It is in the development server, or in this page when the
         page has no server behind it. To try another API, add
         <code>?src=http://127.0.0.1:3000/api/demo/users</code> to the address.
+      </p>
+      <p>
+        This page has every example. The Examples menu at the top has a page for each subject, with
+        the code of each panel.
       </p>
 
       <div id="custom" hidden>
@@ -146,60 +104,11 @@
     </main>
 
     <script type="module">
-      import { defaults, html, format } from "./src/index.js"
-      import { createMockApi } from "./dev/mock-api.js"
-      import ar from "./src/words/ar.js"
-      import de from "./src/words/de.js"
-      import es from "./src/words/es.js"
-      import fr from "./src/words/fr.js"
-      import ja from "./src/words/ja.js"
-      import pt from "./src/words/pt.js"
-      import zh from "./src/words/zh.js"
+      import { html, format } from "./src/index.js"
+      import { server } from "./dev/demo.js"
 
-      // The words of the panels in another language. The text of this page, and the labels and
-      // messages of the mock API, stay in English. The panels read `defaults` when they start,
-      // so a new choice loads the page again.
-      const tables = { ar, de, es, fr, ja, pt, zh }
-      const language = document.querySelector("#language")
-      language.value = localStorage.getItem("language") || "en"
-      if (tables[language.value]) {
-        defaults.words = tables[language.value]
-        defaults.locale = language.value
-        document.documentElement.lang = language.value
-        document.documentElement.dir = language.value === "ar" ? "rtl" : "ltr"
-      }
-      language.addEventListener("change", () => {
-        localStorage.setItem("language", language.value)
-        location.reload()
-      })
-
-      // The development server has the mock API, and says so in the page. A copy of the page
-      // with no server behind it (GitHub Pages) runs the same API here, in place of `fetch`.
-      const server = document.documentElement.dataset.api === "server"
+      // No server says that a record changed, so the page does.
       if (!server) {
-        const api = createMockApi({ bulk: true })
-        defaults.fetch = async (url, init) => {
-          const target = new URL(url, location.href)
-          const mine = target.origin === location.origin && target.pathname.startsWith("/api/")
-          return (mine && (await api.handle(new Request(target, init)))) || fetch(url, init)
-        }
-        // No server answers the link of a file, so the page gives the file.
-        document.addEventListener("click", async (event) => {
-          const link = event.target.closest?.("a.dp-file")
-          const target = link && new URL(link.href)
-          if (target?.origin !== location.origin || !target.pathname.startsWith("/api/files/")) {
-            return
-          }
-
-          event.preventDefault()
-          const response = await api.handle(new Request(target))
-          const save = document.createElement("a")
-          save.href = URL.createObjectURL(await response.blob())
-          save.download = link.textContent.trim()
-          save.click()
-          setTimeout(() => URL.revokeObjectURL(save.href), 1000)
-        })
-        // No server says that a record changed, so the page does.
         const users = document.querySelector("#users")
         document.addEventListener("dp-change", (event) => {
           if (event.target !== users) {
@@ -401,15 +310,6 @@
         custom.hidden = false
         custom.querySelector("data-panel").config = { src }
       }
-
-      const mode = document.querySelector("#mode")
-      mode.value = localStorage.getItem("mode") || "light dark"
-      const apply = () => {
-        document.documentElement.style.colorScheme = mode.value
-        localStorage.setItem("mode", mode.value)
-      }
-      mode.addEventListener("change", apply)
-      apply()
     </script>
   </body>
 </html>

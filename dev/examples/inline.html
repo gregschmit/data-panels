@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Edit in place: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Edit in place</h1>
+      <p class="demo-lead">
+        With <code>inlineEdit</code>, the user changes one value at a time, with no form. Two more
+        options say how: <code>inlinePencil</code> says what opens the input, and
+        <code>inlineModal</code> says where the input shows. Each is an option of the panel, and a
+        field can have its own answer in <code>fieldConfig</code>.
+      </p>
+
+      <h2>Click a value</h2>
+      <p>
+        A value that can change shows so when the pointer is over it. A click puts the input in its
+        place, with a button that saves and one that cancels. Enter saves, and Escape cancels. A
+        drag of the mouse still selects the text.
+      </p>
+      <data-panel id="click"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#click").config = {
+          src: "/api/users",
+          inlineEdit: true,
+          listFields: ["login", "name", "age", "balance", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>A pencil</h2>
+      <p>
+        With <code>inlinePencil</code>, a pencil button beside the value opens the input, and a
+        click on the value does nothing. The pencil is dim until the pointer or the focus is on it.
+      </p>
+      <data-panel id="pencil"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#pencil").config = {
+          src: "/api/users",
+          inlineEdit: true,
+          inlinePencil: true,
+          listFields: ["login", "name", "age", "balance", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>A dialog</h2>
+      <p>
+        With <code>inlineModal</code>, the input shows in a dialog over the page. The option is
+        <code>true</code>, or the message of the dialog.
+      </p>
+      <data-panel id="dialog"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#dialog").config = {
+          src: "/api/users",
+          inlineEdit: true,
+          inlineModal: "The change shows to every user at once.",
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>An answer for each field</h2>
+      <p>
+        The name changes with a click. The balance has a pencil. The login opens a dialog with a
+        warning, and the status opens one with a message that names the record. The age changes only
+        in the Edit form.
+      </p>
+      <data-panel id="fields"></data-panel>
+      <script type="module" class="shown">
+        import { html } from "data-panels"
+
+        document.querySelector("#fields").config = {
+          src: "/api/users",
+          inlineEdit: true,
+          listFields: ["login", "name", "age", "balance", "status"],
+          pagination: { pageSize: 5 },
+          fieldConfig: {
+            balance: {
+              inlinePencil: true,
+              format: { style: "currency", currency: "USD" },
+            },
+            login: {
+              inlineModal: { message: "The user signs in with this name.", alert: true },
+            },
+            status: {
+              inlineModal: {
+                message: (record) => html`The status of <strong>${record.name}</strong>.`,
+                alert: "info",
+              },
+            },
+            age: { inlineEdit: false },
+          },
+        }
+      </script>
+
+      <h2>Only some fields</h2>
+      <p>
+        The panel has no <code>inlineEdit</code>, and one field turns it on. Only the status changes
+        in place.
+      </p>
+      <data-panel id="some"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#some").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 5 },
+          fieldConfig: {
+            status: { inlineEdit: true },
+          },
+        }
+      </script>
+
+      <h2>The detail view</h2>
+      <p>
+        Click Show on a row: the values of the detail view change in place too. From the keyboard,
+        each value has a pencil button that shows only when it has the focus.
+      </p>
+      <data-panel id="detail"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#detail").config = {
+          src: "/api/users",
+          inlineEdit: true,
+          listFields: ["login", "name"],
+          showFields: ["login", "name", "age", "balance", "status", "is_admin"],
+          pagination: { pageSize: 3 },
+        }
+      </script>
+
+      <h2>One record</h2>
+      <p>A singular resource has no list. Its values change in place in the same way.</p>
+      <data-panel id="account"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#account").config = {
+          src: "/api/account",
+          inlineEdit: true,
+          showFields: ["login", "name", "age", "status", "is_admin"],
+        }
+      </script>
+    </main>
+  </body>
+</html>

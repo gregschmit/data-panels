@@ -45,8 +45,20 @@ async function readBody(req) {
   return Buffer.concat(chunks)
 }
 
+// The file of a path of the site. The first page of the demo and its pages of examples are in
+// `dev`, and the site has them at its root, as GitHub Pages does.
+function fileOf(pathname) {
+  if (pathname === "/") {
+    return join("dev", "index.html")
+  }
+
+  const relative = normalize(pathname).replace(/^[/\\]+/, "")
+
+  return relative.split(sep)[0] === "examples" ? join("dev", relative) : relative
+}
+
 async function serveFile(pathname, res) {
-  const relative = pathname === "/" ? "dev/index.html" : normalize(pathname).replace(/^[/\\]+/, "")
+  const relative = fileOf(pathname)
   // Only the demo and the source are public.
   if (!["dev", "src"].includes(relative.split(sep)[0])) {
     res.writeHead(404).end("Not found")
@@ -55,8 +67,9 @@ async function serveFile(pathname, res) {
 
   try {
     let content = await readFile(join(ROOT, relative))
-    // The demo page uses the API of this server. With no such mark, it runs the API itself.
-    if (relative === "dev/index.html") {
+    // A page of the demo uses the API of this server. With no such mark, it runs the API
+    // itself.
+    if (extname(relative) === ".html") {
       content = content.toString().replace("<html ", '<html data-api="server" ')
     }
     res.writeHead(200, {

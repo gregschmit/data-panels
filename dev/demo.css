@@ -1,0 +1,159 @@
+/* The look of the pages of the demo. The panels have their own styles. */
+
+:root {
+  color-scheme: light dark;
+  --demo-border: light-dark(#c9ccd1, #3d4148);
+  --demo-muted: light-dark(#5b616b, #a3a9b3);
+  --demo-surface: light-dark(#f4f5f7, #181a1f);
+  --demo-link: light-dark(#1d4ed8, #8ab4ff);
+}
+/* A long address in the text must not make a narrow page wider. */
+code {
+  overflow-wrap: anywhere;
+}
+/* With no server, each window has a mock API of its own. */
+:root:not([data-api="server"]) .server {
+  display: none;
+}
+body {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 0.75rem 3rem;
+  background-color: light-dark(white, #101114);
+  color: light-dark(#1b1d21, #e8eaed);
+  font-family: system-ui, sans-serif;
+}
+h2 {
+  margin-top: 2.5rem;
+}
+a {
+  color: var(--demo-link);
+}
+
+/* The bar at the top of each page. The script of the demo fills it, so it has its height from
+   the start. */
+.demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-height: 2.25rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--demo-border);
+}
+.demo-home {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.demo-tools {
+  display: flex;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+.demo-bar select,
+.demo-menu summary {
+  box-sizing: border-box;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--demo-border);
+  border-radius: 0.4rem;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* The menu of the pages. */
+.demo-menu {
+  position: relative;
+}
+.demo-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.demo-menu summary::-webkit-details-marker {
+  display: none;
+}
+.demo-menu summary::after {
+  content: "▾";
+}
+.demo-menu ul {
+  position: absolute;
+  inset-block-start: calc(100% + 0.25rem);
+  inset-inline-start: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100vw - 1.5rem);
+  margin: 0;
+  padding: 0.3rem;
+  border: 1px solid var(--demo-border);
+  border-radius: 0.5rem;
+  background-color: light-dark(white, #1f2228);
+  box-shadow: 0 0.5rem 1.5rem light-dark(rgb(0 0 0 / 0.15), rgb(0 0 0 / 0.5));
+  list-style: none;
+}
+.demo-menu a {
+  display: block;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.3rem;
+  color: inherit;
+  text-decoration: none;
+}
+.demo-menu a:hover,
+.demo-menu a:focus-visible {
+  background-color: var(--demo-surface);
+}
+.demo-menu a[aria-current] {
+  color: var(--demo-link);
+  font-weight: 600;
+}
+.demo-menu small {
+  display: block;
+  color: var(--demo-muted);
+  font-weight: 400;
+}
+
+/* The text below the heading of a page of examples. */
+.demo-lead {
+  max-width: 50rem;
+}
+
+/* The code of an example, below its panel. */
+.demo-source {
+  margin-top: 0.75rem;
+}
+.demo-source summary {
+  width: max-content;
+  color: var(--demo-muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.demo-code {
+  overflow-x: auto;
+  margin: 0.4rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--demo-border);
+  border-radius: 0.5rem;
+  background-color: var(--demo-surface);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  tab-size: 2;
+}
+/* The code keeps its lines, and the box scrolls. */
+.demo-code code {
+  overflow-wrap: normal;
+}
+
+/* A panel as narrow as a phone. */
+.phone {
+  max-width: 390px;
+  padding: 0.5rem;
+  border: 1px solid var(--demo-border);
+  border-radius: 1rem;
+}

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Columns and values: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Columns and values</h1>
+
+      <p class="demo-lead">
+        The API says which fields a record has. The configuration says which of them each view
+        shows, and how a value looks.
+      </p>
+
+      <h2>The fields of each view</h2>
+      <p>
+        The table, the detail view and the two forms each have a list of fields. The list of a form
+        can hold groups. Click Show or Edit on a row.
+      </p>
+      <data-panel id="views"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#views").config = {
+          src: "/api/users",
+          listFields: ["login", "name"],
+          showFields: ["id", "login", "name", "age", "status", "created_at"],
+          createFields: ["login", "name"],
+          updateFields: ["login", "name", { Details: ["age", "status", "is_admin"] }],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Columns that a narrow panel leaves out</h2>
+      <p>
+        The table keeps its columns and scrolls sideways. <code>hideBelow</code> names the columns
+        that can go, and the width of the panel below which each one goes. The Columns button shows
+        them again, and it also hides and moves the columns of any panel.
+      </p>
+      <div class="phone">
+        <data-panel id="narrow"></data-panel>
+      </div>
+      <script type="module" class="shown">
+        document.querySelector("#narrow").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status", "age", "balance", "created_at"],
+          hideBelow: { age: 340, balance: 500, created_at: 700 },
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>No Columns button</h2>
+      <data-panel id="fixed"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#fixed").config = {
+          src: "/api/users",
+          chooseColumns: false,
+          listFields: ["login", "name", "age", "status"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Labels and formats</h2>
+      <p>
+        <code>format</code> takes the options of <code>Intl</code> for a number, a date or a time. A
+        boolean can show as a badge, with words of its own.
+      </p>
+      <data-panel id="formats"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#formats").config = {
+          src: "/api/users",
+          listFields: ["login", "is_admin", "age", "balance", "last_reviewed_on", "created_at"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            login: { label: "User name" },
+            is_admin: { label: "Admin", format: { style: "badge", true: "Yes", false: "No" } },
+            age: { format: { style: "unit", unit: "year", unitDisplay: "long" } },
+            balance: { format: { style: "currency", currency: "EUR" } },
+            last_reviewed_on: { label: "Reviewed", format: { month: "long", year: "numeric" } },
+            created_at: { format: { dateStyle: "medium", timeStyle: "short" } },
+          },
+        }
+      </script>
+
+      <h2>A column of your own</h2>
+      <p>
+        A field of the type <code>virtual</code> is not in the API. Its <code>render</code> makes
+        the value from the record: a text, a template of <code>html</code>, or a DOM node. Text is
+        never read as HTML.
+      </p>
+      <data-panel id="virtual"></data-panel>
+      <script type="module" class="shown">
+        import { html, format } from "data-panels"
+
+        document.querySelector("#virtual").config = {
+          src: "/api/users",
+          listFields: ["person", "balance", "worth"],
+          pagination: { pageSize: 4 },
+          fieldConfig: {
+            // Two values of the record in one column.
+            person: {
+              label: "Person",
+              type: "virtual",
+              render: (record) =>
+                html`<strong>${record.name}</strong><br /><small>${record.login}</small>`,
+            },
+            worth: {
+              label: "Worth",
+              type: "virtual",
+              render: (record) =>
+                Number(record.balance) > 2500
+                  ? html`<span class="dp-badge dp-badge-info">High</span>`
+                  : format.formatNumber(record.balance / 100, { maximumFractionDigits: 1 }),
+            },
+          },
+        }
+      </script>
+
+      <h2>A renderer for a type</h2>
+      <p>
+        <code>renderers</code> has a function for each type of field. This one shows every boolean
+        of the panel as a mark.
+      </p>
+      <data-panel id="types"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#types").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "is_admin"],
+          pagination: { pageSize: 4 },
+          renderers: {
+            boolean: (value) => (value ? "✓" : "–"),
+          },
+        }
+      </script>
+
+      <h2>The heading</h2>
+      <p>
+        <code>title</code>, <code>description</code> and <code>help</code> are texts or templates.
+        <code>recordTitle</code> names one record, for "New Person".
+      </p>
+      <data-panel id="heading"></data-panel>
+      <script type="module" class="shown">
+        import { html } from "data-panels"
+
+        document.querySelector("#heading").config = {
+          src: "/api/users",
+          title: "People",
+          recordTitle: "Person",
+          description: html`Everybody with an account. <em>The list is a test.</em>`,
+          help: "Ask the help desk for a new account.",
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>No heading</h2>
+      <p>
+        With no title and no description, the search box is at the start of the header, and the
+        buttons stay at its end.
+      </p>
+      <data-panel id="bare"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#bare").config = {
+          src: "/api/users",
+          title: false,
+          description: false,
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+    </main>
+  </body>
+</html>

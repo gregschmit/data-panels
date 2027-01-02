@@ -30,8 +30,14 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] The demo: a menu of links at the top, to pages that each show one example of the options,
-      and a link back to the page with everything. That page keeps all of its examples.
+- [ ] Nested panels from the table. A column of a has-many association lists the records up to
+      a limit, as a link. A click on the link opens a panel of those records below the row: it
+      asks the API of the association, with a filter for the record of the row.
+- [ ] A registry of configurations: the page gives the configuration of each resource of the
+      API once, by its address. Every panel of that resource uses it, and so does a nested panel,
+      so a resource looks the same wherever it shows.
+- [ ] The bundle of Lit writes a warning in the console of each page ("Lit has been loaded from
+      a bundle"). The package uses the bundle on purpose, so it must not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
