@@ -17,9 +17,14 @@
  *   `manager_id` or `movie_ids`. Null: the form cannot change the association.
  * @property {string|null} src  The URL of the associated resource.
  * @property {boolean} select  The form lets the user choose from the records at `src`.
- * @property {"form"|null} input  `"form"`: the form of this record holds a form for each
- *   associated record (a subform). The user can add, change and remove them there, and they go
- *   to the API with this record. The API must send the associated records, not only their keys.
+ * @property {"list"|"search"|"form"} input  How a form edits the association.
+ *   `"list"`: the user chooses from a list of the records at `src` (a dropdown for one record,
+ *   checkboxes for many). This is the default for one record.
+ *   `"search"`: the user searches the records at `src`, and chooses from the results. This is
+ *   the default for many records.
+ *   `"form"`: the form of this record holds a form for each associated record (a subform). The
+ *   user can add, change and remove them there, and they go to the API with this record. The
+ *   API must send the associated records, not only their keys.
  * @property {NestedWrite|null} nested  With a subform: how the associated records go in a write.
  * @property {object|null} form  With a subform: the configuration of the associated resource,
  *   such as `createFields`, `updateFields`, `fieldConfig` and `recordTitle`. With `src`, the API
@@ -349,9 +354,13 @@ function buildAssociation(name, type, found, given, sample) {
     panel = nestedSrc || (src && foreignKey) ? {} : null
   }
 
-  const input = given.input === "form" ? "form" : null
+  const input = ["list", "search", "form"].includes(given.input)
+    ? given.input
+    : many
+      ? "search"
+      : "list"
   let nested = null
-  if (input) {
+  if (input === "form") {
     const own = isObject(given.nested) ? given.nested : {}
     const replace = own.replace ?? false
     const destroyKey = replace ? null : found?.nested ? found.nested.destroyKey : "_destroy"
@@ -369,7 +378,7 @@ function buildAssociation(name, type, found, given, sample) {
     param,
     src,
     // The records of a `hasOne` or `hasMany` belong to this record, so the user makes them here.
-    select: input ? false : (given.select ?? Boolean(src && param && !ownsRecords)),
+    select: input === "form" ? false : (given.select ?? Boolean(src && param && !ownsRecords)),
     input,
     nested,
     form: isObject(given.form) ? given.form : null,
@@ -468,7 +477,8 @@ export function buildResource(config, schema = null, sample = null) {
     )
     const editable = association
       ? Boolean(
-          association.input || (association.param && (association.select || association.create)),
+          association.input === "form" ||
+          (association.param && (association.select || association.create)),
         )
       : !nested || multiple
 

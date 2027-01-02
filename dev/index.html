@@ -145,7 +145,8 @@
                 : format.formatNumber(record.balance / 100, { maximumFractionDigits: 1 }),
           },
           // Choose one of the users.
-          manager: { association: { src: "/api/users" } },
+          // One record, from a search. The default for one record is a dropdown.
+          manager: { association: { src: "/api/users", input: "search" } },
           // Choose some of the teams, or make a new one.
           teams: { association: { src: "/api/teams", create: { recordTitle: "Team" } } },
           // The emails of a user, in a panel of their own.

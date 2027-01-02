@@ -22,7 +22,7 @@ import {
   parseList,
   parseSort,
 } from "../core/list.js"
-import { parseErrors, readForm, setInput, toInput } from "../core/form.js"
+import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { summarize } from "../core/format.js"
 import { icon } from "./icons.js"
 import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
@@ -69,7 +69,7 @@ const MAX_SEARCHES = 10
 // In a URL, these are not names: they point at the directory, or above it.
 const DOTS = [".", ".."]
 
-const CONTROLS = "input, select, textarea"
+const CONTROLS = "input:not([type=hidden], [hidden]), select, textarea"
 
 let nextId = 1
 
@@ -1271,11 +1271,22 @@ export class DataPanel extends LitElement {
   }
 
   // The state of one input of an association: what the user typed in its search box, what the
-  // user chose, and the list that it showed last. For a subform: its records.
+  // user chose, and the list that it showed last.
   _picker(id) {
     let picker = this._pickers.get(id)
     if (!picker) {
-      picker = { text: "", search: "", picks: new Map(), list: null, items: null, count: 0 }
+      picker = {
+        text: "",
+        search: "",
+        picks: new Map(),
+        list: null,
+        // For an input that searches: the chosen keys, and whether its results show.
+        chosen: null,
+        open: false,
+        // For a subform: its records.
+        items: null,
+        count: 0,
+      }
       this._pickers.set(id, picker)
     }
 
@@ -1325,11 +1336,50 @@ export class DataPanel extends LitElement {
       }
     }
 
+    picker.chosen ??= associationIds(field, record?.[field.name]).map((pk) => JSON.stringify(pk))
+    const names = new Map([...others, ...listed])
+
     return {
       items: [...others, ...listed].map(([value, label]) => ({ value, label })),
       text: picker.text,
       searchable: selectable && this._optionsOf(association.src).long,
       loading: Boolean(picker.list?.loading),
+      // For an input that searches.
+      chosen: picker.chosen.map((value) => ({
+        value,
+        label: names.get(value) ?? this._optionLabel(field, JSON.parse(value)),
+      })),
+      results: [...listed].map(([value, label]) => ({ value, label })),
+      open: picker.open,
+    }
+  }
+
+  // An input that searches keeps its choice here, not in the page: the results come and go.
+  _choose(field, id, item) {
+    const picker = this._picker(id)
+    picker.picks.set(item.value, item.label)
+    if (!field.association.many) {
+      picker.chosen = [item.value]
+      picker.open = false
+    } else if (picker.chosen.includes(item.value)) {
+      picker.chosen = picker.chosen.filter((value) => value !== item.value)
+    } else {
+      picker.chosen = [...picker.chosen, item.value]
+    }
+    this.requestUpdate()
+  }
+
+  _unchoose(id, value) {
+    const picker = this._picker(id)
+    picker.chosen = picker.chosen.filter((other) => other !== value)
+    this.requestUpdate()
+  }
+
+  _openPicker(id, open) {
+    const picker = this._picker(id)
+    if (picker.open !== open) {
+      picker.open = open
+      this.requestUpdate()
     }
   }
 
@@ -1685,11 +1735,12 @@ export class DataPanel extends LitElement {
     }
 
     const value = JSON.stringify(pk)
-    const picks = this._picker(inputId).picks
+    const picker = this._picker(inputId)
     if (!association.many) {
-      picks.clear()
+      picker.picks.clear()
     }
-    picks.set(value, summarize(field, record))
+    picker.picks.set(value, summarize(field, record))
+    picker.chosen = association.many ? [...new Set([...(picker.chosen || []), value])] : [value]
     this.requestUpdate()
     await this.updateComplete
 
@@ -1704,6 +1755,13 @@ export class DataPanel extends LitElement {
       if (box) {
         box.checked = true
         box.focus()
+      }
+      // An input that searches shows the new record by itself.
+      const search = input.matches(".dp-picker-search")
+        ? input
+        : input.querySelector(".dp-picker-search")
+      if (!box || box.hidden) {
+        search?.focus()
       }
     }
   }

@@ -20,6 +20,9 @@ import {
 } from "../support/panel.js"
 
 const optionsOf = (select) => [...select.options].map((option) => text(option))
+// The records that an input which searches shows as chosen.
+const tags = (picker) => [...picker.querySelectorAll(".dp-tag > span")].map(text)
+const results = (picker) => [...picker.querySelectorAll("[role=option]")]
 const checked = (list) =>
   [...list.querySelectorAll("input[type=checkbox]")]
     .filter((box) => box.checked)
@@ -96,7 +99,7 @@ test("searches a list of records that is too long to show whole", async () => {
 
 test("chooses the records of a many-to-many association from a checklist", async () => {
   const panel = await mount("/api/users", {
-    fieldConfig: { teams: { association: { src: "/api/teams" } } },
+    fieldConfig: { teams: { association: { src: "/api/teams", input: "list" } } },
   })
   assert.equal(cells(rows(panel)[1])[10], "Sales")
 
@@ -154,7 +157,8 @@ test("makes a new associated record from the form, and chooses it", async () => 
   assert.equal(panel.querySelector("dialog.dp-dialog"), null, "the dialog closes")
 
   const list = panel.querySelector(".dp-edit form [data-dp-set=teams]")
-  assert.deepEqual(checked(list).sort(), ["Operations", "Sales"])
+  assert.deepEqual(tags(list), ["Sales", "Operations"])
+  assert.equal(document.activeElement, list.querySelector(".dp-picker-search"))
 
   await submit(panel, panel.querySelector(".dp-edit form"))
   assert.equal(sent(-2), "PATCH /api/users/2")
@@ -183,7 +187,7 @@ test("works with an API that sends only the keys of the associated records", asy
         displayFields: ["login"],
         association: { kind: "belongsTo", src: "/api/drf/users/" },
       },
-      teams: { association: { kind: "habtm", src: "/api/drf/teams/" } },
+      teams: { association: { kind: "habtm", src: "/api/drf/teams/", input: "list" } },
     },
   })
 
@@ -519,4 +523,87 @@ test("sends every record of a subform to an API that replaces the list", async (
   assert.deepEqual(mock.calls.at(-2).body, {
     emails: [{ id: 3, email: "bob2@example.com", is_primary: true }],
   })
+})
+
+test("searches the records of a many-to-many association, and shows the chosen ones as tags", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { teams: { association: { src: "/api/teams" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const picker = form.querySelector("[data-dp-set=teams]")
+  const search = picker.querySelector(".dp-picker-search")
+  assert.deepEqual(tags(picker), ["Sales"])
+  assert.equal(results(picker).length, 0, "the results show only on demand")
+
+  search.click()
+  await settle(panel)
+  assert.equal(search.getAttribute("aria-expanded"), "true")
+  assert.deepEqual(results(picker).map(text), ["Support", "Sales", "Engineering", "Design"])
+  assert.equal(results(picker)[1].getAttribute("aria-selected"), "true")
+
+  search.value = "eng"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  assert.equal(sent(), "GET /api/teams?search=eng")
+  assert.deepEqual(results(picker).map(text), ["Engineering"])
+
+  results(picker)[0].click()
+  await settle(panel)
+  assert.deepEqual(tags(picker), ["Sales", "Engineering"])
+  assert.equal(results(picker).length, 1, "the results stay open for the next choice")
+
+  // A chosen record leaves with its button.
+  picker.querySelector(".dp-tag button").click()
+  await settle(panel)
+  assert.deepEqual(tags(picker), ["Engineering"])
+
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { team_ids: [3] })
+  assert.equal(cells(rows(panel)[1])[10], "Engineering")
+})
+
+test("searches for the one record of a belongs-to association", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users", input: "search" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const picker = form.querySelector(".dp-field-association .dp-record-select")
+  const search = picker.querySelector(".dp-picker-search")
+  assert.deepEqual(tags(picker), ["alice1"])
+  assert.equal(form.querySelector("label[for]").htmlFor.length > 0, true)
+  assert.equal(form.querySelector(`label[for="${search.id}"]`).textContent.trim(), "Manager")
+
+  // The Enter key goes into the results. It does not send the form.
+  search.value = "heidi"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+  search.dispatchEvent(enter)
+  await settle(panel)
+  assert.ok(enter.defaultPrevented)
+  assert.equal(document.activeElement, results(picker)[0])
+
+  results(picker)[0].click()
+  await settle(panel)
+  assert.deepEqual(tags(picker), ["heidi8"], "the choice takes the place of the record before")
+  assert.equal(results(picker).length, 0, "one choice closes the results")
+  assert.equal(document.activeElement, search)
+
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { manager_id: 8 })
+
+  // No record at all.
+  await click(panel, rows(panel)[1], "Edit")
+  const again = panel.querySelector(".dp-edit form .dp-record-select")
+  again.querySelector(".dp-tag button").click()
+  await settle(panel)
+  await submit(panel, panel.querySelector(".dp-edit form"))
+  assert.deepEqual(mock.calls.at(-2).body, { manager_id: null })
 })

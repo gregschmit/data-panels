@@ -1,6 +1,7 @@
 // Templates for field values and for form inputs.
 
 import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
+import { icon } from "./icons.js"
 import { booleanText, formatValue, summarize } from "../core/format.js"
 import { toInput } from "../core/form.js"
 
@@ -134,11 +135,167 @@ function applyAttributes(element, attributes) {
   }
 }
 
+// The Enter key in a search box must not send the form around it.
+function keepEnter(event) {
+  if (event.key === "Enter") {
+    event.preventDefault()
+  }
+}
+
+// An input that searches the records of an association. The chosen records show as tags, and the
+// results show below the search box while the user works in it.
+function renderSearchPicker(panel, field, id, state, extra, create) {
+  const { many } = field.association
+  const listId = `${id}-list`
+  const chosen = new Set(state.chosen.map((item) => item.value))
+  const boxOf = (event) => event.currentTarget.closest(".dp-picker")
+
+  const onSearchKey = (event) => {
+    const box = boxOf(event)
+    if (event.key === "ArrowDown" || event.key === "Enter") {
+      // Go into the results. The Enter key must not send the form.
+      event.preventDefault()
+      panel._openPicker(id, true)
+      panel.updateComplete.then(() => box.querySelector("[role=option]")?.focus())
+    } else if (event.key === "Escape" && state.open) {
+      event.stopPropagation()
+      panel._openPicker(id, false)
+    } else if (event.key === "Backspace" && many && !event.target.value && state.chosen.length) {
+      panel._unchoose(id, state.chosen.at(-1).value)
+    }
+  }
+  const onListKey = (event) => {
+    const search = boxOf(event).querySelector(".dp-picker-search")
+    const options = [...event.currentTarget.querySelectorAll("[role=option]")]
+    const index = options.indexOf(document.activeElement)
+    if (event.key === "Escape") {
+      event.stopPropagation()
+      panel._openPicker(id, false)
+      search.focus()
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault()
+      options[Math.min(index + 1, options.length - 1)]?.focus()
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault()
+      ;(index <= 0 ? search : options[index - 1]).focus()
+    }
+  }
+  const choose = (event, item) => {
+    const search = boxOf(event).querySelector(".dp-picker-search")
+    panel._choose(field, id, item)
+    // The results of a single choice close, and the button that had the focus goes with them.
+    if (!many) {
+      search.focus()
+    }
+  }
+
+  return html`<div
+    class="dp-picker dp-record-select"
+    id=${many ? id : nothing}
+    role="group"
+    aria-label=${field.label}
+    data-dp-set=${many ? field.name : nothing}
+    @focusout=${(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) {
+        panel._openPicker(id, false)
+      }
+    }}
+  >
+    ${
+      many
+        ? nothing
+        : html`<input type="hidden" name=${field.name} .value=${state.chosen[0]?.value ?? ""} />`
+    }
+    ${repeat(
+      state.chosen,
+      (item) => item.value,
+      (item) =>
+        html`<span class="dp-tag">
+          ${many ? html`<input type="checkbox" hidden checked value=${item.value} />` : nothing}
+          <span>${item.label}</span>
+          <button
+            type="button"
+            class="dp-btn dp-icon-only"
+            title="Remove"
+            aria-label=${`Remove ${item.label}`}
+            @click=${() => panel._unchoose(id, item.value)}
+          >
+            ${icon("close")}
+          </button>
+        </span>`,
+    )}
+    <input
+      type="search"
+      class="dp-control dp-picker-search"
+      id=${many ? nothing : id}
+      placeholder="Search"
+      role="combobox"
+      aria-label=${`Search ${field.label}`}
+      aria-expanded=${String(state.open)}
+      aria-controls=${listId}
+      aria-autocomplete="list"
+      autocomplete="off"
+      .value=${state.text}
+      @input=${(event) => {
+        panel._searchPicker(id, event.target.value)
+        panel._openPicker(id, true)
+      }}
+      @click=${() => panel._openPicker(id, true)}
+      @keydown=${onSearchKey}
+      ${extra}
+    />
+    ${create}
+    ${
+      state.open
+        ? html`<div
+            class="dp-options"
+            id=${listId}
+            role="listbox"
+            aria-label=${field.label}
+            aria-multiselectable=${String(many)}
+            @mousedown=${
+              // The search box keeps the focus, so that the results stay open.
+              (event) => event.preventDefault()
+            }
+            @keydown=${onListKey}
+          >
+            ${repeat(
+              state.results,
+              (item) => item.value,
+              (item) =>
+                html`<button
+                  type="button"
+                  class="dp-menu-item"
+                  role="option"
+                  tabindex="-1"
+                  aria-selected=${String(chosen.has(item.value))}
+                  @click=${(event) => choose(event, item)}
+                >
+                  ${chosen.has(item.value) ? icon("check", "dp-always") : nothing}
+                  <span>${item.label}</span>
+                </button>`,
+            )}
+            ${
+              state.results.length
+                ? nothing
+                : html`<span class="dp-muted">${state.loading ? "Loading…" : "No records."}</span>`
+            }
+          </div>`
+        : nothing
+    }
+  </div>`
+}
+
 // The input of an association: the records to choose from, and a button to make a new one.
 function renderPicker(panel, field, id, value, extra, record) {
   const association = field.association
   const state = panel._pickerState(field, id, record)
   const note = (event) => panel._notePick(id, event.target)
+  const create = association.create ? panel._renderCreateButton(field, id) : nothing
+
+  if (association.input === "search" && association.select) {
+    return renderSearchPicker(panel, field, id, state, extra, create)
+  }
 
   const search = state.searchable
     ? html`<input
@@ -148,9 +305,9 @@ function renderPicker(panel, field, id, value, extra, record) {
         aria-label=${`Search ${field.label}`}
         .value=${state.text}
         @input=${(event) => panel._searchPicker(id, event.target.value)}
+        @keydown=${keepEnter}
       />`
     : nothing
-  const create = association.create ? panel._renderCreateButton(field, id) : nothing
 
   if (!association.many) {
     return html`<div class="dp-picker">
@@ -382,7 +539,7 @@ function renderField(panel, field, options) {
   const kind = field.association ? "association" : field.options ? "select" : field.type
   const checkbox = kind === "boolean"
   // A group of checkboxes has no single control for a `label` element to point at.
-  const group = field.multiple || field.association?.many || field.association?.input
+  const group = field.multiple || field.association?.many || field.association?.input === "form"
   const required = field.required ? "dp-required" : ""
 
   let label = html`<label for=${id} class=${required}>${field.label}</label>`

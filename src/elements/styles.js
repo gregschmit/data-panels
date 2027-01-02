@@ -578,6 +578,50 @@ const CSS = `
     font-weight: normal;
   }
 
+  /* An input that searches: a tag for each chosen record, and the results below the search box. */
+  data-panel .dp-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15em;
+    padding-inline-start: 0.7em;
+    background-color: var(--_dp-hover);
+    border-radius: 1em;
+  }
+  data-panel .dp-tag .dp-btn {
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0.15em;
+    border-radius: 50%;
+  }
+  data-panel .dp-options {
+    box-sizing: border-box;
+    flex: 1 1 100%;
+    max-height: 14em;
+    overflow-y: auto;
+    padding: 0.25em;
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-options .dp-menu-item {
+    padding: 0.35em 0.6em;
+    color: var(--_dp-fg);
+    font-weight: normal;
+    white-space: normal;
+  }
+  data-panel .dp-options [aria-selected="true"] {
+    font-weight: 600;
+  }
+  /* The room of the mark of a chosen record, so that the names line up. */
+  data-panel .dp-options [aria-selected="false"] {
+    padding-inline-start: 2.3em;
+  }
+  data-panel .dp-options .dp-muted {
+    display: block;
+    padding: 0.35em 0.6em;
+  }
+
   /* A form for each record of an association, in the form of the record that holds them. */
   data-panel .dp-subform {
     display: grid;
