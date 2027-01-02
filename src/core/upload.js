@@ -59,7 +59,9 @@ async function encodeFile(field, file, record) {
 
 /**
  * The body of a write as the parts of a form (`multipart/form-data`), for a write with a file.
- * A list repeats its key. A form has no null: a blank part stands for it.
+ * A list repeats its key. A form has no null and no empty list: a blank part stands for each,
+ * so that the API sees the change. A value that is no text and no file, such as the records of
+ * a subform, goes as JSON in one part.
  *
  * @param {Record<string, *>} body
  */
@@ -67,7 +69,8 @@ export function toFormData(body) {
   const data = new FormData()
   for (const [key, value] of Object.entries(body)) {
     const plain = (item) => item === null || typeof item !== "object" || isFile(item)
-    for (const item of Array.isArray(value) && value.every(plain) ? value : [value]) {
+    const list = Array.isArray(value) && value.every(plain)
+    for (const item of list ? (value.length ? value : [null]) : [value]) {
       if (isFile(item)) {
         data.append(key, item, item.name ?? "file")
       } else if (item === null || item === undefined) {
@@ -93,17 +96,19 @@ export function toFormData(body) {
 export async function encodeUploads(body, fields, record = null) {
   const result = { ...body }
   let files = false
-  for (const field of fields) {
-    const value = result[field.name]
-    if (field.type !== "file" || !(field.name in result)) {
+  for (const [key, value] of Object.entries(result)) {
+    if (![].concat(value).some(isFile)) {
       continue
     }
 
-    const encode = (item) => (isFile(item) ? encodeFile(field, item, record) : item)
-    result[field.name] = Array.isArray(value)
-      ? await Promise.all(value.map(encode))
-      : await encode(value)
-    files ||= [].concat(result[field.name]).some(isFile)
+    // A write has the files of a field under the name that `readForm` gives them. A file with
+    // no field, such as one of `createValues`, stays a file.
+    const field = fields.find(
+      (item) => item.type === "file" && (item.association?.param ?? item.name) === key,
+    )
+    const encode = (item) => (field && isFile(item) ? encodeFile(field, item, record) : item)
+    result[key] = Array.isArray(value) ? await Promise.all(value.map(encode)) : await encode(value)
+    files ||= [].concat(result[key]).some(isFile)
   }
 
   return files ? toFormData(result) : result

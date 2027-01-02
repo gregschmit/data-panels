@@ -431,12 +431,18 @@ function renderFileInput(panel, field, id, record, extra) {
   const old = fileRefs(record?.[field.name])
   // A list can lose one of its files only when the write can name the files that stay.
   const removable = field.multiple ? old.every((file) => file.id !== null) : !field.required
+  // A box goes away with its file when the record changes below the form. Without a key, the
+  // box of a file that is gone would stay checked beside the next file.
+  const keys = old.map((file) => file.id ?? file.url)
+  const distinct = keys.every((key) => key !== null) && new Set(keys).size === keys.length
 
   return html`<div class="dp-files" data-dp-files=${field.name}>
     ${
       old.length
         ? html`<ul class="dp-files-old">
-            ${old.map(
+            ${repeat(
+              old,
+              (file, i) => (distinct ? keys[i] : i),
               (file, i) =>
                 html`<li>
                   ${renderFile(file)}
@@ -660,7 +666,10 @@ function renderField(panel, field, options) {
   const kind = field.association ? "association" : field.options ? "select" : field.type
   const checkbox = kind === "boolean"
   // A group of checkboxes has no single control for a `label` element to point at.
-  const group = field.multiple || field.association?.many || field.association?.input === "form"
+  const group =
+    (field.multiple && field.type !== "file") ||
+    field.association?.many ||
+    field.association?.input === "form"
   const required = field.required ? "dp-required" : ""
 
   /** @type {unknown} */

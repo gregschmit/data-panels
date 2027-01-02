@@ -343,14 +343,14 @@ function schemaField(doc, name, rawProperty, required) {
   // A file. Rails REST Framework names the attachments of Active Storage. Other documents say
   // that the value is bytes.
   const attachment = property["x-rrf-attachment"]
-  const items = deref(doc, typed.items) || {}
+  const items = unwrap(doc, typed.items) || {}
   if (attachment) {
     field.type = "file"
     field.upload = "rrf"
     if (attachment === "has_many_attached") field.multiple = true
   } else if (typed.format === "binary" && field.type === "string") {
     field.type = "file"
-  } else if (field.type === "array" && items.type === "string" && items.format === "binary") {
+  } else if (field.type === "array" && items.format === "binary" && fieldType(items) === "string") {
     field.type = "file"
     field.multiple = true
   }
@@ -472,6 +472,20 @@ function keyTarget(doc, name, property, resources) {
   return target?.kind === kind ? { key: target.key, pk: target.pk, many } : null
 }
 
+// The field of a read, as the file that a write says it is.
+function asFile(field, written) {
+  if (field.type === "file") {
+    return field
+  }
+
+  const { inputOptions, ...rest } = field
+  const file = { ...rest, type: "file" }
+  if (written.multiple) file.multiple = true
+  if (written.upload) file.upload = written.upload
+
+  return file
+}
+
 // Find the collection path of the resource: the longest tail of the URL's path that the document
 // has. A document for one resource uses `/`.
 function collectionPath(paths, src) {
@@ -519,6 +533,12 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   // What the API accepts for a record can differ from what it returns for one, and each write
   // can accept other fields.
   const bodySchema = (operation) => recordSchema(doc, contentSchema(doc, operation?.requestBody))
+  // An API that takes JSON and a form describes each: only the form can say that a value is a
+  // file.
+  const formSchema = (operation) => {
+    const content = deref(doc, operation?.requestBody)?.content
+    return recordSchema(doc, content?.["multipart/form-data"]?.schema)
+  }
   const create = bodySchema(collection.post)
   const patch = bodySchema(record.patch)
   const put = bodySchema(record.put)
@@ -543,14 +563,21 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
       fields[name] ??= { ...written, writeOnly: true }
       // The read gives the URL of a file, and the write takes the file itself: drf-spectacular
       // says so when it has a schema for each of the two.
-      if (written.type === "file" && fields[name].type !== "file") {
-        const { inputOptions, ...rest } = fields[name]
-        fields[name] = { ...rest, type: "file" }
-        if (written.multiple) fields[name].multiple = true
+      if (written.type === "file") {
+        fields[name] = asFile(fields[name], written)
       }
       // The form is for the write, so the input is what the write says when the read is silent.
       if (written.inputOptions && fields[name].type === "string" && !fields[name].options) {
         fields[name].inputOptions ??= written.inputOptions
+      }
+    }
+  }
+  const forms = [collection.post, record.patch, record.put].map(formSchema).filter(Boolean)
+  for (const form of forms) {
+    for (const [name, property] of Object.entries(form.properties || {})) {
+      const written = schemaField(doc, name, property, required)
+      if (written.type === "file" && fields[name]) {
+        fields[name] = asFile(fields[name], written)
       }
     }
   }
@@ -575,7 +602,8 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   const resources = above !== null || bare ? resourcesOf(doc) : new Map()
   for (const [name, property] of Object.entries(read?.properties || {})) {
     const field = fields[name]
-    if (name === pkField || field.association || field.options) {
+    // A file is no key, whatever its name and its type in a read.
+    if (name === pkField || field.association || field.options || field.type === "file") {
       continue
     }
 

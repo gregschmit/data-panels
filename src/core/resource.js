@@ -722,7 +722,8 @@ function buildAssociation(name, type, found, given, sample) {
   // the association describes the fields itself.
   const keys = [own.pkField ?? pk, foreignKey]
   const described = Boolean(src) || named.some((field) => !keys.includes(field))
-  const onlyNested = Boolean(found?.nested) && !param && described
+  // A null from the page keeps the form away from the association, so it asks for no subform.
+  const onlyNested = Boolean(found?.nested) && !param && given.param !== null && described
   /** @type {Association["input"]} */
   let input = many ? "search" : "list"
   if (["list", "search", "form"].includes(given.input)) {
@@ -885,7 +886,9 @@ export function buildResource(config, schema = null, sample = null) {
 
     // The attributes from the schema are for a text input: the page can make the field a
     // checkbox or a list of choices.
-    const hints = type === "string" && !options && !association ? fromSchema.inputOptions : null
+    // What the schema says of the input is for the type that the schema gives.
+    const hinted = type === "string" || (type === "file" && fromSchema.type === "file")
+    const hints = hinted && !options && !association ? fromSchema.inputOptions : null
 
     fields[name] = {
       name,

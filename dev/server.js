@@ -77,13 +77,22 @@ const server = createServer(async (req, res) => {
     return
   }
 
-  const response = await api.handle(
-    new Request(url, {
-      method: req.method,
-      headers: req.headers,
-      body: hasBody ? await readBody(req) : undefined,
-    }),
-  )
+  let response
+  try {
+    response = await api.handle(
+      new Request(url, {
+        method: req.method,
+        headers: req.headers,
+        body: hasBody ? await readBody(req) : undefined,
+      }),
+    )
+  } catch (error) {
+    // A request that the demo API cannot read must not stop the server.
+    console.error(error)
+    res.writeHead(500, { "Content-Type": "application/json" })
+    res.end(JSON.stringify({ message: "The demo API failed." }))
+    return
+  }
 
   if (!response) {
     await serveFile(url.pathname, res)

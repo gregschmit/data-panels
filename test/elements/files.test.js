@@ -108,6 +108,7 @@ test("makes a record with files, in the form that the API says it takes", async 
   )
   assert.equal(form.querySelector(".dp-files-old"), null)
   assert.equal(form.querySelector(`label[for="${inputs[0].id}"]`).textContent.trim(), "File")
+  assert.equal(form.querySelector(`label[for="${inputs[1].id}"]`).textContent.trim(), "Pages")
 
   fill(form, "title", "Report")
   choose(form, "file", file("The report.", "report.txt"))
@@ -179,7 +180,6 @@ test("keeps, removes and adds the files of a record", async () => {
   remove(form, "pages", 1)
   await submit(panel, form)
   assert.deepEqual(write().body, { pages: [] })
-  before = requests()
   assert.deepEqual(cells(rows(panel)[0]).slice(2, 4), ["", ""])
 })
 
@@ -239,6 +239,19 @@ test("sends a file as a part of a form when the page says so", async () => {
     ["pages", { name: "3.txt", type: "text/plain", text: "Three." }],
   ])
   assert.deepEqual(cells(rows(panel)[2])[3], "2.txt, 3.txt")
+
+  // Every page goes, in a write that has a file: a blank part says that the list is empty.
+  await click(panel, rows(panel)[2], "Edit")
+  form = editForm(panel)
+  remove(form, "pages", 0)
+  remove(form, "pages", 1)
+  choose(form, "file", file("New.", "new.txt"))
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).form, [
+    ["file", { name: "new.txt", type: "text/plain", text: "New." }],
+    ["pages", ""],
+  ])
+  assert.deepEqual(cells(rows(panel)[2]).slice(2, 4), ["new.txt", ""])
 
   // A write with no file is JSON, as any other.
   await click(panel, rows(panel)[2], "Edit")
@@ -300,6 +313,49 @@ test("keeps the form, and sends nothing, when a file cannot go", async () => {
   assert.match(text(panel.querySelector(".dp-view-row [role=alert]")), /The store is full\./)
   assert.equal(form.querySelector("[name=title]").value, "Kept")
   assert.equal(form.querySelector("[type=submit]").disabled, false)
+})
+
+test("sends nothing when the user closes the form while a file is read", async () => {
+  let stored
+  const store = new Promise((resolve) => (stored = resolve))
+  const panel = await mount("/api/documents", { fieldConfig: { file: { upload: () => store } } })
+  const before = mock.calls.length
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = editForm(panel)
+  choose(form, "file", file("A.", "a.txt"))
+  await submit(panel, form)
+  assert.equal(form.querySelector("[type=submit]").disabled, true)
+  await click(panel, form, "Cancel")
+  assert.equal(editForm(panel), null)
+
+  stored("file-1")
+  await settle(panel)
+  assert.equal(mock.calls.length, before, "no write, and so no new list")
+  assert.equal(panel.querySelector("[role=alert]"), null)
+  assert.equal(cells(rows(panel)[1])[2], "")
+})
+
+test("takes the box of a file away with the file, when the record changes below the form", async () => {
+  const panel = await mount("/api/documents")
+  const requests = () => mock.calls.length
+
+  await click(panel, rows(panel)[0], "Edit")
+  let form = editForm(panel)
+  remove(form, "pages", 0)
+  // Another user removes the same page, and the list loads again.
+  mock.api.documents[0].pages.shift()
+  await panel.refresh()
+  await settle(panel)
+
+  form = editForm(panel)
+  assert.deepEqual(old(form, "pages"), [["two.txt", "Remove two.txt"]])
+  assert.equal(form.querySelector('[data-dp-files="pages"] [data-dp-remove]').checked, false)
+  // The page that stays was not the choice of the user, so the write leaves it.
+  const before = requests()
+  await submit(panel, form)
+  assert.equal(requests(), before)
+  assert.equal(cells(rows(panel)[0])[3], "two.txt")
 })
 
 test("shows what the API says of a file beside its input", async () => {

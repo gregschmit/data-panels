@@ -339,6 +339,28 @@ test("describes an association from the schema and the configuration", () => {
   assert.equal(fixed.fields.manager.association.param, null)
   assert.equal(fixed.fields.manager.association.select, false)
   assert.equal(fixed.fields.manager.readonly, true)
+
+  // Also when the API takes the records in the write of their owner: the null asks for no
+  // subform in place of the keys.
+  const nested = { param: "emails_attributes", destroyKey: "_destroy" }
+  const both = {
+    fields: {
+      emails: {
+        type: "array",
+        association: { many: true, param: "email_ids", pk: "id", nested, fields: ["email"] },
+      },
+    },
+  }
+  const emailsWith = (association) =>
+    buildResource(
+      mergeConfig({ src: "/api/users", fieldConfig: { emails: { association } } }),
+      both,
+    ).fields.emails
+  assert.equal(emailsWith({ param: null }).association.input, "search")
+  assert.equal(emailsWith({ param: null }).association.nested, null)
+  assert.equal(emailsWith({ param: null }).readonly, true)
+  // The page can still ask for the subform.
+  assert.equal(emailsWith({ param: null, input: "form" }).readonly, false)
 })
 
 test("takes an association from the configuration alone", () => {

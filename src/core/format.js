@@ -374,14 +374,21 @@ export function fileRefs(value) {
     if (typeof item === "string" && item) {
       return [{ name: lastPart(item), url: item, id: null }]
     }
-    if (!item || typeof item !== "object") {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
       return []
     }
 
+    // A blank text says nothing, as a null does.
+    const said = (value) => (value === "" || value === undefined ? null : value)
     const url = typeof item.url === "string" && item.url ? item.url : null
-    const name = item.filename ?? item.name ?? (url ? lastPart(url) : "")
+    const id = said(item.signed_id) ?? said(item.id)
+    const name = said(item.filename) ?? said(item.name) ?? (url ? lastPart(url) : null)
+    // An object with none of these is no file: an API can give `{}` for no file.
+    if (name === null && url === null && id === null) {
+      return []
+    }
 
-    return [{ name: String(name), url, id: item.signed_id ?? item.id ?? null }]
+    return [{ name: String(name ?? ""), url, id }]
   })
 }
 

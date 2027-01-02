@@ -445,6 +445,11 @@ names the files that stay by their keys, then gives the new ones. So a list can 
 only when the API gives a key for each file. A write that replaces the record (`PUT`) also names
 the files that stay by their keys.
 
+A form of parts is a flat list of texts and files. A null and an empty list each go as one blank
+part, so that the API sees the change. The records of a subform go as JSON in one part, which
+Rails and Django REST Framework do not read: for a form that has a subform and a file, use
+another `upload`.
+
 A subform has no file input. drf-spectacular describes a file as a URL, unless its
 `COMPONENT_SPLIT_REQUEST` setting is on: set the type in `fieldConfig`, or let the panel read the
 `OPTIONS` metadata.

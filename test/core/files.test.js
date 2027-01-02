@@ -49,6 +49,24 @@ test("reads the files of a record: an address, or an object with a name", () => 
   assert.equal(formatValue(fields.pages, null), "")
 })
 
+test("sees no file in a value that names none", () => {
+  // An API can give an empty object, or blank texts, for a field with no file.
+  assert.deepEqual(fileRefs({}), [])
+  assert.deepEqual(fileRefs([{}, [], ["/a.txt"], { filename: "", signed_id: "" }]), [])
+  // A blank name does not hide the name that the address has, and a blank key is no key.
+  assert.deepEqual(fileRefs({ filename: "", url: "/files/manual.txt", signed_id: "" }), [
+    { name: "manual.txt", url: "/files/manual.txt", id: null },
+  ])
+  // Zero is a key.
+  assert.deepEqual(fileRefs({ id: 0, name: "zero.txt" }), [{ name: "zero.txt", url: null, id: 0 }])
+
+  // So a write that replaces the record does not send a blank key for the file.
+  const { fields } = resourceOf({ file: { type: "file" } })
+  const blank = { file: { filename: "", url: "/files/manual.txt", signed_id: "" } }
+  const input = { files: [], removed: [] }
+  assert.deepEqual(readForm([fields.file], { file: input }, blank, true).body, {})
+})
+
 test("makes a link only from the address of a page or of a file", () => {
   for (const url of [
     "http://host/a.txt",
@@ -169,6 +187,106 @@ test("takes the file from the write when the read gives its address", () => {
   const { fields } = describeOpenAPI(doc, "/api/documents/")
   assert.deepEqual(fields.file, { type: "file" })
   assert.equal(fields.title.type, "string")
+})
+
+test("knows a list of files whose items can be null", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const binary = { type: "string", format: "binary" }
+  const properties = {
+    // OpenAPI 3.1, and the form that Pydantic gives.
+    scans: { type: "array", items: { type: ["string", "null"], format: "binary" } },
+    pages: { type: "array", items: { anyOf: [binary, { type: "null" }] } },
+    names: { type: "array", items: { type: ["string", "null"] } },
+  }
+  const doc = {
+    openapi: "3.1.0",
+    paths: { "/": { get: { responses: { 200: json({ type: "object", properties }) } } } },
+  }
+  const { fields } = describeOpenAPI(doc, "/api/documents")
+
+  assert.deepEqual([fields.scans.type, fields.scans.multiple], ["file", true])
+  assert.deepEqual([fields.pages.type, fields.pages.multiple], ["file", true])
+  assert.equal(fields.names.type, "array")
+})
+
+test("takes the file from the form of a write that also takes JSON", () => {
+  // One schema for each kind of body: only the form says that the value is a file.
+  const record = (file) => ({
+    type: "object",
+    properties: { id: { type: "integer" }, title: { type: "string" }, file },
+  })
+  const address = { type: "string", format: "uri" }
+  const ok = { 200: { content: { "application/json": { schema: record(address) } } } }
+  const requestBody = {
+    content: {
+      "application/json": { schema: record(address) },
+      "multipart/form-data": {
+        schema: record({ type: "string", "x-rrf-attachment": "has_one_attached" }),
+      },
+    },
+  }
+  const doc = {
+    openapi: "3.1.0",
+    paths: {
+      "/api/documents": { get: { responses: ok }, post: { requestBody, responses: ok } },
+      "/api/documents/{id}": { get: { responses: ok } },
+    },
+  }
+
+  const { fields } = describeOpenAPI(doc, "/api/documents")
+  // The write also says how the API takes the file.
+  assert.deepEqual(fields.file, { type: "file", upload: "rrf" })
+  assert.equal(fields.title.type, "string")
+})
+
+test("takes a file for no key of another resource", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const list = (properties) => json({ type: "array", items: { type: "object", properties } })
+  const one = (properties) => json({ type: "object", properties })
+  const id = { type: "integer" }
+  const written = { id, file: { type: "string", format: "binary" }, folder: id }
+  const doc = {
+    openapi: "3.1.0",
+    paths: {
+      "/api/files": { get: { responses: { 200: list({ id }) } } },
+      "/api/files/{id}": { get: { responses: { 200: one({ id }) } } },
+      "/api/folders": { get: { responses: { 200: list({ id }) } } },
+      "/api/folders/{id}": { get: { responses: { 200: one({ id }) } } },
+      "/api/documents": {
+        // The read gives the key of the file, and the write takes the file.
+        get: { responses: { 200: list({ id, file: id, folder: id }) } },
+        post: { requestBody: one(written), responses: { 201: one({ id, file: id, folder: id }) } },
+      },
+      "/api/documents/{id}": { get: { responses: { 200: one({ id, file: id, folder: id }) } } },
+    },
+  }
+
+  const { fields } = describeOpenAPI(doc, "/api/documents")
+  assert.equal(fields.file.type, "file")
+  assert.equal(fields.file.association, undefined)
+  // A key is still a key.
+  assert.equal(fields.folder.association.src, "/api/folders")
+})
+
+test("keeps what the API says of the input of a file", () => {
+  // Django REST Framework, for an image.
+  const metadata = {
+    name: "Document List",
+    renders: ["application/json"],
+    actions: { POST: { photo: { type: "image upload", label: "Photo" }, site: { type: "url" } } },
+  }
+  const schema = describeDRF(metadata)
+  const config = (fieldConfig) => mergeConfig({ src: "/api/documents", fieldConfig })
+
+  assert.deepEqual(buildResource(config({}), schema).fields.photo.inputOptions, {
+    accept: "image/*",
+  })
+  // The page can say more, and it can say another type: then the words of the schema, which
+  // are for its own type, do not go to the input.
+  const more = buildResource(config({ photo: { inputOptions: { capture: "user" } } }), schema)
+  assert.deepEqual(more.fields.photo.inputOptions, { accept: "image/*", capture: "user" })
+  const other = buildResource(config({ site: { type: "file" } }), schema)
+  assert.equal(other.fields.site.inputOptions, null)
 })
 
 test("describes the field of a file", () => {
@@ -305,6 +423,23 @@ test("gives a file the form that the API takes", async () => {
   await assert.rejects(encodeUploads({ stored: hi }, list), /The store is full/)
 })
 
+test("gives its form to a file under the name of the write, and keeps a file with no field", async () => {
+  const hi = file("Hi.", "hi.txt")
+  const { fields } = resourceOf({
+    avatar: { type: "file", upload: "base64", association: { param: "avatar_upload" } },
+  })
+  const { body } = readForm([fields.avatar], { avatar: { files: [hi], removed: [] } }, null)
+  assert.deepEqual(Object.keys(body), ["avatar_upload"])
+  assert.deepEqual(await encodeUploads(body, [fields.avatar]), {
+    avatar_upload: `data:text/plain;base64,${HI}`,
+  })
+
+  // A file that the page gives for a field that the form does not have, as `createValues` can.
+  const form = await encodeUploads({ title: "T", logo: hi }, [fields.avatar])
+  assert.equal(form instanceof FormData, true)
+  assert.equal(form.get("logo").name, "hi.txt")
+})
+
 test("reads a large file in parts", async () => {
   const { fields } = resourceOf({ text: { type: "file", upload: "base64" } })
   const bytes = new Uint8Array(100_000).map((_, i) => i % 251)
@@ -342,6 +477,8 @@ test("writes the parts of a form", async () => {
       ["tags", "y"],
       ["pages", "key"],
       ["pages", "a.txt"],
+      // And no empty list: the API must still see that the list changed.
+      ["none", ""],
       ["meta", '{"a":1}'],
       ["rows", '[{"a":1}]'],
     ],

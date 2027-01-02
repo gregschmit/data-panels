@@ -2334,15 +2334,12 @@ export class DataPanel extends LitElement {
     this._setView(key, busy)
     const values = record ? body : { ...body, ...resource.createValues }
     const encoded = await this._encode(values, fields, record)
-    if (setupId !== this._setupId) {
+    // The user can close the form while the files are read: then nothing is sent.
+    if (setupId !== this._setupId || this._getView(key) !== busy) {
       return
     }
     if ("error" in encoded) {
-      if (this._getView(key) === busy) {
-        this._setView(key, { kind: view.kind, message: encoded.error })
-      } else {
-        this._alert = { type: "error", message: encoded.error }
-      }
+      this._setView(key, { kind: view.kind, message: encoded.error })
       return
     }
 
@@ -2417,7 +2414,7 @@ export class DataPanel extends LitElement {
     const input = inputs[field.name]
     const same =
       field.type === "file"
-        ? !input.files.length && !input.removed.length
+        ? !input?.files?.length && !input?.removed?.length
         : input === toInput(field, record[field.name])
     if (same) {
       this._stopInline(key, field)
@@ -2427,19 +2424,16 @@ export class DataPanel extends LitElement {
     const busy = { ...view, busy: true }
     this._setView(key, busy)
     const encoded = await this._encode(body, fields, record)
-    if (setupId !== this._setupId) {
+    // The user can close the input while the files are read: then nothing is sent.
+    if (setupId !== this._setupId || this._getView(key) !== busy) {
       return
     }
     if ("error" in encoded) {
-      if (this._getView(key) === busy) {
-        this._setView(key, {
-          kind: "show",
-          editing: field.name,
-          errors: { [field.name]: [encoded.error] },
-        })
-      } else {
-        this._alert = { type: "error", message: encoded.error }
-      }
+      this._setView(key, {
+        kind: "show",
+        editing: field.name,
+        errors: { [field.name]: [encoded.error] },
+      })
       return
     }
 

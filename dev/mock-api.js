@@ -331,9 +331,18 @@ const FILE_LIMIT = 1024 * 1024
 
 const bytesOf = (text) => new TextEncoder().encode(text)
 
+// The bytes of base64 text, or null for text that is not base64.
 function fromBase64(text) {
-  return Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
+  try {
+    return Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
+  } catch {
+    return null
+  }
 }
+
+const BINARY = "application/octet-stream"
+// A type that can go in a header as it is.
+const mediaType = (type) => (/^[\w.+-]+\/[\w.+-]+$/.test(type || "") ? type : BINARY)
 
 /**
  * @param {{users?: number, bulk?: boolean}} [options]  How many users to start with, and whether
@@ -424,33 +433,44 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     pages: pages.map(fileOut),
   })
 
-  // The key of the file that a write gives: the key of a file that the API has, the content in
-  // base64 with a name, a `data:` URL, or a part of a form. Undefined for anything else.
+  // The file that a write gives: the key of a file that the API has, or a new file from the
+  // content in base64 with a name, from a `data:` URL, or from a part of a form. Undefined for
+  // anything else. The API keeps a new file only when the write is valid.
   async function takeFile(value) {
+    const made = (filename, type, bytes) =>
+      bytes ? { filename: String(filename || "file"), type: mediaType(type), bytes } : undefined
     if (typeof value === "string") {
       const data = /^data:([^;,]*);base64,(.*)$/s.exec(value)
       if (data) {
-        return keepFile("file", data[1] || "application/octet-stream", fromBase64(data[2]))
+        return made("file", data[1], fromBase64(data[2]))
       }
 
       return files.has(value) ? value : undefined
     }
     if (typeof value?.arrayBuffer === "function") {
-      const bytes = new Uint8Array(await value.arrayBuffer())
-
-      return keepFile(value.name || "file", value.type || "application/octet-stream", bytes)
+      return made(value.name, value.type, new Uint8Array(await value.arrayBuffer()))
     }
     if (value && typeof value.io === "string") {
-      const type = value.content_type || "application/octet-stream"
-
-      return keepFile(value.filename || "file", type, fromBase64(value.io))
+      return made(value.filename, value.content_type, fromBase64(value.io))
     }
 
     return undefined
   }
+  const keep = (file) =>
+    typeof file === "string" ? file : keepFile(file.filename, file.type, file.bytes)
 
-  // The body of a write of a document: JSON, or the parts of a form.
+  // The body of a write of a document: JSON, or the parts of a form. Null for a body that is
+  // neither.
   async function documentBody(request) {
+    try {
+      const body = await readDocumentBody(request)
+      return body && typeof body === "object" && !Array.isArray(body) ? body : null
+    } catch {
+      return null
+    }
+  }
+
+  async function readDocumentBody(request) {
     if (!(request.headers.get("content-type") || "").startsWith("multipart/form-data")) {
       return request.json()
     }
@@ -468,6 +488,10 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
   }
 
   async function saveDocument(document, body) {
+    if (!body) {
+      return { errors: { base: ["is not a record"] } }
+    }
+
     const errors = {}
     const next = { ...document }
     if ("title" in body || !document.id) {
@@ -484,13 +508,17 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
       if (next.pages.includes(undefined)) errors.pages = ["is not a list of files"]
     }
     for (const name of ["file", "pages"]) {
-      const large = []
-        .concat(next[name] ?? [])
-        .some((key) => files.get(key)?.bytes.length > FILE_LIMIT)
+      const large = [].concat(next[name] ?? []).some((file) => file.bytes?.length > FILE_LIMIT)
       if (large) errors[name] = ["is too large (the demo takes 1 MB)"]
     }
+    if (Object.keys(errors).length) {
+      return { errors }
+    }
 
-    return Object.keys(errors).length ? { errors } : { document: next }
+    next.file = next.file && keep(next.file)
+    next.pages = next.pages.map(keep)
+
+    return { document: next }
   }
 
   async function documentsApi(request, url, rest) {
