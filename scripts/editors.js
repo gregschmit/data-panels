@@ -104,12 +104,25 @@ function writeLicenses(folder, directories) {
   writeFileSync(join(folder, "LICENSES.txt"), directories.map(licenseOf).join(rule) + "\n")
 }
 
+// What `ready.json` says of a directory that this script wrote.
+const MARK = "data-panels/scripts/editors.js"
+
+// True when the directory has the mark of this script. A file with that name can be of
+// another tool.
+function isOwn(directory) {
+  try {
+    return JSON.parse(readFileSync(join(directory, "ready.json"), "utf8")).by === MARK
+  } catch {
+    return false
+  }
+}
+
 /**
  * @param {string} [to]  The directory to write. It is made empty first.
  */
 export async function collectEditors(to = OWN) {
   // Only a directory that this script wrote is made empty.
-  const written = to === OWN || existsSync(join(to, "ready.json"))
+  const written = to === OWN || isOwn(to)
   if (!written && existsSync(to) && readdirSync(to).length) {
     throw new Error(`${to} has files that this script did not write. Give an empty directory.`)
   }
@@ -155,7 +168,8 @@ export async function collectEditors(to = OWN) {
   }
 
   // The mark of a complete directory: the development server looks for it.
-  writeFileSync(join(to, "ready.json"), JSON.stringify({ at: new Date().toISOString() }) + "\n")
+  const mark = { by: MARK, at: new Date().toISOString() }
+  writeFileSync(join(to, "ready.json"), JSON.stringify(mark) + "\n")
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
