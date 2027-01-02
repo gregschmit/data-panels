@@ -993,6 +993,36 @@ test("gives no part of a configuration to a name that every object has", () => {
   assert.equal(layered.resources.title, undefined)
   assert.equal(registered(layered.resources, "constructor"), null)
   assert.equal(registered(layered.resources, "/api/users").title, "Users")
+
+  // The same for the options themselves.
+  const config = JSON.parse('{"__proto__": {"title": "Proto"}, "constructor": {"a": 1}}')
+  const options = layerConfig({ src: "/api/users" }, config)
+  assert.equal(Object.getPrototypeOf(options), Object.prototype)
+  assert.equal(options.title, undefined)
+  assert.deepEqual(options.constructor, { a: 1 }, "an option as any other, and no set of parts")
+  const warn = console.warn
+  const warned = []
+  console.warn = (message) => warned.push(message)
+  try {
+    assert.equal(Object.hasOwn(mergeConfig({ src: "/api/users" }, config), "constructor"), false)
+  } finally {
+    console.warn = warn
+  }
+  assert.deepEqual(warned, [
+    'data-panels: unknown option "__proto__"',
+    'data-panels: unknown option "constructor"',
+  ])
+})
+
+test("takes the later of two entries of the registry for one place", () => {
+  // The registry of the page, then that of the panel, which spells the place in another way.
+  const layered = layerConfig(
+    { resources: { "/api/emails/": { title: "Page" }, "/api/{kind}": { title: "Any of page" } } },
+    { resources: { "/api/emails": { title: "Panel" }, "/api/{name}/": { title: "Any of panel" } } },
+  )
+
+  assert.equal(registered(layered.resources, "/api/emails").title, "Panel")
+  assert.equal(registered(layered.resources, "/api/teams").title, "Any of panel")
 })
 
 test("puts what the page registered below the configuration of the panel", () => {

@@ -76,7 +76,7 @@ export default {
   "{shown} total": "{shown} insgesamt",
   "{shown} of {count} total": "{shown} von {count} insgesamt",
   "{count} selected": "{count} ausgewählt",
-  "+{count} more": "+{count} weitere",
+  "+{count} more": "+{count} mehr",
   "To be removed when you save.": "Wird beim Speichern entfernt.",
   "Reconnecting…": "Verbindung wird wiederhergestellt…",
   "Connected again.": "Wieder verbunden.",

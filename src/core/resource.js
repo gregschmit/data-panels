@@ -703,11 +703,12 @@ export function layerConfig(...configs) {
 
   for (const config of configs) {
     for (const [key, value] of Object.entries(config || {})) {
-      if (value === undefined) {
+      // An assignment to `__proto__` would change the object itself, not give it an option.
+      if (value === undefined || key === "__proto__") {
         continue
       }
 
-      if (key in MERGED) {
+      if (Object.hasOwn(MERGED, key)) {
         // Anything but an object leaves the set as it is.
         if (isObject(value)) {
           const base = merged[key] ?? {}
@@ -765,12 +766,14 @@ export function registered(resources, src) {
     return null
   }
 
-  // An address with no mark goes first: `/api/users/new` is not `/api/users/{id}`.
+  // An address with no mark goes first: `/api/users/new` is not `/api/users/{id}`. The last
+  // entry of a place wins: the registry of a panel comes after that of the page, and the two
+  // can spell one place in two ways.
   const entries = Object.entries(resources).filter(([, config]) => isObject(config))
   const marked = (address) => address.search(MARK) >= 0
   const found =
-    entries.find(([address]) => !marked(address) && placeOf(address) === place) ??
-    entries.find(([address]) => marked(address) && patternOf(address, place)?.test(place))
+    entries.findLast(([address]) => !marked(address) && placeOf(address) === place) ??
+    entries.findLast(([address]) => marked(address) && patternOf(address, place)?.test(place))
   if (!found) {
     return null
   }
@@ -807,14 +810,16 @@ export function panelConfig(shared, own) {
  */
 export function mergeConfig(...configs) {
   const known = configs.map((config) => {
-    const unknown = Object.keys(config || {}).filter((key) => !(key in DEFAULTS))
+    const unknown = Object.keys(config || {}).filter((key) => !Object.hasOwn(DEFAULTS, key))
     if (!unknown.length) {
       return config
     }
 
     unknown.forEach((key) => console.warn(`data-panels: unknown option "${key}"`))
 
-    return Object.fromEntries(Object.entries(config).filter(([key]) => key in DEFAULTS))
+    return Object.fromEntries(
+      Object.entries(config).filter(([key]) => Object.hasOwn(DEFAULTS, key)),
+    )
   })
   const merged = { ...DEFAULTS, ...layerConfig(DEFAULTS, ...known) }
 

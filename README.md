@@ -158,7 +158,8 @@ of a field goes on part by part too.
 
 An address matches with no query, and with no slash at its end. An address of the origin of
 the page is a path (`/api/users`). For another origin, give the full URL. An address with no
-`{…}` mark goes before one with a mark.
+`{…}` mark goes before one with a mark. When two entries match one place, the later one wins,
+so the `resources` of a panel go over those of `defaults`.
 
 `resources` is an option of a panel too. There it adds to the registry of `defaults`, for that
 panel and for the panels that it makes.

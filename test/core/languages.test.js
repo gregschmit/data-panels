@@ -32,9 +32,10 @@ function argumentsAt(source, start) {
     const char = source[i]
     if (`"'\``.includes(char)) {
       let end = i + 1
-      while (source[end] !== char) {
+      while (end < source.length && source[end] !== char) {
         end += source[end] === "\\" ? 2 : 1
       }
+      assert.ok(end < source.length, "a text with no end")
       list[list.length - 1] += source.slice(i, end + 1)
       i = end
     } else if (char === "," && depth === 0) {
@@ -58,6 +59,9 @@ function literals(argument, where) {
   const choice = parts.findIndex((part, i) => i % 2 === 0 && /\?(?!\.)/.test(part))
   const found = parts.filter((part, i) => i % 2 === 1 && i > choice).map((part) => JSON.parse(part))
   assert.ok(found.length || HANDED_ON.includes(argument), `${where}: no text in (${argument})`)
+  // A text in other quotes would have no entry in the tables, and no test would say so.
+  const rest = parts.filter((part, i) => i % 2 === 0).join("")
+  assert.ok(!/['`]/.test(rest), `${where}: a text must be in double quotes`)
 
   return found
 }

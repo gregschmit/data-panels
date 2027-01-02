@@ -90,9 +90,9 @@ export default {
   "Deleted {count} records.": ({ count }) =>
     count < 2 ? `${count} enregistrement supprimé.` : `${count} enregistrements supprimés.`,
   "Deleted {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Supprimés : ${done} sur ${count}. ${error}`,
+    `Suppression : ${done} sur ${count}. ${error}`,
   "Done for {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Traité : ${done} sur ${records(count)}. ${error}`,
+    `Traitement : ${done} sur ${records(count)}. ${error}`,
   "The records changed, so nothing was done.":
     "Les enregistrements ont changé : aucune action n’a été effectuée.",
   "The list changed during the export. Records can be missing from the file.":
