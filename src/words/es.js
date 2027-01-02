@@ -1,5 +1,6 @@
 // The words of a panel in Spanish. See "Words and locale" in the README.
 
+/** @param {number} count */
 const records = (count) => (count === 1 ? "1 registro" : `${count} registros`)
 
 export default {
@@ -85,7 +86,8 @@ export default {
   "Nothing loaded.": "No se ha cargado nada.",
   "{shown} total": "{shown} en total",
   "{shown} of {count} total": "{shown} de {count} en total",
-  "{count} selected": ({ count }) => (count === 1 ? "1 seleccionado" : `${count} seleccionados`),
+  "{count} selected": (/** @type {{count: number}} */ { count }) =>
+    count === 1 ? "1 seleccionado" : `${count} seleccionados`,
   "+{count} more": "+{count} más",
   "To be removed when you save.": "Se quitará al guardar.",
   "Reconnecting…": "Reconectando…",
@@ -95,14 +97,16 @@ export default {
 
   // Questions and results.
   "Are you sure you want to delete this record?": "¿Seguro que quiere eliminar este registro?",
-  "Are you sure you want to delete {count} records?": ({ count }) =>
+  "Are you sure you want to delete {count} records?": (/** @type {{count: number}} */ { count }) =>
     `¿Seguro que quiere eliminar ${records(count)}?`,
-  "Deleted {count} records.": ({ count }) =>
+  "Deleted {count} records.": (/** @type {{count: number}} */ { count }) =>
     count === 1 ? "Se eliminó 1 registro." : `Se eliminaron ${count} registros.`,
-  "Deleted {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Eliminados: ${done} de ${count}. ${error}`,
-  "Done for {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Completado para ${done} de ${records(count)}. ${error}`,
+  "Deleted {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Eliminados: ${done} de ${count}. ${error}`,
+  "Done for {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Completado para ${done} de ${records(count)}. ${error}`,
   "The records changed, so nothing was done.":
     "Los registros cambiaron, por lo que no se realizó ninguna acción.",
   "The list changed during the export. Records can be missing from the file.":

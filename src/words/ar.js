@@ -3,8 +3,12 @@
 
 const forms = new Intl.PluralRules("ar")
 
-// A number of records, after a word such as "حذف". Arabic has a form for one, for two, for 3 to
-// 10, and for 11 to 99.
+/**
+ * A number of records, after a word such as "حذف". Arabic has a form for one, for two, for 3 to
+ * 10, and for 11 to 99.
+ *
+ * @param {number} count
+ */
 function records(count) {
   return {
     zero: "0 سجلات",
@@ -108,9 +112,10 @@ export default {
 
   // Questions and results.
   "Are you sure you want to delete this record?": "هل أنت متأكد من حذف هذا السجل؟",
-  "Are you sure you want to delete {count} records?": ({ count }) =>
+  "Are you sure you want to delete {count} records?": (/** @type {{count: number}} */ { count }) =>
     `هل أنت متأكد من حذف ${records(count)}؟`,
-  "Deleted {count} records.": ({ count }) => `تم حذف ${records(count)}.`,
+  "Deleted {count} records.": (/** @type {{count: number}} */ { count }) =>
+    `تم حذف ${records(count)}.`,
   "Deleted {done} of {count} records. {error}": "تم حذف {done} من {count}. {error}",
   "Done for {done} of {count} records. {error}": "تم التنفيذ على {done} من {count}. {error}",
   "The records changed, so nothing was done.": "تغيّرت السجلات، لذا لم يُنفَّذ أي إجراء.",

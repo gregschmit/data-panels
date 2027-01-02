@@ -1,5 +1,6 @@
 // The words of a panel in Portuguese, as Brazil writes it. See "Words and locale" in the README.
 
+/** @param {number} count */
 const records = (count) => (count === 1 ? "1 registro" : `${count} registros`)
 
 export default {
@@ -85,7 +86,8 @@ export default {
   "Nothing loaded.": "Nada foi carregado.",
   "{shown} total": "{shown} no total",
   "{shown} of {count} total": "{shown} de {count} no total",
-  "{count} selected": ({ count }) => (count === 1 ? "1 selecionado" : `${count} selecionados`),
+  "{count} selected": (/** @type {{count: number}} */ { count }) =>
+    count === 1 ? "1 selecionado" : `${count} selecionados`,
   "+{count} more": "e mais {count}",
   "To be removed when you save.": "Será removido ao salvar.",
   "Reconnecting…": "Reconectando…",
@@ -96,14 +98,16 @@ export default {
   // Questions and results.
   "Are you sure you want to delete this record?":
     "Tem certeza de que deseja excluir este registro?",
-  "Are you sure you want to delete {count} records?": ({ count }) =>
+  "Are you sure you want to delete {count} records?": (/** @type {{count: number}} */ { count }) =>
     `Tem certeza de que deseja excluir ${records(count)}?`,
-  "Deleted {count} records.": ({ count }) =>
+  "Deleted {count} records.": (/** @type {{count: number}} */ { count }) =>
     count === 1 ? "1 registro excluído." : `${count} registros excluídos.`,
-  "Deleted {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Excluídos: ${done} de ${count}. ${error}`,
-  "Done for {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Concluído para ${done} de ${records(count)}. ${error}`,
+  "Deleted {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Excluídos: ${done} de ${count}. ${error}`,
+  "Done for {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Concluído para ${done} de ${records(count)}. ${error}`,
   "The records changed, so nothing was done.":
     "Os registros mudaram, portanto nenhuma ação foi executada.",
   "The list changed during the export. Records can be missing from the file.":

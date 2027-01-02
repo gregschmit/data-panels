@@ -1,6 +1,10 @@
 // The words of a panel in French. See "Words and locale" in the README.
 
-// French has the singular for 0 and for 1.
+/**
+ * French has the singular for 0 and for 1.
+ *
+ * @param {number} count
+ */
 const records = (count) => (count < 2 ? `${count} enregistrement` : `${count} enregistrements`)
 
 export default {
@@ -86,8 +90,10 @@ export default {
   "Nothing loaded.": "Rien n’a été chargé.",
   "{shown} total": "{shown} au total",
   "{shown} of {count} total": "{shown} sur {count} au total",
-  "{count} selected": ({ count }) => (count < 2 ? `${count} sélectionné` : `${count} sélectionnés`),
-  "+{count} more": ({ count }) => (count < 2 ? `+${count} autre` : `+${count} autres`),
+  "{count} selected": (/** @type {{count: number}} */ { count }) =>
+    count < 2 ? `${count} sélectionné` : `${count} sélectionnés`,
+  "+{count} more": (/** @type {{count: number}} */ { count }) =>
+    count < 2 ? `+${count} autre` : `+${count} autres`,
   "To be removed when you save.": "Sera retiré à l’enregistrement.",
   "Reconnecting…": "Reconnexion…",
   "Connected again.": "Connexion rétablie.",
@@ -97,14 +103,16 @@ export default {
   // Questions and results.
   "Are you sure you want to delete this record?":
     "Voulez-vous vraiment supprimer cet enregistrement ?",
-  "Are you sure you want to delete {count} records?": ({ count }) =>
+  "Are you sure you want to delete {count} records?": (/** @type {{count: number}} */ { count }) =>
     `Voulez-vous vraiment supprimer ${records(count)} ?`,
-  "Deleted {count} records.": ({ count }) =>
+  "Deleted {count} records.": (/** @type {{count: number}} */ { count }) =>
     count < 2 ? `${count} enregistrement supprimé.` : `${count} enregistrements supprimés.`,
-  "Deleted {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Suppression : ${done} sur ${count}. ${error}`,
-  "Done for {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Traitement : ${done} sur ${records(count)}. ${error}`,
+  "Deleted {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Suppression : ${done} sur ${count}. ${error}`,
+  "Done for {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Traitement : ${done} sur ${records(count)}. ${error}`,
   "The records changed, so nothing was done.":
     "Les enregistrements ont changé : aucune action n’a été effectuée.",
   "The list changed during the export. Records can be missing from the file.":

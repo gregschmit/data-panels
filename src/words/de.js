@@ -1,7 +1,12 @@
 // The words of a panel in German. See "Words and locale" in the README.
 
+/** @param {number} count */
 const records = (count) => (count === 1 ? "1 Datensatz" : `${count} Datensätze`)
-// After "von".
+/**
+ * After "von".
+ *
+ * @param {number} count
+ */
 const ofRecords = (count) => (count === 1 ? "1 Datensatz" : `${count} Datensätzen`)
 
 export default {
@@ -97,13 +102,16 @@ export default {
 
   // Questions and results.
   "Are you sure you want to delete this record?": "Möchten Sie diesen Datensatz wirklich löschen?",
-  "Are you sure you want to delete {count} records?": ({ count }) =>
+  "Are you sure you want to delete {count} records?": (/** @type {{count: number}} */ { count }) =>
     `Möchten Sie ${records(count)} wirklich löschen?`,
-  "Deleted {count} records.": ({ count }) => `${records(count)} gelöscht.`,
-  "Deleted {done} of {count} records. {error}": ({ done, count, error }) =>
-    `${done} von ${ofRecords(count)} gelöscht. ${error}`,
-  "Done for {done} of {count} records. {error}": ({ done, count, error }) =>
-    `Für ${done} von ${ofRecords(count)} erledigt. ${error}`,
+  "Deleted {count} records.": (/** @type {{count: number}} */ { count }) =>
+    `${records(count)} gelöscht.`,
+  "Deleted {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `${done} von ${ofRecords(count)} gelöscht. ${error}`,
+  "Done for {done} of {count} records. {error}": (
+    /** @type {{done: number, count: number, error: string}} */ { done, count, error },
+  ) => `Für ${done} von ${ofRecords(count)} erledigt. ${error}`,
   "The records changed, so nothing was done.":
     "Die Datensätze haben sich geändert; es wurde keine Aktion ausgeführt.",
   "The list changed during the export. Records can be missing from the file.":
