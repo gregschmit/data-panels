@@ -276,6 +276,30 @@ test("stays whole for text that is deep", () => {
   assert.match(markdownToHtml("[a](" + "(".repeat(30) + ")".repeat(30) + ")"), /^<p><a href=/)
 })
 
+test("gives a short row of a table the cells that it does not have, to a limit", () => {
+  assert.equal(
+    html("| a | b | c |\n|---|---|---|\n| 1 |\n| 1 | 2 | 3 | 4 |"),
+    "<table><thead><tr><th>a</th><th>b</th><th>c</th></tr></thead>" +
+      "<tbody><tr><td>1</td><td></td><td></td></tr><tr><td>1</td><td>2</td><td>3</td></tr>" +
+      "</tbody></table>",
+  )
+
+  // A table with a real text has each cell: ten columns, and rows with one cell less.
+  const head = `|${"a|".repeat(10)}\n|${"-|".repeat(10)}\n`
+  const full = markdownToHtml(head + `|${"b|".repeat(9)}\n`.repeat(500))
+  assert.equal(full.split("<td>").length - 1, 5000)
+
+  // Rows of one cell below a heading of a hundred: the first rows are whole, the last are not.
+  const wide = `|${"a|".repeat(100)}\n|${"-|".repeat(100)}\n`
+  const rows = markdownToHtml(wide + "b\n".repeat(50))
+    .split("<tr>")
+    .slice(2)
+    .map((row) => row.split("<td>").length - 1)
+  assert.deepEqual(rows.slice(0, 4), [100, 100, 62, 2])
+  assert.deepEqual(rows.slice(4, 8), [2, 2, 2, 2])
+  assert.equal(rows.length, 50)
+})
+
 test("reads a hostile text in a time that goes with its length", () => {
   const SIZE = 60_000
   const fill = (part) => part.repeat(Math.ceil(SIZE / part.length))
@@ -294,6 +318,8 @@ test("reads a hostile text in a time that goes with its length", () => {
     fill("*a_b~~c"),
     fill("`a"),
     "`".repeat(SIZE) + "a",
+    // Runs of backticks of every length: a search for each length must not read the text.
+    Array.from({ length: 340 }, (_, k) => "`".repeat(k + 1) + "a").join(""),
     fill("<a@"),
     fill("<http://a"),
     fill("&a"),
@@ -319,10 +345,16 @@ test("reads a hostile text in a time that goes with its length", () => {
     "| a |\n|---|\n" + fill("| b |\n"),
     fill("a\r\n"),
   ]
+  // A heading of many columns, then rows of one cell.
+  const wide = 8000
+  const sparse = ["|" + "a|".repeat(wide), "|" + "-|".repeat(wide), ...Array(2000).fill("a")]
+  texts.push(sparse.join("\n"))
   for (const text of texts) {
     const start = performance.now()
-    markdownToHtml(text)
+    const result = markdownToHtml(text)
     const time = performance.now() - start
+    // The result is some times as long as the text, not its square.
+    assert.ok(result.length < text.length * 40, `${JSON.stringify(text.slice(0, 24))}…: length`)
     // Each of these takes some milliseconds. A text that is read again at each of its marks
     // takes seconds.
     assert.ok(time < 1000, `${JSON.stringify(text.slice(0, 24))}…: ${Math.round(time)} ms`)
@@ -341,6 +373,15 @@ test("lets a line with no mark go on only with a paragraph of a quote or of an i
   assert.equal(
     html("> ```\n> code\n> ```\nOutside"),
     "<blockquote><pre><code>code</code></pre></blockquote><p>Outside</p>",
+  )
+  // A line of the code that starts as an item does not end the code.
+  assert.equal(
+    html("> ~~~\n> - ~~~\n> more\nOutside"),
+    "<blockquote><pre><code>- ~~~more</code></pre></blockquote><p>Outside</p>",
+  )
+  assert.equal(
+    html("> - ~~~\n>   > ~~~\n>   ~~~\n> text\nmore"),
+    "<blockquote><ul><li><pre><code>&gt; ~~~</code></pre></li></ul><p>textmore</p></blockquote>",
   )
   // A block of code that has no end in the quote ends with the quote.
   assert.equal(

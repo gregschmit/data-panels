@@ -97,27 +97,39 @@ function headingText(text) {
   return trimmed.slice(0, end).trimEnd()
 }
 
-// The index of the run of backticks that closes a span of code, or -1. `none` keeps, by the
-// length of the run, where a search found nothing: a later search finds nothing too.
-function closingTicks(source, from, length, none) {
-  if (from >= (none[length] ?? Infinity)) {
-    return -1
+// Where the runs of backticks of a text start, by the length of the run. One reading of the
+// text finds them all: a search for each length would read a hostile text many times.
+function tickRuns(source) {
+  const runs = new Map()
+  for (let i = source.indexOf("`"); i !== -1; i = source.indexOf("`", i)) {
+    const length = matchAt(TICKS, source, i)[0].length
+    if (!runs.has(length)) {
+      runs.set(length, [])
+    }
+    runs.get(length).push(i)
+    i += length
   }
 
-  for (let i = from; i < source.length; i++) {
-    if (source[i] !== "`") {
-      continue
-    }
+  return runs
+}
 
-    const run = matchAt(TICKS, source, i)[0].length
-    if (run === length) {
-      return i
+// The index of the run of backticks that closes a span of code, or -1.
+function closingTicks(source, from, length, scan) {
+  scan.ticks ??= tickRuns(source)
+  const starts = scan.ticks.get(length) ?? []
+  // The first run of this length that starts at `from` or after it.
+  let low = 0
+  let high = starts.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (starts[middle] < from) {
+      low = middle + 1
+    } else {
+      high = middle
     }
-    i += run - 1
   }
-  none[length] = from
 
-  return -1
+  return low < starts.length ? starts[low] : -1
 }
 
 const unescape = (text) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1")
@@ -128,6 +140,8 @@ const MAX_PARENS = 32
 const MAX_LINKS = 8
 // Emphasis in emphasis, as deep as this.
 const MAX_EMPHASIS = 32
+// The empty cells that a table can get, above the count of the cells that its text has.
+const MAX_PADDING = 256
 
 /**
  * What a search in a text found, for the searches after it. A hostile text can start many
@@ -140,8 +154,9 @@ function scanOf(source) {
     // By the index of a bracket that opens: the index of the bracket that closes it, -1 for
     // none, or UNKNOWN.
     close: new Int32Array(source.length).fill(UNKNOWN),
-    // By the length of a run of backticks: from where no run of that length closes a span.
-    ticks: {},
+    // By the length of a run of backticks: where the runs of that length start. Null until a
+    // search needs them.
+    ticks: /** @type {Map<number, number[]>|null} */ (null),
     // By a mark that ends a title: the last search for it, `{ from, end }`.
     titles: {},
   }
@@ -163,7 +178,7 @@ function closingBracket(source, open, scan) {
       i++
     } else if (char === "`") {
       const run = matchAt(TICKS, source, i)[0].length
-      const end = closingTicks(source, i + run, run, scan.ticks)
+      const end = closingTicks(source, i + run, run, scan)
       i = end === -1 ? i + run - 1 : end + run - 1
     } else if (char === "[") {
       opened.push(i)
@@ -336,7 +351,7 @@ function tokenize(source, links, depth = 0) {
       }
     } else if (char === "`") {
       const run = matchAt(TICKS, source, i)[0]
-      const close = closingTicks(source, i + run.length, run.length, scan.ticks)
+      const close = closingTicks(source, i + run.length, run.length, scan)
       if (close === -1) {
         text += run
         i += run.length
@@ -620,21 +635,31 @@ const indentOf = (line) => line.length - line.trimStart().length
 // The pattern of the line that ends a block of code.
 const fenceEnd = (marks) => new RegExp(`^ {0,3}${marks[0]}{${marks.length},}[ \\t]*$`)
 
-// The text of a line after the marks of the quotes and of the items that it is in.
+/**
+ * The text of a line after the marks of the quotes and of the items that it is in.
+ *
+ * @param {string} line
+ * @returns {{text: string, quotes: number, items: number}}  With the count of the marks of
+ *   each kind that the line had.
+ */
 function unmarked(line) {
   let text = line
-  for (let level = 0; level < MAX_DEPTH && !RULE.test(text); level++) {
+  let quotes = 0
+  let items = 0
+  while (quotes + items < MAX_DEPTH && !RULE.test(text)) {
     const item = ITEM.exec(text)
     if (item) {
       text = item[4]
+      items++
     } else if (QUOTE.test(text)) {
       text = text.replace(QUOTE, "")
+      quotes++
     } else {
       break
     }
   }
 
-  return text
+  return { text, quotes, items }
 }
 
 /**
@@ -644,19 +669,29 @@ function unmarked(line) {
  */
 function follower() {
   let closes = null
+  // The marks that the line which opened the block of code had.
+  let open = { quotes: 0, items: 0 }
   const state = {
     // True when the last line is the text of a paragraph.
     paragraph: false,
     push(line) {
-      const text = unmarked(line)
       if (closes) {
-        closes = closes.test(text) ? null : closes
+        // A line of the code can start as a quote or as an item does. Only the marks of the
+        // quotes that the block is in are no part of the code: each line of a quote has its
+        // mark again. A line of an item has spaces in the place of the mark.
+        let text = open.items ? line.trimStart() : line
+        for (let k = 0; k < open.quotes && QUOTE.test(text); k++) {
+          text = text.replace(QUOTE, "")
+        }
+        closes = closes.test(open.items ? text.trimStart() : text) ? null : closes
         state.paragraph = false
         return
       }
 
+      const { text, ...marks } = unmarked(line)
       const fence = fenceOf(text)
       closes = fence ? fenceEnd(fence.marks) : null
+      open = marks
       state.paragraph =
         !fence &&
         Boolean(text.trim()) &&
@@ -678,9 +713,16 @@ function readTable(lines, start) {
 
     return left && right ? "center" : right ? "right" : left ? "left" : null
   })
+  // A row with fewer cells than the heading gets empty cells, as many as the table has
+  // cells to spare: a few rows of one cell below a heading of thousands would give a table
+  // far larger than its text.
+  let spare = MAX_PADDING
   const row = (line, tag) => {
-    const given = cells(line)
-    const list = align.map((side, k) => {
+    const given = cells(line).slice(0, align.length)
+    spare += given.length
+    const count = Math.min(align.length, given.length + spare)
+    spare -= count - given.length
+    const list = align.slice(0, count).map((side, k) => {
       const attribute = side ? ` align="${side}"` : ""
 
       return `<${tag}${attribute}>${inline(given[k] ?? "")}</${tag}>`
