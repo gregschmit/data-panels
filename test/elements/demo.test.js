@@ -33,9 +33,12 @@ const IMPORTS = {
 // The editors of other projects are not in the repository: `scripts/editors.js` collects them.
 const EDITORS = "dev/vendor/editors/"
 const COLLECTED = existsSync(new URL(`${EDITORS}ready.json`, ROOT))
+const PLACES = [...Object.keys(BUNDLES), ...COPIES.map(([, place]) => place)]
 const collects = (name) =>
   Object.hasOwn(BUNDLES, name) ||
-  COPIES.some(([, place]) => name === place || name.startsWith(`${place}/`))
+  COPIES.some(([, place]) => name === place || name.startsWith(`${place}/`)) ||
+  // The folder of each editor has the licenses of its packages.
+  PLACES.some((place) => name === `${place.split("/")[0]}/LICENSES.txt`)
 
 test("has an entry of the menu for each page of examples, and a page for each entry", async () => {
   const files = (await readdir(new URL("examples/", DEV))).map((name) => `examples/${name}`)

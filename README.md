@@ -1192,7 +1192,8 @@ demo makes each answer of the API late, to show the panels with a slow API.
 
 One page of the demo shows editors of other projects (Trix, Lexxy, TinyMCE, Quill, CodeMirror,
 Lexical). They are development dependencies, and the package has none of them. The first
-`npm run dev` collects their files in `dev/vendor/editors`, which is not in git. `lexical` and
+`npm run dev` collects their files in `dev/vendor/editors`, which is not in git, and writes the
+licenses of their packages in a `LICENSES.txt` in each folder. `lexical` and
 its parts have the exact version that Lexxy uses, because two copies of Lexical in one page do
 not work together.
 

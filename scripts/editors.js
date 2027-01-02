@@ -3,27 +3,41 @@
 // page of an application loads the editor that it wants, in the way of that editor.
 //
 // An editor with a script for a page is copied as it is. An editor that comes only as modules
-// for a bundler is made into one file.
+// for a bundler is made into one file. Each folder gets a LICENSES.txt with the licenses of
+// the packages that its files come from.
 //
 // Usage: node scripts/editors.js [directory]
 
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { build } from "esbuild"
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url))
 const MODULES = join(ROOT, "node_modules")
+// The directory of the demo. It is not in git, and only this script writes it.
+const OWN = join(ROOT, "dev", "vendor", "editors")
 
 // Files and folders to copy, from `node_modules` to the directory of the editors.
 export const COPIES = [
   ["trix/dist/trix.umd.min.js", "trix/trix.js"],
   ["trix/dist/trix.css", "trix/trix.css"],
   ["quill/dist/quill.js", "quill/quill.js"],
+  // The script names this file for its licenses.
+  ["quill/dist/quill.js.LICENSE.txt", "quill/quill.js.LICENSE.txt"],
   ["quill/dist/quill.snow.css", "quill/quill.snow.css"],
   ["tinymce/tinymce.min.js", "tinymce/tinymce.min.js"],
   ["tinymce/license.md", "tinymce/license.md"],
+  ["tinymce/notices.txt", "tinymce/notices.txt"],
   ["tinymce/themes", "tinymce/themes"],
   ["tinymce/models", "tinymce/models"],
   ["tinymce/icons", "tinymce/icons"],
@@ -51,10 +65,54 @@ export const BUNDLES = {
   ].join("\n"),
 }
 
+// The packages of the files that are copied, by the folder of the editor.
+const COPIED = { trix: ["trix"], quill: ["quill"], tinymce: ["tinymce"] }
+
+// The license of a package: what its package.json says, and the text of its license files.
+function licenseOf(directory) {
+  const { name, version, license } = JSON.parse(
+    readFileSync(join(directory, "package.json"), "utf8"),
+  )
+  const texts = readdirSync(directory)
+    .filter((file) => /^(?:licen[cs]e|copying|notice)/i.test(file))
+    .map((file) => readFileSync(join(directory, file), "utf8").trim())
+
+  return [`${name} ${version}: ${license || "no license in its package.json"}`, ...texts].join(
+    "\n\n",
+  )
+}
+
+// The directories of the packages that a bundle has files of.
+function packagesOf(metafile) {
+  const found = new Set()
+  for (const path of Object.keys(metafile.inputs)) {
+    const at = path.lastIndexOf("node_modules/")
+    if (at < 0) {
+      continue
+    }
+    const start = at + "node_modules/".length
+    const parts = path.slice(start).split("/")
+    const name = parts[0].startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]
+    found.add(path.slice(0, start) + name)
+  }
+
+  return [...found].sort()
+}
+
+function writeLicenses(folder, directories) {
+  const rule = `\n\n${"-".repeat(72)}\n\n`
+  writeFileSync(join(folder, "LICENSES.txt"), directories.map(licenseOf).join(rule) + "\n")
+}
+
 /**
  * @param {string} [to]  The directory to write. It is made empty first.
  */
-export async function collectEditors(to = join(ROOT, "dev", "vendor", "editors")) {
+export async function collectEditors(to = OWN) {
+  // Only a directory that this script wrote is made empty.
+  const written = to === OWN || existsSync(join(to, "ready.json"))
+  if (!written && existsSync(to) && readdirSync(to).length) {
+    throw new Error(`${to} has files that this script did not write. Give an empty directory.`)
+  }
   rmSync(to, { recursive: true, force: true })
   mkdirSync(to, { recursive: true })
 
@@ -68,18 +126,32 @@ export async function collectEditors(to = join(ROOT, "dev", "vendor", "editors")
     })
   }
 
+  for (const [folder, names] of Object.entries(COPIED)) {
+    writeLicenses(
+      join(to, folder),
+      names.map((name) => join(MODULES, name)),
+    )
+  }
+
   for (const [place, contents] of Object.entries(BUNDLES)) {
-    await build({
+    const result = await build({
+      absWorkingDir: ROOT,
       stdin: { contents, resolveDir: ROOT, loader: "js" },
       outfile: join(to, place),
       bundle: true,
       format: "esm",
       minify: true,
-      legalComments: "none",
+      // The notices of the authors stay, at the end of the file.
+      legalComments: "eof",
+      metafile: true,
       logLevel: "warning",
       // Lexxy loads this only to send a file to Active Storage, which the demo does not have.
       external: ["@rails/activestorage"],
     })
+    writeLicenses(
+      dirname(join(to, place)),
+      packagesOf(result.metafile).map((directory) => join(ROOT, directory)),
+    )
   }
 
   // The mark of a complete directory: the development server looks for it.
