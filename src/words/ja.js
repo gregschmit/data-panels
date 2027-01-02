@@ -84,6 +84,10 @@ export default {
   "Quote": "引用",
   "Code": "コード",
   "Preview": "プレビュー",
+  "Visual": "ビジュアル",
+  "Address of the link": "リンクのアドレス",
+  "This text has parts that the visual editor cannot keep. Change it as text.":
+    "このテキストには、ビジュアルエディターで保持できない部分があります。テキストとして編集してください。",
 
   // What the panel says of its state.
   "Loading": "読み込み中",

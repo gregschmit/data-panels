@@ -951,12 +951,46 @@ export function markdownToHtml(text) {
     return ""
   }
 
-  const lines = String(text)
+  return renderBlocks(parseBlocks(linesOf(text), 0))
+}
+
+const linesOf = (text) =>
+  String(text)
     .replace(/\r\n?/g, "\n")
     .replaceAll("\0", "\uFFFD")
     .split("\n")
     // A tab before the text of a line is four spaces.
     .map((line) => line.replace(/^[ \t]+/, (space) => space.replace(/\t/g, "    ")))
 
-  return renderBlocks(parseBlocks(lines, 0))
+/**
+ * The parts of a Markdown text: each block that is not in another block, as the text has it.
+ * An editor can change one block and keep the text of the others.
+ *
+ * @param {*} text
+ * @returns {Array<{text: string, gap: string}>}  `gap`: what the text has between the block
+ *   and the next block.
+ */
+export function markdownBlocks(text) {
+  if (text === null || text === undefined) {
+    return []
+  }
+
+  const lines = linesOf(text)
+  const nodes = parseBlocks(lines, 0)
+
+  return nodes.map((node, i) => {
+    const next = nodes[i + 1]?.start ?? lines.length
+    let end = next
+    while (end > node.start + 1 && !lines[end - 1].trim()) {
+      end--
+    }
+
+    return {
+      text: lines.slice(node.start, end).join("\n"),
+      gap: `\n${lines
+        .slice(end, next)
+        .map((line) => `${line}\n`)
+        .join("")}`,
+    }
+  })
 }

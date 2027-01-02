@@ -1386,6 +1386,40 @@ const CSS = `
     min-height: 8em;
     padding: 0.55em 0.7em;
   }
+  /* In the visual mode the user writes in the view. With the spaces of the text kept, the
+     browser writes each space that the user types as a plain space. */
+  data-panel .dp-editor-preview[contenteditable="true"] {
+    cursor: text;
+    white-space: pre-wrap;
+    border-end-start-radius: var(--_dp-radius);
+    border-end-end-radius: var(--_dp-radius);
+  }
+  /* The address of a link, and the reason that a text does not change in the visual mode. */
+  data-panel .dp-editor-link,
+  data-panel .dp-editor-note {
+    margin: 0;
+    padding: 0.3em;
+    border-block-end: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-editor-link {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+  }
+  data-panel .dp-editor-link > .dp-control {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  data-panel .dp-editor-link > .dp-btn {
+    flex: none;
+    justify-content: center;
+    min-width: 2em;
+    min-height: 2em;
+  }
+  data-panel .dp-editor-note {
+    padding-inline: 0.7em;
+    font-size: 0.9em;
+  }
   data-panel .dp-invalid .dp-editor:not(.dp-editor-mounted),
   data-panel .dp-invalid .dp-editor-host {
     outline: 1px solid var(--_dp-danger);
@@ -1407,6 +1441,7 @@ const CSS = `
   /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
   @media (pointer: coarse) {
     data-panel .dp-editor > .dp-editor-input,
+    data-panel .dp-editor-preview[contenteditable="true"],
     data-panel .dp-editor-host > [contenteditable].dp-control {
       font-size: max(1em, 16px);
     }

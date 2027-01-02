@@ -86,6 +86,10 @@ export default {
   "Quote": "Citação",
   "Code": "Código",
   "Preview": "Pré-visualização",
+  "Visual": "Visual",
+  "Address of the link": "Endereço do link",
+  "This text has parts that the visual editor cannot keep. Change it as text.":
+    "Este texto tem partes que o editor visual não consegue manter. Altere-o como texto.",
 
   // What the panel says of its state.
   "Loading": "Carregando",

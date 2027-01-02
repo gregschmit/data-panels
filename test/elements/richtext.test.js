@@ -49,6 +49,8 @@ const apply = (value, part, edit) => {
   return [next, next.slice(a, b)]
 }
 const config = { src: "/api/articles", listFields: ["title", "body", "notes"] }
+// The editor with a preview only: the user changes the text as the API stores it.
+const textOnly = { ...config, fieldConfig: { body: { visual: false } } }
 // The last request that changed a record: the list loads again after it.
 const saved = () => mock.calls.findLast((call) => call.method !== "GET")
 const savedAs = () => `${saved().method} ${saved().path}`
@@ -395,9 +397,10 @@ test("has an editor for a rich text field in the form", async () => {
       ["Numbered list", -1],
       ["Quote", -1],
       ["Code", -1],
-      ["Preview", -1],
+      ["Visual", -1],
     ],
   )
+  none(body.querySelector("[data-action=preview]"))
 })
 
 test("changes the text with the buttons of the editor, and saves it", async () => {
@@ -496,7 +499,7 @@ test("goes from button to button of the bar with the arrow keys", async () => {
 })
 
 test("shows a preview of the text, and goes back to the text", async () => {
-  const panel = await mount("/api/articles", config)
+  const panel = await mount("/api/articles", textOnly)
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
@@ -505,9 +508,14 @@ test("shows a preview of the text, and goes back to the text", async () => {
   const toggle = body.querySelector("[data-action=preview]")
   input.value = "# Title\n\n<script>alert(1)</script> [x](javascript:alert(2))"
   assert.ok(preview.hidden)
+  assert.equal(text(toggle), "Preview")
+  none(body.querySelector(".dp-editor-link"), "no row for a link: the preview does not change")
+  none(preview.getAttribute("role"))
 
   toggle.click()
   assert.equal(toggle.getAttribute("aria-pressed"), "true")
+  assert.equal(body.dataset.mode, "preview")
+  assert.notEqual(preview.contentEditable, "true")
   assert.ok(input.hidden)
   assert.ok(!preview.hidden)
   assert.equal(text(preview.querySelector("h1")), "Title")
@@ -535,7 +543,7 @@ test("shows a preview of the text, and goes back to the text", async () => {
 })
 
 test("keeps one button of the bar for the Tab key, also in the preview", async () => {
-  const panel = await mount("/api/articles", config)
+  const panel = await mount("/api/articles", textOnly)
   const stops = (editor) =>
     [...editor.querySelectorAll("[role=toolbar] button")]
       .filter((button) => button.tabIndex === 0 && !button.disabled)
@@ -555,7 +563,7 @@ test("keeps one button of the bar for the Tab key, also in the preview", async (
 
 test("shows the new text of the record in a preview that the user did not touch", async () => {
   mock.api = createMockApi()
-  const panel = await mount("/api/articles", config)
+  const panel = await mount("/api/articles", textOnly)
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
@@ -579,7 +587,7 @@ test("shows the new text of the record in a preview that the user did not touch"
 test("leaves the preview when the browser refuses the text", async () => {
   const panel = await mount("/api/articles", {
     ...config,
-    fieldConfig: { body: { inputOptions: { required: true } } },
+    fieldConfig: { body: { visual: false, inputOptions: { required: true } } },
   })
 
   await click(panel, rows(panel)[0], "Edit")

@@ -85,6 +85,10 @@ export default {
   "Quote": "引用",
   "Code": "代码",
   "Preview": "预览",
+  "Visual": "可视化",
+  "Address of the link": "链接地址",
+  "This text has parts that the visual editor cannot keep. Change it as text.":
+    "此文本包含可视化编辑器无法保留的部分。请以文本方式修改。",
 
   // What the panel says of its state.
   "Loading": "加载中",

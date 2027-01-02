@@ -74,14 +74,23 @@ const ATTRIBUTES = {
   details: { open: anyText },
 }
 
+// Attributes that say nothing to this page, which sets them itself or does not read them.
+// The text that an editor writes back keeps them.
+const STORED = {
+  a: { rel: anyText, target: oneOf("_blank", "_self", "_parent", "_top") },
+  img: { loading: oneOf("lazy", "eager") },
+}
+
 // Elements in elements, as deep as this. The text of a deeper one stays, with no elements.
 const MAX_DEPTH = 64
 
 /**
  * @param {Element} source
+ * @param {boolean} page  True for content that the page shows. False for content that goes
+ *   back to the API: it gets nothing that the source does not have.
  * @returns {HTMLElement|null}  Null: the element is left out, and its content stays.
  */
-function cleanElement(source) {
+function cleanElement(source, page) {
   const tag = source.localName
   if (!ELEMENTS.has(tag)) {
     return null
@@ -95,30 +104,31 @@ function cleanElement(source) {
 
     const box = document.createElement("input")
     box.type = "checkbox"
-    box.disabled = true
+    box.disabled = page || source.hasAttribute("disabled")
     box.defaultChecked = source.hasAttribute("checked")
     return box
   }
 
   const element = document.createElement(RENAMED[tag] ?? tag)
-  for (const [name, permits] of Object.entries({ ...ATTRIBUTES["*"], ...ATTRIBUTES[tag] })) {
+  const permitted = { ...ATTRIBUTES["*"], ...ATTRIBUTES[tag], ...(page ? null : STORED[tag]) }
+  for (const [name, permits] of Object.entries(permitted)) {
     const value = source.getAttribute(name)
     if (value !== null && permits(value)) {
       element.setAttribute(name, value)
     }
   }
-  if (tag === "a" && element.hasAttribute("href")) {
+  if (page && tag === "a" && element.hasAttribute("href")) {
     // The page of the link learns nothing of this page.
     element.setAttribute("rel", "noopener noreferrer")
   }
-  if (tag === "img") {
+  if (page && tag === "img") {
     element.setAttribute("loading", "lazy")
   }
 
   return element
 }
 
-function copyClean(from, to, depth) {
+function copyClean(from, to, depth, page) {
   for (const node of from.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
       to.append(document.createTextNode(node.data))
@@ -137,11 +147,11 @@ function copyClean(from, to, depth) {
       continue
     }
 
-    const element = cleanElement(source)
+    const element = cleanElement(source, page)
     if (element && element.localName !== "input") {
-      copyClean(source, element, depth + 1)
+      copyClean(source, element, depth + 1, page)
     } else if (!element) {
-      copyClean(source, to, depth + 1)
+      copyClean(source, to, depth + 1, page)
     }
     if (element) {
       to.append(element)
@@ -157,6 +167,21 @@ function copyClean(from, to, depth) {
  * @returns {DocumentFragment}  Nodes of the document of the page.
  */
 export function cleanHtml(html) {
+  return clean(html, true)
+}
+
+/**
+ * The content of HTML that an editor of the panel gives back to the API: what `cleanHtml`
+ * keeps, with nothing that the page adds for itself.
+ *
+ * @param {*} html
+ * @returns {DocumentFragment}
+ */
+export function keptHtml(html) {
+  return clean(html, false)
+}
+
+function clean(html, page) {
   const fragment = document.createDocumentFragment()
   if (html === null || html === undefined || html === "") {
     return fragment
@@ -164,7 +189,7 @@ export function cleanHtml(html) {
 
   // A document of the parser runs no script and loads no image.
   const parsed = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html")
-  copyClean(parsed.body, fragment, 0)
+  copyClean(parsed.body, fragment, 0, page)
 
   return fragment
 }

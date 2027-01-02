@@ -219,7 +219,8 @@ const rich: Config = {
   fieldConfig: {
     body: { type: "markdown", editor: codemirror() },
     notes: { type: "html", editor: tinymce({ menubar: false }) },
-    summary: { type: "html", editor: false },
+    summary: { type: "html", editor: false, visual: "first" },
+    plain: { type: "markdown", visual: false },
     other: { editor: quill({ theme: "bubble" }) },
     last: { editor: bare },
   },
@@ -230,7 +231,9 @@ const wrong: EditorMount = (value: string) => value
 lexical()
 // @ts-expect-error  A field has one editor.
 const two: FieldConfig = { editor: ["trix"] }
+// @ts-expect-error  The visual mode is on, off, or first.
+const mode: FieldConfig = { visual: "last" }
 const markup: string = markdownToHtml("# Title")
 const content: DocumentFragment = cleanHtml(markup)
 const address: string | null = safeUrl("https://example.com")
-void [rich, wrong, two, content, address]
+void [rich, wrong, two, mode, content, address]
