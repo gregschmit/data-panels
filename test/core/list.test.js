@@ -92,6 +92,32 @@ test("finds the cursor of the next page in a link, or takes it as it is", () => 
   assert.equal(next("/users/?page=2"), null)
   assert.equal(next(null), null)
   assert.equal(nextCursor([], "cursor"), null)
+
+  // A cursor is any text, or a number: it can start as a path does.
+  assert.equal(next("/w=="), "/w==")
+  assert.equal(next(42), "42")
+  assert.equal(next(""), null)
+})
+
+test("reads the cursor of the next page from the key that the page names", () => {
+  const payload = { meta: { after: "a?b" }, next: "/users/?cursor=no" }
+
+  assert.equal(nextCursor(payload, "cursor", "meta.after"), null, "read as a link")
+  // A function gives the cursor as it is.
+  assert.equal(
+    nextCursor(payload, "cursor", (body) => body.meta.after),
+    "a?b",
+  )
+  assert.equal(
+    nextCursor(payload, "cursor", () => 7),
+    "7",
+  )
+  assert.equal(
+    nextCursor(payload, "cursor", () => null),
+    null,
+  )
+  assert.equal(nextCursor({ meta: { after: "abc" } }, "cursor", "meta.after"), "abc")
+  assert.equal(nextCursor(null, "cursor"), null)
 })
 
 test("reads a Rails REST Framework page", () => {

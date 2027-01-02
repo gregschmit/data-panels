@@ -194,6 +194,9 @@ back. The user then goes one page on or one page back, because such a list has n
 panel.config = { pagination: { params: { cursor: "cursor" } } }
 ```
 
+`pagination.keys.next` names another place for it, such as `meta.after`. It can also be a function
+from the response to the cursor, for a cursor that looks like a link.
+
 The panel does both by itself when the OpenAPI document lists `offset` or `cursor` and no page
 number, as the `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework do.
 

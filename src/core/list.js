@@ -257,16 +257,27 @@ export function listQuery(resource, state) {
  *
  * @param {*} payload  The response of a list request.
  * @param {string} param  The name of the query parameter of the cursor.
+ * @param {string|((payload: *) => *)} [key]  Where the response keeps its `next`. A function
+ *   gives the cursor itself: the panel does not read it as a link.
  * @returns {string|null}
  */
-export function nextCursor(payload, param) {
-  const next = payload?.next
+export function nextCursor(payload, param, key = "next") {
+  if (typeof key === "function") {
+    const own = key(payload)
+
+    return isBlank(own) ? null : String(own)
+  }
+
+  const next = payload !== null && typeof payload === "object" ? dig(payload, key) : null
+  if (typeof next === "number") {
+    return String(next)
+  }
   if (typeof next !== "string" || !next) {
     return null
   }
   if (!next.includes("?")) {
-    // A link with no query has no cursor.
-    return /^([a-z]+:)?\//i.test(next) ? null : next
+    // A full link with no query has no cursor. All other text is the cursor itself.
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(next) ? null : next
   }
 
   try {

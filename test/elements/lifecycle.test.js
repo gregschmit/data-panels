@@ -323,3 +323,71 @@ test("keeps every record of an association that came whole", async () => {
   assert.equal(entry.known.size, 1000)
   assert.ok(!entry.known.has("1") && entry.known.has("1200"), "the oldest go first")
 })
+
+// The page can take the panel away just after it answers a question.
+const leavesAfterYes = (panel) => () => {
+  queueMicrotask(() => queueMicrotask(() => panel().remove()))
+  return true
+}
+
+test("writes nothing when the panel leaves the page just after the answer to its question", async () => {
+  const panel = await mount("/api/users", {
+    selectable: true,
+    memberActions: [{ name: "promote", batch: true, confirm: "Promote them?" }],
+    confirm: leavesAfterYes(() => panel),
+  })
+  const select = async () => {
+    for (const i of [0, 1, 2]) {
+      await change(panel, rows(panel)[i].querySelector("td.dp-select input"), true)
+    }
+  }
+
+  await select()
+  button(panel.querySelector(".dp-batch"), "Delete").click()
+  await wait(20)
+  assert.equal(panel.isConnected, false)
+  assert.deepEqual(paths("DELETE"), [])
+
+  document.body.append(panel)
+  await settle(panel)
+  button(panel.querySelector(".dp-batch"), "Promote").click()
+  await wait(20)
+  assert.equal(panel.isConnected, false)
+  assert.deepEqual(paths("POST"), [])
+
+  // The delete of one record, too.
+  document.body.append(panel)
+  await settle(panel)
+  button(rows(panel)[0], "Delete").click()
+  await wait(20)
+  assert.equal(panel.isConnected, false)
+  assert.deepEqual(paths("DELETE"), [])
+})
+
+test("opens one connection when the panel leaves and returns two times in a row", async (t) => {
+  const sockets = []
+  const given = globalThis.WebSocket
+  t.after(() => (globalThis.WebSocket = given))
+  globalThis.WebSocket = class {
+    constructor() {
+      sockets.push(this)
+    }
+
+    close() {
+      this.closed = true
+    }
+  }
+  const panel = await mount("/api/users", { live: "/cable" })
+  assert.equal(sockets.length, 1)
+
+  for (const _ of [1, 2]) {
+    panel.remove()
+    document.body.append(panel)
+  }
+  await settle(panel)
+  assert.equal(sockets.length, 2)
+  assert.deepEqual(
+    sockets.map((socket) => Boolean(socket.closed)),
+    [true, false],
+  )
+})

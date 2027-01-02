@@ -1166,3 +1166,149 @@ test("finds the size of the pages of an API that gives fewer records than the pa
   assert.deepEqual([rows(panel).length, cells(rows(panel)[0])[0]], [7, "51"])
   assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
 })
+
+// An API that gives each page by the cursor of the page before it.
+const byCursor = (bodies) => {
+  const calls = []
+  const api = async (url) => {
+    const cursor = new URL(url, location.href).searchParams.get("cursor") ?? ""
+    calls.push(cursor)
+    const body = bodies[cursor]
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+
+  return { api, calls }
+}
+
+test("goes on after a page of a cursor that has no records", async (t) => {
+  const files = downloads(t)
+  const { api, calls } = byCursor({
+    "": { next: "A", results: [{ id: 1 }] },
+    A: { next: "B", results: [] },
+    B: { next: null, results: [{ id: 3 }] },
+  })
+  const config = {
+    schema: false,
+    canExport: true,
+    fields: ["id"],
+    pagination: { params: { cursor: "cursor" } },
+    fetch: api,
+  }
+  const panel = await mount("/things", config)
+  await click(panel, header(panel), "Export")
+  assert.deepEqual(await exported(files[0]), ["1", "3"])
+  assert.equal(panel.querySelector(".dp-alert-warning"), null)
+
+  // The user sees the empty page, and can go on from it.
+  await click(panel, footer(panel), "Next")
+  assert.deepEqual([rows(panel).length, text(panel.querySelector("[aria-current=page]"))], [0, "2"])
+  await click(panel, footer(panel), "Next")
+  assert.equal(cells(rows(panel)[0])[0], "3")
+  assert.ok(!button(footer(panel), "Next"))
+
+  panel.remove()
+  calls.length = 0
+  const local = await mount("/things", { ...config, clientSide: true })
+  assert.deepEqual(calls, ["", "A", "B"])
+  assert.equal(rows(local).length, 2)
+})
+
+test("stops at a cursor that comes a second time", async () => {
+  const { api, calls } = byCursor({
+    "": { next: "A", results: [{ id: 1 }] },
+    A: { next: "B", results: [{ id: 2 }] },
+    B: { next: "A", results: [{ id: 3 }] },
+  })
+  const panel = await mount("/things", {
+    schema: false,
+    clientSide: true,
+    pagination: { params: { cursor: "cursor" } },
+    fetch: api,
+  })
+
+  assert.deepEqual(calls, ["", "A", "B"])
+  assert.equal(rows(panel).length, 3)
+  assert.ok(text(panel.querySelector(".dp-alert-warning span")).startsWith("Too many records"))
+})
+
+test("takes a cursor that is a number, or that a function of the page reads", async () => {
+  const bodies = {
+    "": { next: 7, meta: { after: "/w==" }, results: [{ id: 1 }] },
+    7: { next: null, meta: {}, results: [{ id: 2 }] },
+    "/w==": { next: null, meta: {}, results: [{ id: 3 }] },
+  }
+  const config = { schema: false, clientSide: true, fields: ["id"] }
+  const first = byCursor(bodies)
+  const panel = await mount("/things", {
+    ...config,
+    pagination: { params: { cursor: "cursor" } },
+    fetch: first.api,
+  })
+  assert.deepEqual(first.calls, ["", "7"])
+  assert.deepEqual(
+    rows(panel).map((row) => cells(row)[0]),
+    ["1", "2"],
+  )
+
+  panel.remove()
+  const second = byCursor(bodies)
+  const other = await mount("/things", {
+    ...config,
+    pagination: { params: { cursor: "cursor" }, keys: { next: (body) => body.meta.after } },
+    fetch: second.api,
+  })
+  assert.deepEqual(second.calls, ["", "/w=="])
+  assert.deepEqual(
+    rows(other).map((row) => cells(row)[0]),
+    ["1", "3"],
+  )
+})
+
+test("shows the error of a function that reads the cursor", async () => {
+  const { api } = byCursor({ "": { next: "A", results: [{ id: 1 }] } })
+  const panel = await mount("/things", {
+    schema: false,
+    clientSide: true,
+    pagination: {
+      params: { cursor: "cursor" },
+      keys: {
+        next: () => {
+          throw new Error("No cursor")
+        },
+      },
+    },
+    fetch: api,
+  })
+
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "No cursor")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+})
+
+test("keeps the page that the user wants when the lookup of the page size fails", async () => {
+  let fails = true
+  const calls = []
+  const api = async (url) => {
+    const query = new URL(url, location.href).searchParams
+    calls.push(query.toString())
+    if (fails) {
+      return { ok: false, status: 500, statusText: "Broken", text: async () => "" }
+    }
+    const offset = Number(query.get("offset")) || 0
+    const results = [1, 2, 3, 4].slice(offset, offset + 2).map((id) => ({ id }))
+    const body = { count: 4, next: offset + 2 < 4 ? "more" : null, results }
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/things", {
+    schema: false,
+    fields: ["id"],
+    pagination: { params: { offset: "offset", pageSize: "limit" }, pageSize: 2, initialPage: 2 },
+    fetch: api,
+  })
+  assert.ok(panel.querySelector(".dp-alert-error"))
+
+  fails = false
+  await click(panel, header(panel), "Refresh")
+  assert.deepEqual(calls, ["limit=2", "limit=2", "offset=2&limit=2"])
+  assert.equal(cells(rows(panel)[0])[0], "3")
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
+})

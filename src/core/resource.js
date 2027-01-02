@@ -231,13 +231,16 @@ export const DEFAULTS = {
      * first record of the page in place of the number of the page. With `cursor`, it sends
      * the cursor that the `next` of the page before gave. */
     params: { page: "page", pageSize: "page_size", offset: null, cursor: null },
-    /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`. */
+    /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`.
+     * `next` is for the cursor of the next page, and can be a function from the response to
+     * the cursor. */
     keys: {
       results: "results",
       count: "count",
       page: "page",
       pageSize: "page_size",
       totalPages: "total_pages",
+      next: "next",
     },
     /** One page size, or a list to let the user choose. Null: the server's default. */
     pageSize: null,

@@ -402,8 +402,10 @@ export class DataPanel extends LitElement {
     // A change of the source that waits for the next update of the element starts a setup by
     // itself. So the panel looks at what it owes after that update.
     const setupId = this._setupId
+    const leaves = this._leaves
     const back = () => {
-      if (setupId !== this._setupId || !this.isConnected) {
+      // The panel can leave and return again before this runs: the last return does the work.
+      if (this._gone(setupId, leaves)) {
         return
       }
       if (this._resume) {
@@ -769,8 +771,10 @@ export class DataPanel extends LitElement {
       this._sample(list.records)
       this._showLocal()
     } else {
-      // The last record of the last page is gone: step back, once.
-      if (!list.records.length && list.page && list.page.page > 1 && retry) {
+      // The last record of the last page is gone: step back, once. An empty page that gives a
+      // cursor is not the last: it shows, so that the user can go on.
+      const goesOn = resource.pagination.params.cursor && list.page?.hasNext
+      if (!list.records.length && list.page && list.page.page > 1 && !goesOn && retry) {
         this._wantPage = list.page.totalPages || list.page.page - 1
         return this.refresh({ quiet }, false)
       }
@@ -964,10 +968,11 @@ export class DataPanel extends LitElement {
         query: listQuery(resource, start),
       })
       const first = result.ok ? parseList(result.data, resource, start) : { error: result.error }
-      const size = first.page?.hasNext ? first.page.pageSize : null
-      if (stale()) {
+      // A request that failed says nothing of the pages: the page that the user wants stays.
+      if (stale() || "error" in first) {
         return first
       }
+      const size = first.page?.hasNext ? first.page.pageSize : null
       if (!size) {
         // With no later page, the first page is the answer.
         this._wantPage = 1
@@ -983,7 +988,7 @@ export class DataPanel extends LitElement {
     const list = result.ok ? parseList(result.data, resource, state) : { error: result.error }
     if (cursor && list.page && !stale()) {
       // The page has no number for the API: the user goes on, or back, one page at a time.
-      const next = nextCursor(result.data, cursor)
+      const next = nextCursor(result.data, cursor, resource.pagination.keys.next)
       if (next) {
         this._cursors.set(list.page.page + 1, next)
       } else {
@@ -1019,6 +1024,7 @@ export class DataPanel extends LitElement {
     let changed = false
     let before = null
     const cursorParam = resource.pagination.params.cursor
+    const cursors = new Set()
     let cursor = null
     for (let number = 1; number <= MAX_PAGES; number++) {
       let query
@@ -1050,10 +1056,22 @@ export class DataPanel extends LitElement {
         return number === 1 ? list : { error: list.error ?? this._t("expectedList") }
       }
 
+      // Only the cursor of the next page leads to it.
+      let next = null
+      if (cursorParam) {
+        try {
+          next = nextCursor(result.data, cursorParam, resource.pagination.keys.next)
+        } catch (error) {
+          // The key of the cursor can be a function of the page.
+          return { error: error?.message || String(error) }
+        }
+      }
+
       const page = list.page
       changed ||= count !== null && page?.count != null && page.count !== count
       count ??= page?.count ?? null
-      if (number > 1 && !list.records.length) {
+      // A page with no records, but with a cursor, is not the end of the list.
+      if (number > 1 && !list.records.length && next === null) {
         // The end came before the count of the first page said so.
         return { records, changed: changed || (count !== null && received < count) }
       }
@@ -1070,7 +1088,8 @@ export class DataPanel extends LitElement {
       // asks. Records with no key show this only as an answer that is the same as the last,
       // with its count and its links.
       const text = JSON.stringify(result.data)
-      if (number > 1 && (!fresh.length || text === before)) {
+      const again = list.records.length > 0 && !fresh.length
+      if (number > 1 && (again || text === before)) {
         return { records, changed, partial: true }
       }
       before = text
@@ -1085,9 +1104,13 @@ export class DataPanel extends LitElement {
       const total = page?.count ?? count
       let more = page && (total === null ? page.hasNext : received < total)
       if (cursorParam) {
-        // Only the cursor of the next page leads to it.
-        cursor = nextCursor(result.data, cursorParam)
-        more = Boolean(cursor)
+        // A cursor that comes a second time leads around in a circle.
+        if (next !== null && cursors.has(next)) {
+          return { records, changed, partial: true }
+        }
+        cursors.add(next)
+        cursor = next
+        more = next !== null
       }
       if (!more) {
         return { records, changed: changed || (total !== null && received < total) }
@@ -2085,6 +2108,8 @@ export class DataPanel extends LitElement {
 
   async _delete(record, key) {
     const inside = this.contains(focused(this))
+    const setupId = this._setupId
+    const leaves = this._leaves
     const sure = await this._ask(this._t("deleteQuestion"), {
       label: this._t("delete"),
       danger: true,
@@ -2092,12 +2117,11 @@ export class DataPanel extends LitElement {
       records: [record],
       permit: "delete",
     })
-    if (!sure) {
+    if (!sure || this._gone(setupId, leaves)) {
       return
     }
 
     record = sure[0]
-    const setupId = this._setupId
     const endpoint = this._resource.endpoints.delete
     this._busy = true
     const result = await this._request(this._recordUrl(record, endpoint.path), {
@@ -2134,6 +2158,8 @@ export class DataPanel extends LitElement {
     }
 
     const inside = this.contains(focused(this))
+    const setupId = this._setupId
+    const leaves = this._leaves
     const question = this._t("deleteManyQuestion", { count: selected.length })
     const records = await this._ask(question, {
       label: this._t("delete"),
@@ -2142,12 +2168,10 @@ export class DataPanel extends LitElement {
       records: selected,
       permit: "delete",
     })
-    if (!records) {
+    if (!records || this._gone(setupId, leaves)) {
       return
     }
 
-    const setupId = this._setupId
-    const leaves = this._leaves
     const endpoint = this._resource.endpoints.delete
     this._busy = true
 
@@ -2185,16 +2209,27 @@ export class DataPanel extends LitElement {
   }
 
   /**
-   * After a write of a row of writes: did the panel leave the page, or get another source? The
-   * page can do both when it hears of the write. A change of the source counts only at the next
-   * update of the element, so this waits for it.
+   * Did the panel leave the page, or get another source, since the caller read these values? A
+   * panel that left and came back counts too: what it began before is over.
    *
    * @param {number} setupId
-   * @param {number} leaves  The value of `_leaves` at the start of the writes.
+   * @param {number} leaves  The value of `_leaves` then.
+   */
+  _gone(setupId, leaves) {
+    return setupId !== this._setupId || leaves !== this._leaves || !this.isConnected
+  }
+
+  /**
+   * After a write of a row of writes: is the panel gone (see `_gone`)? The page can take it
+   * away, or give it another source, when it hears of the write. A change of the source counts
+   * only at the next update of the element, so this waits for it.
+   *
+   * @param {number} setupId
+   * @param {number} leaves  The value of `_leaves` before the question of the writes.
    */
   async _left(setupId, leaves) {
     await this.updateComplete
-    if (setupId === this._setupId && leaves === this._leaves) {
+    if (!this._gone(setupId, leaves)) {
       return false
     }
     // The rest of the writes does not go. A panel that is still this one is free again, and
@@ -2217,6 +2252,8 @@ export class DataPanel extends LitElement {
       return
     }
     const inside = this.contains(focused(this))
+    const setupId = this._setupId
+    const leaves = this._leaves
     if (action.confirm) {
       const sure = await this._ask(action.confirm, {
         label: action.label ?? humanize(action.name, this._resource.inflections),
@@ -2226,14 +2263,13 @@ export class DataPanel extends LitElement {
         permit: records ? action.name : null,
         reach,
       })
-      if (!sure) {
+      // The page can take the panel away just after the answer.
+      if (!sure || this._gone(setupId, leaves)) {
         return
       }
       records &&= sure
     }
 
-    const setupId = this._setupId
-    const leaves = this._leaves
     const method = (action.method || "POST").toUpperCase()
     const record = records?.length === 1 ? records[0] : null
     // A `GET` changes nothing, so the records on screen stay right.
