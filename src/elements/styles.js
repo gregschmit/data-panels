@@ -667,6 +667,12 @@ const CSS = `
     width: auto;
     min-width: 10em;
   }
+  /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
+  @media (pointer: coarse) {
+    data-panel :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
+      font-size: max(1em, 16px);
+    }
+  }
   data-panel .dp-invalid .dp-control,
   data-panel .dp-invalid .dp-checklist {
     border-color: var(--_dp-danger);

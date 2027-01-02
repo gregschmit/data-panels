@@ -40,7 +40,8 @@ import "data-panels"
   own styles are in a cascade layer, so any rule of yours wins.
 - **Small screens.** A narrow panel shows its buttons as icons, and its table scrolls sideways. A
   long press on an icon shows its name. The page can name the columns that a narrow panel leaves
-  out.
+  out. On a touch screen the text of an input is 16 pixels at least, so that Safari on a phone
+  does not zoom in on it.
 
 ## APIs
 
