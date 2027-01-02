@@ -4307,7 +4307,7 @@ export class DataPanel extends LitElement {
               })
             : nothing
         }
-        ${this._menu(`${this._uid}-menu-panel`, this._t("actions"), extra.items)}`,
+        ${this._menu(`${this._uid}-menu-panel`, this._t("more"), extra.items)}`,
       )}
       <div
         class="dp-body ${this._filtersOpen && resource.filterPlace === "side" ? "dp-has-side" : ""}"

@@ -35,7 +35,8 @@ test("puts the extra actions of the API in menus", async () => {
 
   const opener = header(panel).querySelector("[data-action=menu]")
   const menu = header(panel).querySelector(".dp-menu")
-  assert.equal(text(opener), "Actions")
+  // The same name as the menu of a record.
+  assert.equal(text(opener), "More")
   assert.equal(opener.getAttribute("aria-haspopup"), "menu")
   assert.equal(opener.getAttribute("popovertarget"), menu.id)
   assert.equal(menu.getAttribute("role"), "menu")
