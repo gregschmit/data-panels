@@ -26,9 +26,10 @@
   Enter key. With `inlineEdit`, a rich text opens in a dialog.
 - The editor has a visual mode, where the user changes the text as the reader sees it. The
   panel writes the Markdown or the HTML of the result. In Markdown, a block that the user did
-  not change stays as it is written. A text that the mode cannot keep, such as HTML with an
-  attachment of Action Text, shows there and does not change. `visual: "first"` of a field
-  opens the form in this mode, and `visual: false` gives the editor a preview in its place.
+  not change stays as it is written, each character of it. A text that the mode cannot keep,
+  such as HTML with an attachment of Action Text, shows there and does not change.
+  `visual: "first"` of a field opens the form in this mode, and `visual: false` gives the
+  editor a preview in its place.
 - `editors` and `editor` of a field put an editor that the page has loaded in the form, in
   place of the input of the panel: `"trix"`, `"lexxy"`, `"tinymce"`, `"quill"`, `"codemirror"`,
   `lexical(…)`, or a function of your own. The package brings none of these editors. The

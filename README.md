@@ -898,28 +898,47 @@ nothing that the user did not change: an attachment of Action Text stays as it w
 - **Visual**, which shows the text as the detail view shows it. The user changes the text there.
 
 In the visual mode the buttons and the keys of the bar do the same work on the text that the user
-sees. The link button opens a row for the address. Enter in a block of code makes a new line,
-and Enter in an empty line at its end leaves the block. The user can set the box of a task. What
-the user pastes from another page goes in with its headings, lists, links, bold and italic, and
-without its look and its scripts.
+sees. The link button opens a row for the address: the name of a site (`example.com/a`) gets
+`https://`, and a path (`docs/intro`, `intro.html`) stays a page of this site. Enter in a block
+of code makes a new line, and Enter in an empty line at its end leaves the block (Shift+Enter
+makes a line there too). The user can set the box of a task. What the user pastes from another
+page goes in with its headings, lists, links, bold and italic, and without its look and its
+scripts. In a block of code it goes in as text, with its lines.
 
 The panel writes the text of the field from what the user made. It takes care of the text that
 was there:
 
 - In Markdown, a block that the user did not change (a paragraph, a list, a table) stays as it is
-  written, with its own marks. A block that the user changed is written again, in one style:
-  `**bold**`, `_italic_`, `-` for a list.
+  written, each character of it. A block that the user changed is written again, in one style:
+  `**bold**`, `_italic_`, `-` for a list. So is a block beside it, when the two would read as
+  one with their own marks.
 - The panel reads the Markdown that it writes, and compares. Text that Markdown would take for a
   mark gets a backslash. Other text stays as the user wrote it, also text that the panel shows as
   text and another reader of Markdown takes for HTML.
 - HTML is written with the elements and the attributes of rich text only, as the detail view
-  shows them.
-- A text that the mode cannot keep opens there with a note, and does not change: HTML with an
-  attachment of Action Text, a class, a style or a comment. The user changes such a text as text.
+  shows them. A change writes all of the text again. With no change, or with each change taken
+  back, the text stays as it was.
+- A text that the mode cannot keep opens there with a note, and does not change. That is HTML
+  with something that the detail view does not show (an attachment of Action Text, a class, a
+  style, a comment, an `id`, a `span`), and Markdown with a block that shows nothing (a heading
+  with no text). The user changes such a text as text.
+- A text box that the page locks (`readonly`, `disabled`) shows its text, and no button changes
+  it.
 
-The visual mode is the editor of the browser (`contenteditable`), with no library. It has no
-buttons for tables and images (change them as text), and the bar does not show which marks the
-text at the cursor has. `visual` on a field sets the mode:
+The visual mode is the editor of the browser (`contenteditable`), with no library. Its limits:
+
+- It has no buttons for tables and images (change them as text), and the bar does not show which
+  marks the text at the cursor has.
+- Markdown has no marks in code and no blocks in the cell of a table, so the bar does nothing
+  there for a Markdown text. The list buttons do nothing for an item of a list that is in another
+  list.
+- Ctrl+Z takes back what the browser did: the text that the user wrote, and the work of the bar.
+  Four changes are the work of the panel, and Ctrl+Z does not take them back: a code that the
+  button makes text again, the paragraph after a block of code, a quote taken from around a list,
+  and the box of a task that goes away with its item. To take a quote or a list away can be two
+  steps of Ctrl+Z.
+
+`visual` on a field sets the mode:
 
 ```js
 fieldConfig: {
