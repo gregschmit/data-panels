@@ -288,3 +288,105 @@ test("stops for good when the page removes the panel at the first failure", asyn
 
   assert.equal(made, 1, "no second connection for a panel that is gone")
 })
+
+test("asks the function of the page whether a message is a change", async () => {
+  const panel = await mount("/api/users", {
+    live: { url: "/cable", changed: (data, from) => data.resource === from.resource.title },
+  })
+  await open(panel)
+  const before = loads()
+
+  newest().say({ resource: "Teams" })
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before)
+
+  newest().say({ resource: "Users" })
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+})
+
+test("subscribes with a list of messages, or with a function", async () => {
+  await mount("/api/users", { live: { url: "/cable", subscribe: ["one", { two: 2 }] } })
+  newest().onopen()
+  assert.deepEqual(newest().sent, ["one", '{"two":2}'])
+
+  await mount("/api/users", {
+    live: { url: "/cable", subscribe: (socket) => socket.send("mine") },
+  })
+  newest().onopen()
+  assert.deepEqual(newest().sent, ["mine"])
+})
+
+test("hears a stream of server-sent events", async (t) => {
+  class FakeSource {
+    static all = []
+
+    constructor(url, options) {
+      Object.assign(this, { url, options, listeners: {} })
+      FakeSource.all.push(this)
+    }
+
+    addEventListener(name, listener) {
+      this.listeners[name] = listener
+    }
+
+    close() {
+      this.closed = true
+    }
+  }
+  globalThis.EventSource = FakeSource
+  t.after(() => delete globalThis.EventSource)
+
+  const panel = await mount("/api/users", {
+    live: { url: "/api/events", type: "sse", events: ["changed", "message"] },
+  })
+  const source = FakeSource.all.at(-1)
+  assert.equal(source.url, "http://localhost:8080/api/events")
+  assert.deepEqual(Object.keys(source.listeners), ["changed"], "`onmessage` hears the others")
+  source.onopen()
+  await pause()
+  await settle(panel)
+  const before = loads()
+
+  source.listeners.changed({ data: '{"path":"/api/users"}' })
+  source.onmessage({ data: "again" })
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+
+  panel.remove()
+  assert.equal(source.closed, true)
+})
+
+test("connects at once when the browser is online again", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+
+  newest().onclose()
+  assert.equal(FakeSocket.all.length, 1)
+  window.dispatchEvent(new Event("online"))
+  assert.equal(FakeSocket.all.length, 2)
+})
+
+test("loads the changes of the time that the page was hidden when it shows again", async (t) => {
+  let hidden = false
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden })
+  t.after(() => delete document.hidden)
+
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  const before = loads()
+
+  hidden = true
+  newest().say({ id: 1 })
+  await pause()
+  assert.equal(loads(), before)
+
+  hidden = false
+  document.dispatchEvent(new Event("visibilitychange"))
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+})
