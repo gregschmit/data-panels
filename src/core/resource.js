@@ -1427,7 +1427,42 @@ function originOf(url) {
 }
 
 // A path segment of "." or ".." makes a URL point at the directory, or above it.
-const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|[?#]|$)/
+const dotSegments = (url) =>
+  url
+    .split(/[?#]/)[0]
+    .split("/")
+    .filter((segment) => segment === "." || segment === "..").length
+
+/**
+ * The URL that a template and a record give. Null when a value of the record is not there, or
+ * when it would make the URL point at another resource.
+ *
+ * @param {*} template
+ * @param {Record<string, any>} record
+ * @returns {string | null}
+ */
+function fillSrc(template, record) {
+  if (typeof template !== "string") {
+    return null
+  }
+
+  // A template that is one name takes the URL that the record has.
+  const whole = template.match(/^\{([^{}]+)\}$/)
+  if (whole) {
+    const url = record[whole[1]]
+    return typeof url === "string" && url !== "" ? url : null
+  }
+
+  // An empty part would join its neighbors: "/api//emails", or "//emails" at another host.
+  let blank = false
+  const src = template.replace(/\{([^{}]+)\}/g, (_, name) => {
+    const value = record[name] ?? ""
+    blank ||= value === ""
+    return encodeURIComponent(value)
+  })
+
+  return blank || dotSegments(src) !== dotSegments(template) ? null : src
+}
 
 /**
  * The options that say how the API works. A panel for another resource of the same API (a nested
@@ -1440,7 +1475,8 @@ const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|[?#]|$)/
 export function inheritedConfig(resource, src) {
   return {
     // The headers can hold a secret, so an API at another origin does not get them.
-    headers: originOf(src) === originOf(resource.src) ? resource.headers : undefined,
+    // A null keeps the defaults of the page away too.
+    headers: originOf(src) === originOf(resource.src) ? resource.headers : null,
     csrf: resource.csrf,
     fetch: resource.fetch,
     confirm: resource.confirm,
@@ -1480,26 +1516,23 @@ export function nestedConfig(resource, field, record) {
     return null
   }
 
-  const pk = record[resource.pkField]
+  const pk = record[resource.pkField] ?? ""
   const given = association.panel
+  const key = association.foreignKey
+  // A filter with no value would give the records of every owner.
+  if (key && pk === "") {
+    return null
+  }
+
+  // The URL names the owner already. With the key, the form does not ask for it.
+  const owner = key ? { [key]: pk } : {}
   // A nested resource is under the record's URL. Else the panel filters a top-level resource.
   const base = association.nestedSrc
-    ? {
-        src: association.nestedSrc,
-        singular: association.many ? null : true,
-        // The URL names the owner already. With the key, the form does not ask for it.
-        createValues: association.foreignKey ? { [association.foreignKey]: pk } : {},
-      }
-    : {
-        src: association.src,
-        query: { [association.foreignKey]: pk },
-        createValues: { [association.foreignKey]: pk },
-      }
+    ? { src: association.nestedSrc, singular: association.many ? null : true, createValues: owner }
+    : { src: association.src, query: owner, createValues: owner }
 
-  const template = given.src ?? base.src
-  const src = fillTemplate(template, record)
-  // A value from the record must not move the URL to another resource.
-  if (typeof src !== "string" || (DOT_SEGMENT.test(src) && !DOT_SEGMENT.test(template))) {
+  const src = fillSrc(given.src ?? base.src, record)
+  if (src === null) {
     return null
   }
 

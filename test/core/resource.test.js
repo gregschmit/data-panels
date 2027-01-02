@@ -410,7 +410,8 @@ test("gives the headers only to a panel for the same origin", () => {
   )
 
   assert.deepEqual(inheritedConfig(resource, "/api/emails").headers, { Authorization: "x" })
-  assert.equal(inheritedConfig(resource, "https://other.example/emails").headers, undefined)
+  // Not `undefined`: a panel takes the defaults of the page for an option that it does not have.
+  assert.equal(inheritedConfig(resource, "https://other.example/emails").headers, null)
 })
 
 test("makes no nested panel when a value of the record would move its URL", () => {
@@ -429,6 +430,50 @@ test("makes no nested panel when a value of the record would move its URL", () =
   assert.equal(nestedConfig(resource, field, { id: 7 }).src, "/api/users/7/emails")
   assert.equal(nestedConfig(resource, field, { id: ".." }), null)
   assert.equal(nestedConfig(resource, field, { id: "." }), null)
+})
+
+test("makes no nested panel for a record that does not have a value of the URL", () => {
+  const panelOf = (association, record) => {
+    const resource = buildResource(
+      mergeConfig(DEFAULTS, { src: "/api/users", fieldConfig: { emails: { association } } }),
+      null,
+      { id: 1, emails: [] },
+    )
+
+    return nestedConfig(resource, resource.fields.emails, record)
+  }
+
+  // An empty part would make "//emails", which is an address at another host.
+  const atRoot = { kind: "hasMany", nestedSrc: "/{account}/emails" }
+  assert.equal(panelOf(atRoot, { id: 7, account: "acme" }).src, "/acme/emails")
+  for (const account of ["", null, undefined]) {
+    assert.equal(panelOf(atRoot, { id: 7, account }), null)
+  }
+
+  // A template can go up itself. A value of the record still cannot.
+  const above = { kind: "hasMany", nestedSrc: "../users/{id}/emails" }
+  assert.equal(panelOf(above, { id: 7 }).src, "../users/7/emails")
+  assert.equal(panelOf(above, { id: ".." }), null)
+
+  // A record can have the URL itself.
+  const linked = { kind: "hasMany", nestedSrc: "{emails_url}" }
+  assert.equal(
+    panelOf(linked, { id: 7, emails_url: "/api/users/7/emails" }).src,
+    "/api/users/7/emails",
+  )
+  assert.equal(panelOf(linked, { id: 7, emails_url: "" }), null)
+  assert.equal(panelOf(linked, { id: 7 }), null)
+
+  // A filter with no value would show the records of every owner.
+  const filtered = { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" }
+  assert.deepEqual(panelOf(filtered, { id: 7 }).query, { user_id: 7 })
+  assert.equal(panelOf(filtered, { id: null }), null)
+  assert.equal(panelOf(filtered, {}), null)
+
+  // A panel with no key gets only the filter that it names.
+  const own = { kind: "hasMany", panel: { src: "/api/emails", query: { owner: "{id}" } } }
+  assert.deepEqual(panelOf(own, { id: 7 }).query, { owner: 7 })
+  assert.deepEqual(panelOf(own, { id: 7 }).createValues, {})
 })
 
 test("describes how the records of a subform go in a write", () => {

@@ -68,6 +68,10 @@
   table.
 - The arrows of a column that sorts stand at the end of the heading, and they are wider.
 - `pinnedFilters: false` pins no filter. The panel failed with it before.
+- The `headers` of `defaults` do not go to a nested panel, or to the form of a new associated
+  record, of an API at another origin. Give such a panel its own `headers`.
+- A record makes no nested panel when a value that the address needs is blank, or when it has
+  no key to filter by. Such a panel read another address, or the records of every owner.
 - `association: { param: null }` keeps the form from a change of an association that the schema
   describes.
 

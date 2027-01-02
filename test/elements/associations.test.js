@@ -9,6 +9,7 @@ import {
   click,
   count,
   createMockApi,
+  defaults,
   fetch,
   fill,
   header,
@@ -417,6 +418,38 @@ test("keeps its headers from a nested panel at another origin", async () => {
   assert.equal(same.headers.Authorization, "Bearer secret")
   assert.ok(other)
   assert.equal("Authorization" in other.headers, false)
+})
+
+test("keeps the headers of every panel from an API at another origin", async (t) => {
+  defaults.headers = { Authorization: "Bearer secret" }
+  t.after(() => delete defaults.headers)
+  const panel = await mount("/api/users", {
+    showFields: ["login", "emails", "elsewhere"],
+    fieldConfig: {
+      emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+      elsewhere: {
+        association: { kind: "hasMany", src: "https://other.example/emails", foreignKey: "user" },
+      },
+      manager: { association: { src: "https://other.example/users", create: true } },
+    },
+  })
+  const elsewhere = () => mock.calls.filter((call) => call.origin === "https://other.example")
+
+  await click(panel, rows(panel)[1], "Show")
+  const same = mock.calls.find((call) => call.path.startsWith("/api/emails"))
+  assert.equal(same.headers.Authorization, "Bearer secret")
+  assert.ok(elsewhere().length > 0)
+
+  // The form of a new associated record is a panel too.
+  const before = elsewhere().length
+  await click(panel, header(panel), "New")
+  await click(panel, panel.querySelector(".dp-new form"), "New Manager")
+  await settle(panel)
+  assert.ok(elsewhere().length > before)
+  assert.deepEqual(
+    elsewhere().filter((call) => "Authorization" in call.headers),
+    [],
+  )
 })
 
 const SUBFORM = {

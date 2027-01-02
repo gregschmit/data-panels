@@ -522,6 +522,11 @@ that: `panel: { listFields: ["email"] }`.
 A field that the API does not have, and that only opens a panel, is in the table when
 `listFields` names it.
 
+An address can take values of the record: `/api/users/{id}/emails`. An address that is one name
+(`{emails_url}`) is the URL that the record has. A record with a blank for such a value, or
+with no key to filter by, has no nested panel. A panel for an API at another origin gets no
+`headers` from its parent or from `defaults`: give them in `panel`, or in `resources`.
+
 The form edits an association in one of three ways:
 
 - `input: "list"` gives a dropdown for one record, and checkboxes for many. When the list has more
