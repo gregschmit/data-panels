@@ -257,6 +257,29 @@ test("counts in the browser the scopes that set filters of a list in the browser
   assert.deepEqual(pills(panel), [["*Admins (5)", "Twenties (0)", "*Rich (5)"]])
 })
 
+test("keeps apart the counts of two fields of a list in the browser that have one parameter", async () => {
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    clientSide: true,
+    scopeCounts: true,
+    locale: "en-US",
+    fields: ["login", "status"],
+    fieldConfig: { login: { filterParam: "q" }, status: { filterParam: "q" } },
+    pagination: { pageSize: 5 },
+    scopes: [
+      { name: "online", filters: { status: "online" } },
+      { name: "named", filters: { login: "online" } },
+    ],
+  })
+  assert.deepEqual(pills(panel), [["*All (57)", "Online (14)", "Named (0)"]])
+
+  // The two lists have one query, but not the same records.
+  await press(panel, "online")
+  assert.deepEqual(pills(panel), [["All (57)", "*Online (14)", "Named (0)"]])
+  await press(panel, "named")
+  assert.deepEqual(pills(panel), [["All (57)", "Online (14)", "*Named (0)"]])
+})
+
 test("shows no count for an API that does not count its records", async () => {
   const panel = await mount("/api/drf/users/?paging=cursor", {
     ...config,

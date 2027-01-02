@@ -1178,7 +1178,10 @@ export class DataPanel extends LitElement {
   // What says which records a list has: its search, its filters and its scopes. A count is of
   // one such list.
   _scopeKey(resource, state) {
-    return JSON.stringify(summaryQuery(resource, state))
+    // A list in the browser filters by the field, and two fields can have one parameter.
+    const local = resource.clientSide ? [state.search, state.filters, state.scopes] : []
+
+    return JSON.stringify([summaryQuery(resource, state), ...local])
   }
 
   /**
@@ -1204,7 +1207,7 @@ export class DataPanel extends LitElement {
     const setupId = this._setupId
     if (counts.src) {
       const query = summaryQuery(resource, state)
-      const text = JSON.stringify(query)
+      const text = this._scopeKey(resource, state)
       if (!again && text === this._scopeCountQuery) {
         return
       }
