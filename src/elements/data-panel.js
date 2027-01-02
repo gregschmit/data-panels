@@ -104,16 +104,26 @@ function csrfHeaders(url) {
   return {}
 }
 
-// The current value of each input of a form, by field name.
-function readInputs(form) {
+// The current value of each input of a form, or of one record of a subform, by field name.
+function readInputs(root) {
+  // The inputs of a record of a subform belong to that record, not to the form around it.
+  const holder = root.matches("[data-dp-item]") ? root : null
+  const own = (element) => element.parentElement.closest("[data-dp-item]") === holder
+
   const inputs = {}
-  for (const control of form.querySelectorAll("[name]")) {
-    inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
+  for (const control of root.querySelectorAll("[name]")) {
+    if (own(control)) {
+      inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
+    }
   }
   // A group of checkboxes is the input of one field that takes several values.
-  for (const group of form.querySelectorAll("[data-dp-set]")) {
-    const checked = [...group.querySelectorAll("input[type=checkbox]")].filter((box) => box.checked)
-    inputs[group.dataset.dpSet] = setInput(checked.map((box) => box.value))
+  for (const group of root.querySelectorAll("[data-dp-set]")) {
+    if (own(group)) {
+      const boxes = [...group.querySelectorAll("input[type=checkbox]")]
+      inputs[group.dataset.dpSet] = setInput(
+        boxes.filter((box) => box.checked).map((box) => box.value),
+      )
+    }
   }
 
   return inputs
@@ -274,6 +284,8 @@ export class DataPanel extends LitElement {
     this._pickers = new Map()
     /** A number for each row key. See `_idOf`. */
     this._rowIds = new Map()
+    /** The description of the records of each subform, by field name. */
+    this._subResources = new Map()
 
     this._setupId = 0
     this._ready = false
@@ -390,6 +402,7 @@ export class DataPanel extends LitElement {
     this._options = new Map()
     this._pickers = new Map()
     this._rowIds = new Map()
+    this._subResources = new Map()
     this._watchWidth()
 
     if (!config.src) {
@@ -904,6 +917,9 @@ export class DataPanel extends LitElement {
     const endpoint = record ? resource.endpoints.update : resource.endpoints.create
     const replace = Boolean(record) && endpoint.method === "PUT"
     const { body, errors } = readForm(fields, readInputs(event.target), record, replace)
+    const nested = this._readSubforms(event.target, fields, key)
+    Object.assign(body, nested.body)
+    Object.assign(errors, nested.errors)
     if (Object.keys(errors).length) {
       this._setView(key, { kind: view.kind, errors })
       return
@@ -1255,11 +1271,11 @@ export class DataPanel extends LitElement {
   }
 
   // The state of one input of an association: what the user typed in its search box, what the
-  // user chose, and the list that it showed last.
+  // user chose, and the list that it showed last. For a subform: its records.
   _picker(id) {
     let picker = this._pickers.get(id)
     if (!picker) {
-      picker = { text: "", search: "", picks: new Map(), list: null }
+      picker = { text: "", search: "", picks: new Map(), list: null, items: null, count: 0 }
       this._pickers.set(id, picker)
     }
 
@@ -1358,6 +1374,262 @@ export class DataPanel extends LitElement {
       icon: "plus",
       onClick: () => this._openCreate(field, id),
     })
+  }
+
+  // The description of the records that a subform edits: from the configuration, from a record
+  // of the association, and from the API when the association has a URL.
+  _subResource(field) {
+    const cached = this._subResources.get(field.name)
+    if (cached) {
+      return cached.resource
+    }
+
+    const association = field.association
+    const src = association.src ?? this._resource.src
+    const config = mergeConfig(
+      defaults,
+      inheritedConfig(this._resource, src),
+      { recordTitle: field.label },
+      association.form || {},
+      { src },
+    )
+    const sample =
+      (this._records || []).flatMap((record) => record[field.name] ?? []).find(isObject) ?? null
+    const entry = { resource: buildResource(config, null, sample) }
+    this._subResources.set(field.name, entry)
+
+    if (association.src && config.schema !== false) {
+      const setupId = this._setupId
+      this._loadSchema(config, entry.resource).then((schema) => {
+        if (schema && setupId === this._setupId) {
+          entry.resource = buildResource(config, schema, sample)
+          this.requestUpdate()
+        }
+      })
+    }
+
+    return entry.resource
+  }
+
+  // The inputs of one record of a subform.
+  _subFields(sub, field, record) {
+    const { foreignKey } = field.association
+
+    return formFields(sub, record ? sub.updateFields : sub.createFields).filter(
+      (item) =>
+        item.name !== sub.pkField &&
+        // The record that holds the subform is the owner, so the subform does not ask for it.
+        item.name !== foreignKey &&
+        item.association?.param !== foreignKey &&
+        !item.association?.input,
+    )
+  }
+
+  // The records of a subform: those of the record under edit, and those that the user added.
+  _subItems(field, id, record) {
+    const picker = this._picker(id)
+    picker.items ??= []
+      .concat(record?.[field.name] ?? [])
+      .filter(isObject)
+      .map((item) => ({ uid: ++picker.count, record: item, removed: false }))
+
+    return picker.items
+  }
+
+  /**
+   * A form for each record of an association, in the form of the record that holds them.
+   *
+   * @param {Field} field
+   * @param {string} id
+   * @param {object|null} record  The record under edit.
+   * @param {Record<string, string[]>} errors  The errors of the form.
+   */
+  _renderSubform(field, id, record, errors) {
+    const { nested, many } = field.association
+    const sub = this._subResource(field)
+    const picker = this._picker(id)
+    const items = this._subItems(field, id, record)
+    const title = sub.recordTitle
+
+    // Change the records, then give the focus to what the change left in its place.
+    const change = async (next, focus) => {
+      picker.items = next
+      this.requestUpdate()
+      await this.updateComplete
+      const root = [...this.querySelectorAll("[data-dp-sub]")].find((item) => item.id === id)
+      root?.querySelector(focus)?.focus()
+    }
+    const add = () => {
+      const uid = ++picker.count
+      change(
+        [...items, { uid, record: null, removed: false }],
+        `:scope > [data-dp-item="${uid}"] :is(${CONTROLS})`,
+      )
+    }
+    const remove = (item) =>
+      item.record
+        ? change(
+            items.map((other) => (other === item ? { ...item, removed: true } : other)),
+            `:scope > [data-dp-item="${item.uid}"] button`,
+          )
+        : change(
+            items.filter((other) => other !== item),
+            ":scope > .dp-subform-add",
+          )
+    const restore = (item) =>
+      change(
+        items.map((other) => (other === item ? { ...item, removed: false } : other)),
+        `:scope > [data-dp-item="${item.uid}"] :is(${CONTROLS})`,
+      )
+
+    // The server names the field of a record, but not always the record.
+    const own = new RegExp(`^${field.name.replace(/[^\w]/g, "\\$&")}\\.(\\d+)\\.(.+)$`)
+    const loose = Object.entries(errors).filter(
+      ([key]) => key.startsWith(`${field.name}.`) || key.startsWith(`${field.name}[`),
+    )
+    const problems = loose
+      .filter(([key]) => !own.test(key))
+      .flatMap(([key, messages]) => {
+        const name = key.split(".").at(-1)
+        return messages.map((message) => `${sub.fields[name]?.label ?? name}: ${message}`)
+      })
+
+    return html`<div
+      class="dp-subform"
+      id=${id}
+      role="group"
+      aria-label=${field.label}
+      data-dp-sub=${field.name}
+    >
+      ${
+        problems.length
+          ? html`<div class="dp-invalid-text">
+              ${problems.map((problem) => html`<div>${problem}</div>`)}
+            </div>`
+          : nothing
+      }
+      ${repeat(
+        items,
+        (item) => item.uid,
+        (item) => {
+          const name = item.record ? summarize(field, item.record) || title : `New ${title}`
+          if (item.removed) {
+            return html`<div class="dp-subform-item dp-removed" data-dp-item=${item.uid}>
+              <span class="dp-muted">${name}: removed when you save.</span>
+              ${this._button({ label: "Undo", onClick: () => restore(item) })}
+            </div>`
+          }
+
+          const prefix = `${field.name}.${item.uid}.`
+          const itemErrors = Object.fromEntries(
+            loose
+              .filter(([key]) => key.startsWith(prefix))
+              .map(([key, messages]) => [key.slice(prefix.length), messages]),
+          )
+          // Without a way to tell the API, a record that the API has cannot go.
+          const removable = !item.record || nested.destroyKey || nested.replace
+
+          return html`<fieldset class="dp-subform-item" data-dp-item=${item.uid}>
+            <legend>${name}</legend>
+            ${renderFields(
+              this,
+              sub,
+              this._subFields(sub, field, item.record).map((subField) => subField.name),
+              { record: item.record, errors: itemErrors, idPrefix: `${id}-${item.uid}` },
+            )}
+            ${
+              removable
+                ? this._button({
+                    label: "Remove",
+                    icon: "trash",
+                    danger: true,
+                    ariaLabel: `Remove ${name}`,
+                    onClick: () => remove(item),
+                  })
+                : nothing
+            }
+          </fieldset>`
+        },
+      )}
+      ${
+        many || !items.some((item) => !item.removed)
+          ? html`<span class="dp-subform-add">
+              ${this._button({ label: `Add ${title}`, icon: "plus", onClick: add })}
+            </span>`
+          : nothing
+      }
+    </div>`
+  }
+
+  /**
+   * The part of a write that comes from the subforms of a form.
+   *
+   * @param {HTMLFormElement} form
+   * @param {Field[]} fields  The fields of the form.
+   * @param {*} key  The key of the form's view.
+   * @returns {{body: object, errors: Record<string, string[]>}}
+   */
+  _readSubforms(form, fields, key) {
+    const body = {}
+    const errors = {}
+
+    for (const field of fields) {
+      const association = field.association
+      const id = `${this._idOf(key)}-${field.name}`
+      const root = [...form.querySelectorAll("[data-dp-sub]")].find((item) => item.id === id)
+      const items = this._pickers.get(id)?.items
+      if (association?.input !== "form" || !root || !items) {
+        continue
+      }
+
+      const { param, destroyKey, replace } = association.nested
+      const sub = this._subResource(field)
+      const list = []
+      let changed = false
+
+      for (const item of items) {
+        const pk = item.record?.[association.pk]
+        if (item.removed) {
+          changed = true
+          if (destroyKey) {
+            list.push({ [association.pk]: pk, [destroyKey]: true })
+          }
+          continue
+        }
+
+        const inputs = readInputs(root.querySelector(`:scope > [data-dp-item="${item.uid}"]`))
+        const subFields = this._subFields(sub, field, item.record)
+        const delta = readForm(subFields, inputs, item.record)
+        for (const [name, messages] of Object.entries(delta.errors)) {
+          errors[`${field.name}.${item.uid}.${name}`] = messages
+        }
+
+        const touched = !item.record || Object.keys(delta.body).length > 0
+        changed ||= touched
+        if (!item.record) {
+          list.push({ ...delta.body, ...sub.createValues })
+        } else if (replace) {
+          list.push({
+            [association.pk]: pk,
+            ...readForm(subFields, inputs, item.record, true).body,
+          })
+        } else if (touched) {
+          list.push({ [association.pk]: pk, ...delta.body })
+        }
+      }
+
+      if (!changed) {
+        continue
+      }
+      if (association.many) {
+        body[param] = list
+      } else {
+        // One record: the one that stays, else the one that goes.
+        body[param] = list.find((item) => !(destroyKey && item[destroyKey])) ?? list[0] ?? null
+      }
+    }
+
+    return { body, errors }
   }
 
   // Open the form of a new associated record, over the page.
@@ -1862,7 +2134,12 @@ export class DataPanel extends LitElement {
       resource.can.update &&
       this._reachable(record) &&
       recordPermits(resource, record, "update")
-        ? new Set(formFields(resource, resource.updateFields).map((field) => field.name))
+        ? new Set(
+            formFields(resource, resource.updateFields)
+              // A subform needs the room of the full form.
+              .filter((field) => !field.association?.input)
+              .map((field) => field.name),
+          )
         : new Set()
 
     return html`<dl>

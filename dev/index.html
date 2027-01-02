@@ -67,6 +67,13 @@
     </p>
     <data-panel src="/api/users?is_admin=true"></data-panel>
 
+    <h2>Subform</h2>
+    <p>
+      The form of a user holds a form for each of its emails. One write of the user makes, changes
+      and removes them, as Rails does with nested attributes.
+    </p>
+    <data-panel id="subform" src="/api/users"></data-panel>
+
     <h2>Singular resource</h2>
     <data-panel src="/api/account" config='{"inlineEdit": true}'></data-panel>
 
@@ -179,6 +186,26 @@
         inlineEdit: true,
         pagination: { pageSize: 4 },
         help: "Press and hold a button to see its name.",
+      }
+
+      document.querySelector("#subform").config = {
+        recordTitle: "User",
+        listFields: ["login", "name", "emails"],
+        createFields: ["login", "name", "emails"],
+        updateFields: ["login", "name", "emails"],
+        pagination: { pageSize: 5 },
+        fieldConfig: {
+          emails: {
+            association: {
+              input: "form",
+              // The API describes an email here.
+              src: "/api/emails",
+              foreignKey: "user_id",
+              panel: false,
+              form: { recordTitle: "Email" },
+            },
+          },
+        },
       }
 
       document.querySelector("#drf").config = {

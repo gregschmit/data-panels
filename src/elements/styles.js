@@ -578,6 +578,31 @@ const CSS = `
     font-weight: normal;
   }
 
+  /* A form for each record of an association, in the form of the record that holds them. */
+  data-panel .dp-subform {
+    display: grid;
+    gap: 0.6em;
+  }
+  data-panel .dp-subform-item {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 0.5em 0.7em;
+    border: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-subform-item legend {
+    padding: 0 0.3em;
+    font-weight: 600;
+  }
+  data-panel .dp-subform-item.dp-removed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    border-style: dashed;
+  }
+
   /* A menu and a tooltip are popovers: the browser draws them above the page, so that nothing */
   /* clips them. */
   data-panel .dp-menu-wrap {

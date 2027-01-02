@@ -409,3 +409,114 @@ test("keeps its headers from a nested panel at another origin", async () => {
   assert.ok(other)
   assert.equal("Authorization" in other.headers, false)
 })
+
+const SUBFORM = {
+  recordTitle: "User",
+  updateFields: ["login", "emails"],
+  createFields: ["login", "emails"],
+  fieldConfig: {
+    emails: {
+      association: {
+        input: "form",
+        src: "/api/emails",
+        foreignKey: "user_id",
+        panel: false,
+        form: { recordTitle: "Email" },
+      },
+    },
+  },
+}
+
+const subItems = (form) => [...form.querySelectorAll("[data-dp-sub=emails] > [data-dp-item]")]
+
+test("edits the records of an association in a subform, with one write", async () => {
+  const panel = await mount("/api/users", SUBFORM)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.deepEqual(
+    subItems(form).map((item) => item.querySelector("[name=email]").value),
+    ["bob2@example.com", "bob2@work.example"],
+  )
+  assert.equal(form.querySelector("[data-dp-sub] [name=user_id]"), null, "the owner is known")
+
+  // Change the first, remove the second, and add one.
+  fill(subItems(form)[0], "email", "robert@example.com")
+  await click(panel, subItems(form)[1], "Remove")
+  assert.match(text(subItems(form)[1]), /removed when you save/)
+  await click(panel, form, "Add Email")
+  const added = subItems(form)[2]
+  assert.equal(document.activeElement, added.querySelector("[name=email]"))
+  fill(added, "email", "bob@new.example")
+
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails_attributes: [
+      { id: 3, email: "robert@example.com" },
+      { id: 4, _destroy: true },
+      { email: "bob@new.example", is_primary: false },
+    ],
+  })
+  assert.equal(panel.querySelector(".dp-edit"), null)
+  assert.deepEqual(
+    mock.api.emails.filter((email) => email.user_id === 2).map((email) => email.email),
+    ["robert@example.com", "bob@new.example"],
+  )
+})
+
+test("sends nothing for a subform that the user left alone, and can undo a removal", async () => {
+  const panel = await mount("/api/users", SUBFORM)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  await click(panel, subItems(form)[0], "Remove")
+  await click(panel, subItems(form)[0], "Undo")
+  assert.equal(subItems(form)[0].querySelector("[name=email]").value, "bob2@example.com")
+
+  // A record that the user added and then removed was never there.
+  await click(panel, form, "Add Email")
+  await click(panel, subItems(form)[2], "Remove")
+  assert.equal(subItems(form).length, 2)
+
+  fill(form, "login", "bobby")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { login: "bobby" })
+})
+
+test("makes the records of a subform with a new record, and shows their errors", async () => {
+  const panel = await mount("/api/users", SUBFORM)
+
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  assert.equal(subItems(form).length, 0)
+  fill(form, "login", "zoe")
+  await click(panel, form, "Add Email")
+
+  // The server refuses an email with no address.
+  await submit(panel, form)
+  assert.equal(sent(), "POST /api/users")
+  assert.equal(text(form.querySelector("[data-dp-sub] .dp-invalid-text")), "Email: can't be blank")
+
+  fill(subItems(form)[0], "email", "zoe@example.com")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.findLast((call) => call.method === "POST").body, {
+    login: "zoe",
+    emails_attributes: [{ email: "zoe@example.com", is_primary: false }],
+  })
+  assert.ok(mock.api.emails.some((email) => email.email === "zoe@example.com"))
+})
+
+test("sends every record of a subform to an API that replaces the list", async () => {
+  const config = structuredClone(SUBFORM)
+  config.fieldConfig.emails.association.nested = { param: "emails", replace: true }
+  const panel = await mount("/api/users", config)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  await click(panel, subItems(form)[1], "Remove")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails: [{ id: 3, email: "bob2@example.com", is_primary: true }],
+  })
+})

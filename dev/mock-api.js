@@ -91,7 +91,11 @@ const SCHEMAS = {
       created_at: { title: "Created At", type: "datetime", readOnly: true },
       manager: association("Manager", "object", "User", "manager_id", ["id", "login"]),
       teams: association("Teams", "array", "Team", "team_ids", ["id", "name"]),
-      emails: association("Emails", "array", "Email", "email_ids", ["id", "email"]),
+      emails: {
+        ...association("Emails", "array", "Email", "email_ids", ["id", "email"]),
+        // A write of a user can make, change and remove its emails.
+        "x-rrf-nested_attributes_options": { field: "emails_attributes", allow_destroy: true },
+      },
     },
   },
   Team: {
@@ -270,7 +274,7 @@ export function createMockApi({ users: count = 57 } = {}) {
       manager: manager ? { id: manager.id, login: manager.login } : null,
       teams: teams.filter((team) => team_ids.includes(team.id)),
       "teams.count": team_ids.length,
-      emails: own.map(({ id, email }) => ({ id, email })),
+      emails: own.map(({ id, email, is_primary }) => ({ id, email, is_primary })),
       "emails.count": own.length,
     }
   }
@@ -300,9 +304,31 @@ export function createMockApi({ users: count = 57 } = {}) {
     return errors
   }
 
+  // Rails nested attributes: the emails of a user, in a write of the user.
+  function validateEmails(list) {
+    const blank = (list || []).some(
+      (item) => !item._destroy && ("email" in item ? !item.email : !item.id),
+    )
+
+    return blank ? { "emails.email": ["can't be blank"] } : {}
+  }
+
+  function saveEmails(user, list) {
+    for (const { id, _destroy, ...attributes } of list || []) {
+      const found = emails.find((email) => email.id === id && email.user_id === user.id)
+      if (found && _destroy) {
+        emails.splice(emails.indexOf(found), 1)
+      } else if (found) {
+        Object.assign(found, attributes)
+      } else if (!id) {
+        emails.push({ id: nextId.emails++, is_primary: false, ...attributes, user_id: user.id })
+      }
+    }
+  }
+
   // Each framework has its own names for the keys of the associated records.
   function userAttributes(body, style) {
-    const { manager, teams: teamList, manager_id, team_ids, ...rest } = body
+    const { manager, teams: teamList, manager_id, team_ids, emails_attributes, ...rest } = body
     const attributes = { ...rest }
     if (style === "drf") {
       if (manager !== undefined) attributes.manager_id = manager
@@ -349,11 +375,17 @@ export function createMockApi({ users: count = 57 } = {}) {
         return json({ ...page, results: page.results.map(serialize) })
       }
       if (method === "POST") {
-        const attributes = userAttributes(await request.json(), style)
-        const errors = validateUser(attributes)
-        return Object.keys(errors).length
-          ? invalid(errors)
-          : json(serialize(createUser(attributes)), 201)
+        const body = await request.json()
+        const attributes = userAttributes(body, style)
+        const nested = style === "drf" ? null : body.emails_attributes
+        const errors = { ...validateUser(attributes), ...validateEmails(nested) }
+        if (Object.keys(errors).length) {
+          return invalid(errors)
+        }
+
+        const user = createUser(attributes)
+        saveEmails(user, nested)
+        return json(serialize(user), 201)
       }
       return json({ message: "Method not allowed." }, 405)
     }
@@ -379,12 +411,15 @@ export function createMockApi({ users: count = 57 } = {}) {
       return json(null, 204)
     }
     if (method === "PATCH" || method === "PUT") {
-      const attributes = userAttributes(await request.json(), style)
-      const errors = validateUser(attributes, user.id)
+      const body = await request.json()
+      const attributes = userAttributes(body, style)
+      const nested = style === "drf" ? null : body.emails_attributes
+      const errors = { ...validateUser(attributes, user.id), ...validateEmails(nested) }
       if (Object.keys(errors).length) {
         return invalid(errors)
       }
       Object.assign(user, attributes, { id: user.id })
+      saveEmails(user, nested)
       return json(serialize(user))
     }
 

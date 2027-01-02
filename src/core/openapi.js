@@ -35,6 +35,8 @@
  * @property {boolean} many
  * @property {string|null} param  The key that takes the primary keys in a write, e.g. `user_id`.
  * @property {string} pk  The primary key of the associated records.
+ * @property {{param: string, destroyKey: string|null}|null} nested  Set when a write of the
+ *   record can also make, change and remove the associated records (Rails nested attributes).
  */
 
 /**
@@ -255,10 +257,14 @@ function schemaField(doc, name, rawProperty, required) {
   if (Array.isArray(displayFields)) field.displayFields = displayFields
 
   if (property["x-rrf-kind"] === "association") {
+    const nested = property["x-rrf-nested_attributes_options"]
     field.association = {
       many: field.type === "array",
       param: property["x-rrf-id_field"] || null,
       pk: property["x-rrf-association_pk"] || "id",
+      nested: nested?.field
+        ? { param: nested.field, destroyKey: nested.allow_destroy ? "_destroy" : null }
+        : null,
     }
   }
 

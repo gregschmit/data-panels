@@ -17,6 +17,13 @@
  *   `manager_id` or `movie_ids`. Null: the form cannot change the association.
  * @property {string|null} src  The URL of the associated resource.
  * @property {boolean} select  The form lets the user choose from the records at `src`.
+ * @property {"form"|null} input  `"form"`: the form of this record holds a form for each
+ *   associated record (a subform). The user can add, change and remove them there, and they go
+ *   to the API with this record. The API must send the associated records, not only their keys.
+ * @property {NestedWrite|null} nested  With a subform: how the associated records go in a write.
+ * @property {object|null} form  With a subform: the configuration of the associated resource,
+ *   such as `createFields`, `updateFields`, `fieldConfig` and `recordTitle`. With `src`, the API
+ *   describes that resource.
  * @property {object|null} create  The form lets the user make a new associated record. The
  *   object is the configuration of that form's panel.
  * @property {string|null} foreignKey  The field of the associated records that points back to
@@ -25,6 +32,19 @@
  *   `/api/users/{id}/emails`. Gives a nested panel.
  * @property {object|null} panel  The configuration of the nested panel in the detail view, or
  *   null for no nested panel.
+ */
+
+/**
+ * How the records of a subform go to the API, in a write of the record that holds them.
+ *
+ * @typedef {object} NestedWrite
+ * @property {string} param  The key that takes the records. The default is the name that Rails
+ *   gives it: `emails_attributes` for the field `emails`.
+ * @property {string|null} destroyKey  A record with its primary key and this key set to true is
+ *   removed. The default is `_destroy`. Null: the API has no such key.
+ * @property {boolean} replace  The write replaces the list: it has every record in full, and a
+ *   record that is not in it is removed. The default is false: the write has only the records
+ *   that changed.
  */
 
 /**
@@ -329,6 +349,19 @@ function buildAssociation(name, type, found, given, sample) {
     panel = nestedSrc || (src && foreignKey) ? {} : null
   }
 
+  const input = given.input === "form" ? "form" : null
+  let nested = null
+  if (input) {
+    const own = isObject(given.nested) ? given.nested : {}
+    const replace = own.replace ?? false
+    const destroyKey = replace ? null : found?.nested ? found.nested.destroyKey : "_destroy"
+    nested = {
+      param: own.param ?? found?.nested?.param ?? `${name}_attributes`,
+      destroyKey: own.destroyKey === undefined ? destroyKey : own.destroyKey,
+      replace,
+    }
+  }
+
   return {
     kind,
     many,
@@ -336,7 +369,10 @@ function buildAssociation(name, type, found, given, sample) {
     param,
     src,
     // The records of a `hasOne` or `hasMany` belong to this record, so the user makes them here.
-    select: given.select ?? Boolean(src && param && !ownsRecords),
+    select: input ? false : (given.select ?? Boolean(src && param && !ownsRecords)),
+    input,
+    nested,
+    form: isObject(given.form) ? given.form : null,
     create: isObject(create) && (src || create.src) ? create : null,
     foreignKey,
     nestedSrc,
@@ -431,7 +467,9 @@ export function buildResource(config, schema = null, sample = null) {
       sample?.[name],
     )
     const editable = association
-      ? Boolean(association.param && (association.select || association.create))
+      ? Boolean(
+          association.input || (association.param && (association.select || association.create)),
+        )
       : !nested || multiple
 
     fields[name] = {

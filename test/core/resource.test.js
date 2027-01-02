@@ -335,3 +335,32 @@ test("makes no nested panel when a value of the record would move its URL", () =
   assert.equal(nestedConfig(resource, field, { id: ".." }), null)
   assert.equal(nestedConfig(resource, field, { id: "." }), null)
 })
+
+test("describes how the records of a subform go in a write", () => {
+  const build = (association, schema = null) =>
+    buildResource(
+      mergeConfig(DEFAULTS, { src: "/api/users", fieldConfig: { emails: { association } } }),
+      schema,
+      { id: 1, emails: [] },
+    ).fields.emails
+
+  // The names of Rails are the default.
+  const field = build({ input: "form" })
+  assert.deepEqual(field.association.nested, {
+    param: "emails_attributes",
+    destroyKey: "_destroy",
+    replace: false,
+  })
+  assert.equal(field.readonly, false)
+  assert.equal(field.association.select, false)
+
+  assert.deepEqual(
+    build({ input: "form", nested: { param: "emails", replace: true } }).association.nested,
+    {
+      param: "emails",
+      destroyKey: null,
+      replace: true,
+    },
+  )
+  assert.equal(build({}).association.nested, null)
+})

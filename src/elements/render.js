@@ -201,7 +201,12 @@ function renderPicker(panel, field, id, value, extra, record) {
   </div>`
 }
 
-function renderControl(panel, field, id, value, invalid, record, labelled) {
+function renderControl(panel, field, id, value, invalid, record, options) {
+  const { labelled } = options
+  if (field.association?.input === "form") {
+    return panel._renderSubform(field, id, record, options.errors)
+  }
+
   const attributes = {
     ...(labelled ? { "aria-label": field.label } : {}),
     ...field.inputOptions,
@@ -354,7 +359,7 @@ export function renderInput(panel, field, options) {
 
   const control = field.renderInput
     ? field.renderInput({ ...context(panel, field, record), id, inputValue: value, errors })
-    : renderControl(panel, field, id, value, Boolean(errors), record, options.labelled)
+    : renderControl(panel, field, id, value, Boolean(errors), record, options)
 
   return {
     id,
@@ -377,7 +382,7 @@ function renderField(panel, field, options) {
   const kind = field.association ? "association" : field.options ? "select" : field.type
   const checkbox = kind === "boolean"
   // A group of checkboxes has no single control for a `label` element to point at.
-  const group = field.multiple || field.association?.many
+  const group = field.multiple || field.association?.many || field.association?.input
   const required = field.required ? "dp-required" : ""
 
   let label = html`<label for=${id} class=${required}>${field.label}</label>`
