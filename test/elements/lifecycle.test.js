@@ -9,6 +9,7 @@ import {
   cells,
   change,
   click,
+  fill,
   footer,
   header,
   hold,
@@ -208,4 +209,117 @@ test("keeps a number only for the rows that it shows", async () => {
   await click(panel, rows(panel)[0], "Show")
   const ids = [...panel.querySelectorAll("[id]")].map((element) => element.id)
   assert.equal(new Set(ids).size, ids.length, "each id once")
+})
+
+test("stops the deletion of a selection when the panel left the page and is back", async () => {
+  const panel = await mount("/api/users", { selectable: true })
+  for (const i of [0, 1, 2]) {
+    await change(panel, rows(panel)[i].querySelector("td.dp-select input"), true)
+  }
+  const release = hold((call) => call.method === "DELETE")
+  button(panel.querySelector(".dp-batch"), "Delete").click()
+  await tick(panel)
+
+  panel.remove()
+  document.body.append(panel)
+  release()
+  await settle(panel)
+  assert.deepEqual(paths("DELETE"), ["/api/users/1"])
+  assert.equal(cells(rows(panel)[0])[1], "2", "the list as it is now")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+})
+
+test("gives no file when the panel left the page during the export, and is back", async (t) => {
+  let files = 0
+  t.mock.method(URL, "createObjectURL", () => `blob:${files++}`)
+  t.mock.method(URL, "revokeObjectURL", () => {})
+  const panel = await mount("/api/users", { canExport: true })
+  mock.calls.length = 0
+  const release = hold((call) => call.method === "GET")
+  button(header(panel), "Export").click()
+  await tick(panel)
+
+  panel.remove()
+  document.body.append(panel)
+  release()
+  await settle(panel)
+  assert.equal(files, 0)
+  assert.equal(mock.calls.length, 1, "no more pages")
+  assert.equal(button(header(panel), "Export").disabled, false)
+})
+
+test("loads the list when the panel returns, after a save that ended while it was away", async () => {
+  const panel = await mount("/api/users")
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  fill(form, "login", "zed")
+  const release = hold((call) => call.method === "POST")
+  form.requestSubmit()
+  await tick(panel)
+
+  let loads = 0
+  panel.addEventListener("dp-load", () => loads++)
+  panel.remove()
+  mock.calls.length = 0
+  release()
+  await settle(panel)
+  assert.deepEqual(paths("GET"), [], "no load while the panel is away")
+  assert.equal(loads, 0)
+
+  document.body.append(panel)
+  await settle(panel)
+  assert.deepEqual(paths("GET"), ["/api/users"])
+  assert.equal(text(panel.querySelector(".dp-count")), "10 of 58 Total")
+})
+
+test("loads again, with the new search, when both waited for the panel to return", async () => {
+  const config = { schema: false, clientSide: true, searchable: true, fields: ["id", "login"] }
+  const panel = await mount("/api/plain/users", config)
+  const release = hold((call) => call.method === "GET")
+  panel.refresh()
+  await tick(panel)
+  const search = header(panel).querySelector(".dp-search")
+  search.value = "bob"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await tick(panel)
+
+  panel.remove()
+  release()
+  await settle(panel)
+  mock.calls.length = 0
+  document.body.append(panel)
+  await settle(panel)
+  assert.deepEqual(paths("GET"), ["/api/plain/users"], "the load that the panel owed")
+  assert.ok(rows(panel).length > 0)
+  assert.ok(rows(panel).every((row) => cells(row)[1].startsWith("bob")))
+})
+
+test("does not load its old source when it returns with a new one", async () => {
+  const panel = await mount("/api/users")
+  const release = hold((call) => call.method === "GET")
+  panel.refresh()
+  await tick(panel)
+
+  panel.remove()
+  panel.src = "/api/teams"
+  document.body.append(panel)
+  release()
+  await settle(panel)
+  assert.deepEqual(paths("GET").slice(2), ["/api/teams"])
+  assert.equal(text(panel.querySelector(".dp-title")), "Teams")
+})
+
+test("keeps every record of an association that came whole", async () => {
+  const panel = await mount("/api/users")
+  const entry = panel._optionsOf("/teams")
+  for (let id = 1; id <= 1200; id++) {
+    entry.known.set(String(id), { id })
+  }
+
+  panel._trimKnown(entry)
+  assert.equal(entry.known.size, 1200)
+  entry.long = true
+  panel._trimKnown(entry)
+  assert.equal(entry.known.size, 1000)
+  assert.ok(!entry.known.has("1") && entry.known.has("1200"), "the oldest go first")
 })

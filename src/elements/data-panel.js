@@ -330,8 +330,12 @@ export class DataPanel extends LitElement {
     this._setupId = 0
     this._ready = false
     this._resume = false
-    /** What the panel does when it returns to the page: a `load`, or a load for a new `query`. */
-    this._reload = null
+    /** What the panel owes when it returns to the page: a load of the list, and the start of a
+     * search that waited for the user to pause. */
+    this._reload = { load: false, query: false }
+    /** How many times the panel left the page. Work that the panel stops when it leaves keeps
+     * the number of its start. */
+    this._leaves = 0
     /** The count of the numbers that the rows got. See `_idOf`. */
     this._rowCount = 0
     this._requestId = 0
@@ -395,36 +399,46 @@ export class DataPanel extends LitElement {
       this.requestUpdate()
     }
 
-    if (this._resume) {
-      // A change of the source that waits for the next update starts the setup by itself.
-      const setupId = this._setupId
-      const setup = () => {
-        if (this._resume && setupId === this._setupId && this.isConnected) {
-          this._setup()
-        }
+    // A change of the source that waits for the next update of the element starts a setup by
+    // itself. So the panel looks at what it owes after that update.
+    const setupId = this._setupId
+    const back = () => {
+      if (setupId !== this._setupId || !this.isConnected) {
+        return
       }
-      this.updateComplete.then(setup, setup)
-      return
-    }
+      if (this._resume) {
+        this._setup()
+        return
+      }
 
-    this._startTimer()
-    this._startLive()
-    // The panel left the page with a load on its way, or with a search that waited for a pause.
-    const reload = this._reload
-    this._reload = null
-    if (reload === "query") {
-      this._listChanged()
-    } else if (reload === "load") {
-      this.refresh()
+      this._startTimer()
+      this._startLive()
+      // The panel left the page with a load on its way, or with a search that waited for a
+      // pause. A new search starts at the first page.
+      const { load, query } = this._reload
+      this._reload = { load: false, query: false }
+      if (query && !load) {
+        this._listChanged()
+      } else if (load) {
+        if (query && this._wantPage) {
+          this._wantPage = 1
+        }
+        this.refresh()
+      }
     }
+    this.updateComplete.then(back, back)
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
     // A panel that is not in the page loads nothing. It loads again when it returns, if a load
     // was on its way, or a search waited for the user to pause.
+    this._leaves++
     if (this._ready) {
-      this._reload = this._typingTimer !== null ? "query" : this._loading ? "load" : this._reload
+      this._reload = {
+        load: this._reload.load || this._loading,
+        query: this._reload.query || this._typingTimer !== null,
+      }
       this._requestId++
       if (this._loading) {
         this._busy = false
@@ -482,7 +496,7 @@ export class DataPanel extends LitElement {
   async _setup() {
     const setupId = ++this._setupId
     this._resume = false
-    this._reload = null
+    this._reload = { load: false, query: false }
     this._stopTimer()
     this._stopLive()
     this._stopTyping()
@@ -687,6 +701,11 @@ export class DataPanel extends LitElement {
   async refresh({ quiet = false } = {}, retry = true) {
     const resource = this._resource
     if (!resource || resource.mode === "create") {
+      return
+    }
+    // A save can end while the panel is out of the page. The list loads when the panel returns.
+    if (!this.isConnected) {
+      this._reload.load = true
       return
     }
 
@@ -937,9 +956,9 @@ export class DataPanel extends LitElement {
       query = listQuery(resource, state)
     }
 
-    // The place of a later page is a count of records. With no size for the pages, only the
-    // first page can show it.
-    if (offset && (state.page || 1) > 1 && !(state.seenPageSize ?? state.pageSize)) {
+    // The place of a later page is a count of records. The API can give smaller pages than the
+    // panel asks for, so only a first page shows their size.
+    if (offset && (state.page || 1) > 1 && !state.seenPageSize) {
       const start = { ...state, page: 1 }
       const result = await this._request(collectionUrl(resource), {
         query: listQuery(resource, start),
@@ -955,6 +974,7 @@ export class DataPanel extends LitElement {
         return first
       }
 
+      this._seenPageSize = size
       state = { ...state, seenPageSize: size }
       query = listQuery(resource, state)
     }
@@ -1107,7 +1127,8 @@ export class DataPanel extends LitElement {
     }
 
     const setupId = this._setupId
-    const stale = () => setupId !== this._setupId || !this.isConnected
+    const leaves = this._leaves
+    const stale = () => setupId !== this._setupId || leaves !== this._leaves
     this._exporting = true
     try {
       // A load in progress can still change the filters (see `_takeHeld`). The file is of the
@@ -2126,6 +2147,7 @@ export class DataPanel extends LitElement {
     }
 
     const setupId = this._setupId
+    const leaves = this._leaves
     const endpoint = this._resource.endpoints.delete
     this._busy = true
 
@@ -2144,7 +2166,7 @@ export class DataPanel extends LitElement {
       }
       done++
       this._emit("dp-change", { action: "delete", record })
-      if (await this._left(setupId)) {
+      if (await this._left(setupId, leaves)) {
         return
       }
     }
@@ -2168,17 +2190,18 @@ export class DataPanel extends LitElement {
    * update of the element, so this waits for it.
    *
    * @param {number} setupId
+   * @param {number} leaves  The value of `_leaves` at the start of the writes.
    */
-  async _left(setupId) {
+  async _left(setupId, leaves) {
     await this.updateComplete
-    if (setupId === this._setupId && this.isConnected) {
+    if (setupId === this._setupId && leaves === this._leaves) {
       return false
     }
     // The rest of the writes does not go. A panel that is still this one is free again, and
-    // loads its records when it returns.
+    // loads its records: now, or when it returns.
     if (setupId === this._setupId) {
       this._busy = false
-      this._reload ??= "load"
+      this.refresh()
     }
 
     return true
@@ -2210,6 +2233,7 @@ export class DataPanel extends LitElement {
     }
 
     const setupId = this._setupId
+    const leaves = this._leaves
     const method = (action.method || "POST").toUpperCase()
     const record = records?.length === 1 ? records[0] : null
     // A `GET` changes nothing, so the records on screen stay right.
@@ -2236,7 +2260,7 @@ export class DataPanel extends LitElement {
       const targets = records || [null]
       for (const [i, target] of targets.entries()) {
         // The code of the page ran between two records, in the `fetch` or `headers` option.
-        if (i && (await this._left(setupId))) {
+        if (i && (await this._left(setupId, leaves))) {
           return
         }
         const url = this._recordUrl(target, action.path ?? action.name)
@@ -2348,6 +2372,10 @@ export class DataPanel extends LitElement {
   // A page that stays open for days must not keep every record that a search found. The oldest
   // go first, and the panel can ask for one of them again.
   _trimKnown(entry) {
+    // A list that came whole does not grow, and the panel cannot ask for one of its records.
+    if (!entry.long) {
+      return
+    }
     for (const key of entry.known.keys()) {
       if (entry.known.size <= MAX_KNOWN) {
         break

@@ -1151,3 +1151,18 @@ test("goes to the first page when the address names a page that no cursor leads 
   assert.equal(mock.calls.length, 6)
   assert.equal(count(local), "57 Total")
 })
+
+test("finds the size of the pages of an API that gives fewer records than the panel asks for", async () => {
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    fields: ["id"],
+    pagination: { params: { offset: "offset", pageSize: "limit" }, pageSize: 100, initialPage: 2 },
+  })
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    ["/api/drf/users/?limit=100", "/api/drf/users/?offset=50&limit=100"],
+  )
+  assert.deepEqual([rows(panel).length, cells(rows(panel)[0])[0]], [7, "51"])
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
+})
