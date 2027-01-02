@@ -1,0 +1,163 @@
+import assert from "node:assert/strict"
+import { afterEach, beforeEach, mock, test } from "node:test"
+
+import { liveUrl, normalizeLive, watchLive } from "../../src/core/live.js"
+
+// The parts of a WebSocket and of an EventSource that the code uses.
+class FakeSocket {
+  static all = []
+
+  constructor(url, protocols) {
+    Object.assign(this, { url, protocols, sent: [], listeners: {} })
+    FakeSocket.all.push(this)
+  }
+
+  send(message) {
+    this.sent.push(message)
+  }
+
+  addEventListener(name, listener) {
+    this.listeners[name] = listener
+  }
+
+  close() {
+    this.closed = true
+    this.onclose?.()
+  }
+}
+
+const newest = () => FakeSocket.all.at(-1)
+
+beforeEach(() => {
+  FakeSocket.all = []
+  globalThis.WebSocket = FakeSocket
+  globalThis.EventSource = FakeSocket
+  mock.timers.enable({ apis: ["setTimeout"] })
+  // The middle of the random part of a wait: the wait is the plain number.
+  mock.method(Math, "random", () => 0.5)
+})
+
+afterEach(() => {
+  mock.timers.reset()
+  mock.restoreAll()
+  delete globalThis.WebSocket
+  delete globalThis.EventSource
+})
+
+function watch(config) {
+  const log = []
+  const watcher = watchLive(normalizeLive(config), {
+    message: (data) => log.push(["message", data]),
+    state: (state, again) => log.push([state, again]),
+  })
+
+  return { log, watcher }
+}
+
+test("reads the `live` option", () => {
+  assert.equal(normalizeLive(null), null)
+  assert.equal(normalizeLive({}), null)
+
+  const live = normalizeLive("/cable")
+  assert.equal(live.type, "websocket")
+  assert.equal(liveUrl(live, "https://example.com/users"), "wss://example.com/cable")
+  assert.equal(
+    liveUrl(normalizeLive("ws://other.example/x"), "https://example.com/"),
+    "ws://other.example/x",
+  )
+
+  const stream = normalizeLive({ url: "/events", type: "sse", events: "change" })
+  assert.equal(liveUrl(stream, "https://example.com/users"), "https://example.com/events")
+  assert.deepEqual(stream.events, ["change"])
+
+  // A message that only keeps the connection alive is not a change.
+  assert.equal(live.changed({ type: "ping", message: 1 }), false)
+  assert.equal(live.changed({ type: "confirm_subscription" }), false)
+  assert.equal(live.changed({ message: { id: 1 } }), true)
+  assert.equal(live.changed("changed"), true)
+})
+
+test("subscribes when the socket opens, and gives each message", () => {
+  const subscribe = { command: "subscribe", identifier: '{"channel":"UsersChannel"}' }
+  const { log } = watch({ url: "ws://example.com/cable", protocols: "v1", subscribe })
+
+  const socket = newest()
+  assert.equal(socket.url, "ws://example.com/cable")
+  assert.deepEqual(socket.protocols, ["v1"])
+  assert.deepEqual(socket.sent, [], "not before the connection is open")
+
+  socket.onopen()
+  assert.deepEqual(socket.sent, [JSON.stringify(subscribe)])
+  socket.onmessage({ data: '{"id": 7}' })
+  socket.onmessage({ data: "not JSON" })
+  assert.deepEqual(log, [
+    ["open", false],
+    ["message", { id: 7 }],
+    ["message", "not JSON"],
+  ])
+})
+
+test("connects again after a loss, with a longer wait after each failure", () => {
+  const { log } = watch("ws://example.com/cable")
+  newest().onopen()
+  newest().onclose()
+  assert.deepEqual(log.at(-1), ["lost", false])
+  assert.equal(FakeSocket.all.length, 1)
+
+  mock.timers.tick(999)
+  assert.equal(FakeSocket.all.length, 1)
+  mock.timers.tick(1)
+  assert.equal(FakeSocket.all.length, 2)
+
+  // The server is still away: the next waits are 2 and 4 seconds.
+  newest().onerror()
+  mock.timers.tick(1999)
+  assert.equal(FakeSocket.all.length, 2)
+  mock.timers.tick(1)
+  newest().onclose()
+  mock.timers.tick(4000)
+  assert.equal(FakeSocket.all.length, 4)
+
+  // It is back. The page may have missed messages, and the wait starts again at 1 second.
+  newest().onopen()
+  assert.deepEqual(log.at(-1), ["open", true])
+  newest().onclose()
+  mock.timers.tick(1000)
+  assert.equal(FakeSocket.all.length, 5)
+})
+
+test("stops, and connects at once on request", () => {
+  const { log, watcher } = watch("ws://example.com/cable")
+  newest().onclose()
+  watcher.retry()
+  assert.equal(FakeSocket.all.length, 2, "no wait")
+  watcher.retry()
+  assert.equal(FakeSocket.all.length, 2, "nothing to do while it connects")
+
+  watcher.stop()
+  assert.equal(newest().closed, true)
+  mock.timers.tick(60_000)
+  assert.equal(FakeSocket.all.length, 2)
+  assert.deepEqual(log, [["lost", false]], "the end of a stopped connection is not a loss")
+})
+
+test("hears a stream of server-sent events", () => {
+  const { log } = watch({ url: "http://example.com/events", type: "sse", events: ["change"] })
+  const source = newest()
+  assert.equal(source.url, "http://example.com/events")
+
+  source.onopen()
+  source.onmessage({ data: '{"id": 1}' })
+  source.listeners.change({ data: '{"id": 2}' })
+  assert.deepEqual(log, [
+    ["open", false],
+    ["message", { id: 1 }],
+    ["message", { id: 2 }],
+  ])
+
+  source.onerror()
+  assert.equal(source.closed, true)
+  assert.deepEqual(log.at(-1), ["lost", false])
+  mock.timers.tick(1000)
+  assert.equal(FakeSocket.all.length, 2)
+})

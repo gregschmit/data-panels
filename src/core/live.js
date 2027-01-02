@@ -1,0 +1,206 @@
+// Keep a connection to a server that says when records change: a WebSocket, or a stream of
+// server-sent events. A lost connection comes back by itself.
+
+/**
+ * What the developer writes in the `live` option. A string is the `url`.
+ *
+ * @typedef {object} LiveConfig
+ * @property {string} url  The URL of the socket or of the event stream. It can be relative to
+ *   the page. `http:` becomes `ws:` for a socket.
+ * @property {"websocket"|"sse"} [type]  Default `websocket`.
+ * @property {string|string[]} [protocols]  The subprotocols of a socket.
+ * @property {*|((socket: WebSocket) => void)} [subscribe]  For a socket: what to send when the
+ *   connection opens. A message, a list of messages, or a function. An object goes as JSON.
+ * @property {string[]} [events]  For an event stream: the names of the events to hear, beside
+ *   those with no name.
+ * @property {(data: *, panel: HTMLElement) => boolean} [changed]  Does this message say that
+ *   the records changed? `data` is the message, read as JSON when it is JSON. Default: every
+ *   message, but not the ones that only keep the connection alive.
+ */
+
+/**
+ * @typedef {object} Live  The `live` option, normalized.
+ * @property {string} url
+ * @property {"websocket"|"sse"} type
+ * @property {string[]} protocols
+ * @property {Function|null} subscribe
+ * @property {string[]} events
+ * @property {(data: *, panel: *) => boolean} changed
+ */
+
+// Action Cable, Phoenix and others send these to keep the connection alive.
+const KEEP_ALIVE = ["ping", "pong", "heartbeat", "welcome", "confirm_subscription"]
+
+function isNews(data) {
+  const type = data && typeof data === "object" ? (data.type ?? data.event) : null
+
+  return !KEEP_ALIVE.includes(type)
+}
+
+/**
+ * @param {string|LiveConfig|null|undefined} config
+ * @returns {Live|null}
+ */
+export function normalizeLive(config) {
+  const given = typeof config === "string" ? { url: config } : config
+  if (!given || typeof given.url !== "string" || !given.url) {
+    return null
+  }
+
+  const messages = [].concat(given.subscribe ?? [])
+  const subscribe =
+    typeof given.subscribe === "function"
+      ? given.subscribe
+      : (socket) =>
+          messages.forEach((message) =>
+            socket.send(typeof message === "string" ? message : JSON.stringify(message)),
+          )
+
+  return {
+    url: given.url,
+    type: given.type === "sse" ? "sse" : "websocket",
+    protocols: [].concat(given.protocols ?? []),
+    subscribe,
+    events: [].concat(given.events ?? []),
+    changed: typeof given.changed === "function" ? given.changed : isNews,
+  }
+}
+
+function parse(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+/**
+ * The URL to connect to.
+ *
+ * @param {Live} live
+ * @param {string} [base]  The URL of the page.
+ */
+export function liveUrl(live, base = globalThis.location?.href) {
+  const url = new URL(live.url, base)
+  if (live.type === "websocket") {
+    url.protocol = { "http:": "ws:", "https:": "wss:" }[url.protocol] ?? url.protocol
+  }
+
+  return url.href
+}
+
+// One connection. `ended` runs once, when the connection is gone for any reason.
+function open(live, { opened, message, ended }) {
+  let over = false
+  const end = () => {
+    if (!over) {
+      over = true
+      ended()
+    }
+  }
+  const hear = (event) => message(parse(event.data))
+
+  if (live.type === "sse") {
+    const source = new globalThis.EventSource(liveUrl(live), { withCredentials: true })
+    source.onopen = opened
+    source.onmessage = hear
+    live.events.forEach((name) => source.addEventListener(name, hear))
+    // The browser tries again by itself, but not after every kind of failure. One way to come
+    // back is easier to reason about, so close and let the caller connect again.
+    source.onerror = () => {
+      source.close()
+      end()
+    }
+
+    return () => {
+      over = true
+      source.close()
+    }
+  }
+
+  const socket = new globalThis.WebSocket(liveUrl(live), live.protocols)
+  socket.onopen = () => {
+    live.subscribe(socket)
+    opened()
+  }
+  socket.onmessage = hear
+  socket.onclose = end
+  socket.onerror = () => {
+    socket.close()
+    end()
+  }
+
+  return () => {
+    over = true
+    socket.close()
+  }
+}
+
+const RETRY_MS = 1000
+const RETRY_MAX_MS = 30_000
+
+/**
+ * Connect, and connect again each time the connection is lost. The wait doubles after each
+ * failure, up to half a minute, and a part of it is random so that many pages do not come back
+ * at the same moment.
+ *
+ * @param {Live} live
+ * @param {object} handlers
+ * @param {(data: *) => void} handlers.message
+ * @param {(state: "open"|"lost", again: boolean) => void} handlers.state  `again` is true for
+ *   an open that follows a loss: the page may have missed messages.
+ * @returns {{stop: () => void, retry: () => void}}  `retry` connects now if a wait is in
+ *   progress.
+ */
+export function watchLive(live, handlers) {
+  let close = null
+  let timer = null
+  let failures = 0
+  let opens = 0
+  let stopped = false
+
+  const connect = () => {
+    timer = null
+    try {
+      close = open(live, {
+        opened: () => {
+          failures = 0
+          handlers.state("open", opens++ > 0)
+        },
+        message: handlers.message,
+        ended: lost,
+      })
+    } catch {
+      // A bad URL, or a browser with no such connection.
+      lost()
+    }
+  }
+
+  function lost() {
+    close = null
+    if (stopped) {
+      return
+    }
+
+    handlers.state("lost", false)
+    const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures++)
+    timer = setTimeout(connect, wait * (0.8 + Math.random() * 0.4))
+  }
+
+  connect()
+
+  return {
+    stop() {
+      stopped = true
+      clearTimeout(timer)
+      close?.()
+    },
+    retry() {
+      if (timer !== null && !stopped) {
+        clearTimeout(timer)
+        failures = 0
+        connect()
+      }
+    },
+  }
+}

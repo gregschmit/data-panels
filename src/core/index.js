@@ -3,6 +3,7 @@
 export { request, buildUrl } from "./http.js"
 export { isOpenAPI, describeOpenAPI } from "./openapi.js"
 export { isDRFMetadata, describeDRF } from "./drf.js"
+export { normalizeLive, liveUrl, watchLive } from "./live.js"
 export {
   DEFAULTS,
   defaults,

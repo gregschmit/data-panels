@@ -2,6 +2,7 @@
 // description of a resource. The element layer renders from that description only.
 
 import { humanize } from "./format.js"
+import { normalizeLive } from "./live.js"
 
 /** @typedef {import("./openapi.js").FieldType} FieldType */
 /** @typedef {import("./openapi.js").Option} Option */
@@ -209,6 +210,9 @@ export const DEFAULTS = {
   },
 
   autoRefreshSeconds: null,
+  /** Load the records again when the server says that they changed: the URL of a WebSocket,
+   * or an object (see `LiveConfig` in `live.js`). The user can pause it. */
+  live: null,
   /** Icons in place of words, and cards in place of a table: `auto` (by width), true or false. */
   compact: "auto",
   /** With `compact: "auto"`: the width in pixels below which the panel is compact. */
@@ -557,6 +561,7 @@ export function buildResource(config, schema = null, sample = null) {
       schema?.title ??
       (humanize(path.split("/").findLast(Boolean) ?? "") || "Records"),
     recordTitle: config.recordTitle ?? schema?.recordTitle ?? "Record",
+    live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
     showFields: lists.showFields || readable,

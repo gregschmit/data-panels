@@ -21,6 +21,21 @@ const TYPES = {
 
 const api = createMockApi()
 
+// The open streams of `/api/events`. Each write to the mock API sends them a message, for the
+// `live` option.
+const streams = new Set()
+
+function serveEvents(req, res) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-store",
+    Connection: "keep-alive",
+  })
+  res.write(": connected\n\n")
+  streams.add(res)
+  req.on("close", () => streams.delete(res))
+}
+
 async function readBody(req) {
   const chunks = []
   for await (const chunk of req) {
@@ -53,6 +68,10 @@ async function serveFile(pathname, res) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   const hasBody = !["GET", "HEAD"].includes(req.method)
+  if (url.pathname === "/api/events") {
+    serveEvents(req, res)
+    return
+  }
 
   const response = await api.handle(
     new Request(url, {
@@ -69,6 +88,10 @@ const server = createServer(async (req, res) => {
 
   res.writeHead(response.status, Object.fromEntries(response.headers))
   res.end(Buffer.from(await response.arrayBuffer()))
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && response.status < 400) {
+    const message = JSON.stringify({ type: "changed", path: url.pathname })
+    streams.forEach((stream) => stream.write(`data: ${message}\n\n`))
+  }
   console.log(`${req.method} ${url.pathname}${url.search} -> ${response.status}`)
 })
 

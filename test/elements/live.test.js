@@ -1,0 +1,133 @@
+import assert from "node:assert/strict"
+import { afterEach, beforeEach, mock as stubs, test } from "node:test"
+
+import { button, header, mock, mount, settle, text, wait } from "../support/panel.js"
+
+// The parts of a WebSocket that the panel uses.
+class FakeSocket {
+  static all = []
+
+  constructor(url) {
+    Object.assign(this, { url, sent: [] })
+    FakeSocket.all.push(this)
+  }
+
+  send(message) {
+    this.sent.push(message)
+  }
+
+  close() {
+    this.closed = true
+    this.onclose?.()
+  }
+
+  say(data) {
+    this.onmessage({ data: JSON.stringify(data) })
+  }
+}
+
+const newest = () => FakeSocket.all.at(-1)
+const loads = () => mock.calls.filter((call) => call.method === "GET").length
+// Longer than the wait that collects a burst of messages.
+const pause = () => wait(300)
+
+beforeEach(() => {
+  FakeSocket.all = []
+  globalThis.WebSocket = FakeSocket
+  // The shortest wait before a new connection.
+  stubs.method(Math, "random", () => 0)
+})
+
+afterEach(() => {
+  stubs.restoreAll()
+  delete globalThis.WebSocket
+})
+
+test("loads the records again when the server says that they changed", async () => {
+  const panel = await mount("/api/users", {
+    live: { url: "/cable", subscribe: { command: "subscribe" } },
+  })
+  const socket = newest()
+  assert.equal(socket.url, "ws://localhost:8080/cable")
+  socket.onopen()
+  assert.deepEqual(socket.sent, ['{"command":"subscribe"}'])
+  const before = loads()
+
+  // A message that keeps the connection alive is not a change.
+  socket.say({ type: "ping" })
+  await pause()
+  assert.equal(loads(), before)
+
+  // A burst of messages is one load.
+  mock.api.users[0].name = "Changed"
+  socket.say({ id: 1 })
+  socket.say({ id: 2 })
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+  assert.match(text(panel.querySelector("tbody tr")), /Changed/)
+})
+
+test("lets the user pause the live updates", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  newest().onopen()
+  const before = loads()
+
+  button(header(panel), "Pause").click()
+  await settle(panel)
+  newest().say({ id: 1 })
+  await pause()
+  assert.equal(loads(), before)
+
+  // The change that came during the pause shows when the updates go on.
+  button(header(panel), "Resume").click()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+})
+
+test("says that the connection is lost, and loads the records when it is back", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  const states = []
+  panel.addEventListener("dp-live", (event) => states.push(event.detail.state))
+  newest().onopen()
+  await settle(panel)
+  assert.ok(!panel.querySelector(".dp-live-lost"))
+  const before = loads()
+
+  newest().onclose()
+  await settle(panel)
+  assert.equal(text(panel.querySelector(".dp-live-lost")), "Reconnecting…")
+  assert.equal(panel.querySelector(".dp-live-lost").getAttribute("role"), "status")
+
+  await wait(850)
+  assert.equal(FakeSocket.all.length, 2)
+  newest().onopen()
+  await pause()
+  await settle(panel)
+  assert.ok(!panel.querySelector(".dp-live-lost"))
+  assert.equal(loads(), before + 1, "a change can be lost with the connection")
+  assert.deepEqual(states, ["open", "lost", "open"])
+})
+
+test("closes the connection when the panel leaves the page", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  const socket = newest()
+  socket.onopen()
+
+  panel.remove()
+  assert.equal(socket.closed, true)
+  await wait(850)
+  assert.equal(FakeSocket.all.length, 1, "no new connection")
+
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(FakeSocket.all.length, 2)
+})
+
+test("has no connection and no Pause button without the option", async () => {
+  const panel = await mount("/api/users")
+
+  assert.equal(FakeSocket.all.length, 0)
+  assert.ok(!button(header(panel), "Pause"))
+})

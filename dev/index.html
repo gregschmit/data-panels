@@ -56,7 +56,8 @@
     <h2>Kitchen sink</h2>
     <p>
       Search, filters, selection, in-place editing in the detail view, extra actions, and
-      associations: a user has a manager, teams and emails.
+      associations: a user has a manager, teams and emails. This panel has live updates: change a
+      user in another panel of this page, or in another window, and it shows here.
     </p>
     <data-panel id="users" src="/api/users"></data-panel>
 
@@ -113,7 +114,7 @@
       document.querySelector("#users").config = {
         recordTitle: "User",
         pagination: { pageSize: [5, 10, 20, 50] },
-        autoRefreshSeconds: 30,
+        live: { url: "/api/events", type: "sse" },
         initialSort: "-id",
         listFields: [
           "id",

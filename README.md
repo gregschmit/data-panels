@@ -137,6 +137,7 @@ The panel warns in the console about an option that it does not know.
 | `filterFields`                                                 | from the API     | The fields that get a filter input.                                                                                                                                              |
 | `pagination`                                                   |                  | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page. |
 | `autoRefreshSeconds`                                           |                  | Load the records again at this interval. The user can pause it.                                                                                                                  |
+| `live`                                                         |                  | Load the records again when the server says that they changed (see below).                                                                                                       |
 | `compact`, `compactWidth`                                      | `"auto"`, `640`  | Cards and icons in place of a table and words: by the width of the panel, or `true` or `false`.                                                                                  |
 
 ### Field options
@@ -241,6 +242,46 @@ The form edits an association in one of three ways:
   `emails_attributes: [{ id: 3, email: "…" }, { id: 4, _destroy: true }]`. The API must send the
   associated records in full, not only their keys.
 
+### Live updates
+
+With `live`, the panel keeps a connection to the server, and loads the records again when a
+message comes. The page, the order and the open forms stay as they are.
+
+```js
+// A WebSocket. Each message says that the records changed.
+panel.config = { live: "/ws/users" }
+
+// Action Cable: subscribe to a channel when the connection opens.
+panel.config = {
+  live: {
+    url: "/cable",
+    subscribe: { command: "subscribe", identifier: JSON.stringify({ channel: "UsersChannel" }) },
+  },
+}
+
+// Server-sent events, and only the messages about this resource.
+panel.config = {
+  live: { url: "/api/events", type: "sse", changed: (data) => data.resource === "users" },
+}
+```
+
+`live` takes `url`, `type` (`"websocket"` or `"sse"`), `protocols`, `subscribe` (a message, a
+list of messages, or a function that gets the socket), `events` (the names of the server-sent
+events to hear) and `changed` (a function from the message to true or false). Without `changed`,
+every message counts, except those that only keep the connection alive.
+
+- A burst of messages gives one load.
+- When the connection is lost, the header says so, and the panel connects again: after 1 second,
+  then after longer waits, up to 30 seconds. When the connection is back, the panel loads the
+  records, because it can have missed a message.
+- The header has a Pause button. The changes that come during a pause, or while the page is
+  hidden, show when the updates go on.
+- The browser sends no `headers` with these connections. Use the cookie of the page, or put a
+  token in the URL.
+
+For an API with no such connection, `autoRefreshSeconds` loads the records at an interval, with
+the same Pause button.
+
 ### Theme
 
 Set the `--dp-*` custom properties on `data-panel`, or on any element around it. The defaults use
@@ -271,6 +312,7 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 | `dp-change` event     | After a write: `{ action, record }`, and `records` for a batch. |
 | `dp-error` event      | After a failed load: `{ error }`.                               |
 | `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                 |
+| `dp-live` event       | With `live`: the connection is `open` or `lost`: `{ state }`.   |
 
 ## Browsers
 

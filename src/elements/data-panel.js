@@ -24,6 +24,7 @@ import {
 } from "../core/list.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { humanize, isBlank, summarize } from "../core/format.js"
+import { watchLive } from "../core/live.js"
 import { icon } from "./icons.js"
 import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
 import { adoptStyles } from "./styles.js"
@@ -65,6 +66,8 @@ const MAX_PAGES = 100
 
 // How many searches of one input of an association to keep the results of.
 const MAX_SEARCHES = 10
+// How long to wait after a message of the `live` connection before the records load.
+const LIVE_WAIT_MS = 250
 // The most requests for single associated records of one source, to show their names.
 const MAX_LOOKUPS = 50
 // How long to wait before a second request for a list of options that did not come.
@@ -233,6 +236,7 @@ export class DataPanel extends LitElement {
     _view: { state: true },
     _rowViews: { state: true },
     _paused: { state: true },
+    _liveState: { state: true },
     _dialog: { state: true },
   }
 
@@ -294,6 +298,15 @@ export class DataPanel extends LitElement {
     this._formKey = 0
     this._timer = null
     this._typingTimer = null
+    /** The connection of the `live` option, and whether it is `open` or `lost`. */
+    this._live = null
+    this._liveState = null
+    this._liveTimer = null
+    /** A change came while the panel could not load: paused, hidden, or in a load. */
+    this._liveMissed = false
+    this._liveBusy = false
+    this._onOnline = () => this._live?.retry()
+    this._onVisible = () => !document.hidden && this._liveMissed && this._liveChange()
     /** The id of the input that gets the focus after the next render. */
     this._focusId = null
     this._observer = null
@@ -331,12 +344,14 @@ export class DataPanel extends LitElement {
       this._setup()
     } else {
       this._startTimer()
+      this._startLive()
     }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
     this._stopTimer()
+    this._stopLive()
     this._stopTyping()
     this._observer?.disconnect()
     this._observer = null
@@ -376,6 +391,7 @@ export class DataPanel extends LitElement {
   async _setup() {
     const setupId = ++this._setupId
     this._stopTimer()
+    this._stopLive()
     this._stopTyping()
     this._ready = false
 
@@ -449,6 +465,7 @@ export class DataPanel extends LitElement {
     }
     this._ready = true
     this._startTimer()
+    this._startLive()
   }
 
   // A schema is optional: with none, the fields come from the configuration or the first record.
@@ -686,6 +703,80 @@ export class DataPanel extends LitElement {
       }
       this._startTimer()
     }, seconds * 1000)
+  }
+
+  // Listen to the server for changes of the records (see the `live` option).
+  _startLive() {
+    this._stopLive()
+
+    const live = this._resource?.live
+    if (!live || !this._ready || !this.isConnected || this._resource.mode === "create") {
+      return
+    }
+
+    this._live = watchLive(live, {
+      message: (data) => {
+        if (live.changed(data, this)) {
+          this._liveChange()
+        }
+      },
+      state: (state, again) => {
+        this._liveState = state
+        this._emit("dp-live", { state })
+        // The messages of the time with no connection are lost, so load the records.
+        if (again) {
+          this._liveChange()
+        }
+      },
+    })
+    window.addEventListener("online", this._onOnline)
+    document.addEventListener("visibilitychange", this._onVisible)
+  }
+
+  _stopLive() {
+    this._live?.stop()
+    this._live = null
+    this._liveState = null
+    this._liveMissed = false
+    this._liveBusy = false
+    clearTimeout(this._liveTimer)
+    this._liveTimer = null
+    window.removeEventListener("online", this._onOnline)
+    document.removeEventListener("visibilitychange", this._onVisible)
+  }
+
+  // The records changed on the server. Changes can come in bursts, so wait a moment, then load
+  // the records once.
+  _liveChange() {
+    if (this._paused || document.hidden || this._liveBusy) {
+      this._liveMissed = true
+      return
+    }
+
+    this._liveMissed = false
+    clearTimeout(this._liveTimer)
+    this._liveTimer = setTimeout(async () => {
+      const live = this._live
+      this._liveTimer = null
+      this._liveBusy = true
+      await this.refresh({ quiet: true })
+      if (live !== this._live) {
+        return
+      }
+
+      this._liveBusy = false
+      // A change that came during the load may not be in its answer.
+      if (this._liveMissed) {
+        this._liveChange()
+      }
+    }, LIVE_WAIT_MS)
+  }
+
+  _togglePause() {
+    this._paused = !this._paused
+    if (!this._paused && this._liveMissed) {
+      this._liveChange()
+    }
   }
 
   _stopTimer() {
@@ -2249,12 +2340,17 @@ export class DataPanel extends LitElement {
             : nothing
         }
         ${
-          resource.autoRefreshSeconds
+          this._liveState === "lost"
+            ? html`<span class="dp-live-lost dp-muted" role="status">Reconnecting…</span>`
+            : nothing
+        }
+        ${
+          resource.autoRefreshSeconds || resource.live
             ? this._button({
                 label: this._paused ? "Resume" : "Pause",
                 icon: this._paused ? "play" : "pause",
                 action: "pause",
-                onClick: () => (this._paused = !this._paused),
+                onClick: () => this._togglePause(),
               })
             : nothing
         }
