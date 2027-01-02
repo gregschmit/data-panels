@@ -396,6 +396,8 @@ export class DataPanel extends LitElement {
     this._records = null
     /** @type {object[]|null} With `clientSide`: every record. */
     this._all = null
+    /** What the scopes asked of the API for the list of `_all` (see `_allFresh`). */
+    this._allScopes = null
     this._isSingular = false
     /** @type {import("../core/list.js").PageInfo|null} */
     this._page = null
@@ -962,6 +964,7 @@ export class DataPanel extends LitElement {
     } else if (resource.clientSide) {
       this._isSingular = false
       this._all = list.records
+      this._allScopes = this._scopeQuery(resource, state)
       this._allState = { changed: Boolean(list.changed), partial: Boolean(list.partial) }
       if (list.partial) {
         const message = this._t("Too many records: only the first {count} are here.", {
@@ -979,6 +982,11 @@ export class DataPanel extends LitElement {
       }
       // The sort order can name a field that only the records make known.
       this._sample(list.records)
+      // So can the filter of a scope: the API got it, and now the browser has it. The list of
+      // the API must then be the one without it.
+      if (!this._allFresh()) {
+        return this.refresh({ quiet }, retry)
+      }
       this._showLocal()
     } else {
       // The last record of the last page is gone: step back, once. An empty page that gives a
@@ -1148,10 +1156,11 @@ export class DataPanel extends LitElement {
       filters: { ...this._heldFilters, ...Object.fromEntries(filters) },
       // Only a choice that is not the one that the group starts with.
       scopes: Object.fromEntries(
-        this._resource.scopes
-          .map((group) => ({ group, names: scopeNames(group, this._scopes[group.key]) }))
-          .filter(({ group, names }) => String(names) !== String(group.initial))
-          .map(({ group, names }) => [group.key, names]),
+        this._resource.scopes.map((group) => {
+          const names = scopeNames(group, this._scopes[group.key])
+
+          return [group.key, String(names) === String(group.initial) ? null : names]
+        }),
       ),
     })
     if (search !== location.search) {
@@ -1375,9 +1384,15 @@ export class DataPanel extends LitElement {
     const resource = this._resource
     const state = { ...this._listState(), page: 1 }
     if (resource.clientSide) {
-      const all = localList(this._all || [], resource, { ...state, pageSize: null })
+      const local = (records) => localList(records, resource, { ...state, pageSize: null }).records
+      if (this._allFresh()) {
+        return { records: local(this._all), ...this._allState }
+      }
 
-      return { records: all.records, ...this._allState }
+      // The list in the browser is not that of the scopes: the load of it failed.
+      return this._loadList(resource, state, stale).then((list) =>
+        "records" in list ? { ...list, records: local(list.records) } : list,
+      )
     }
 
     // The largest page that the panel offers, for the fewest requests.
@@ -1468,6 +1483,17 @@ export class DataPanel extends LitElement {
         this._exporting = false
       }
     }
+  }
+
+  // What the scopes of the list ask of the API, as a text to compare.
+  _scopeQuery(resource = this._resource, state = this._listState()) {
+    return JSON.stringify(scopeParts(resource, state).query)
+  }
+
+  // The list in the browser (see `clientSide`) is the one that the API gives for the scopes
+  // that are on. It is not after a press on a scope that the API must read, until the load ends.
+  _allFresh() {
+    return Boolean(this._all) && this._allScopes === this._scopeQuery()
   }
 
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
@@ -2099,18 +2125,15 @@ export class DataPanel extends LitElement {
     }
   }
 
-  /**
-   * @param {{keepPage?: boolean, reload?: boolean}} [options]  `reload`: the list in the
-   *   browser (see `clientSide`) is not the one that the API would give now.
-   */
-  _listChanged({ keepPage = false, reload = false } = {}) {
+  _listChanged({ keepPage = false } = {}) {
     clearTimeout(this._typingTimer)
     this._typingTimer = null
     if (!keepPage && (this._wantPage || this._resource.clientSide)) {
       this._wantPage = 1
     }
 
-    if (this._resource.clientSide && this._all && !reload) {
+    // With `clientSide`, the records load again only for a scope that the API must read.
+    if (this._resource.clientSide && this._allFresh()) {
       this._showLocal()
       return Promise.resolve()
     }
@@ -2137,11 +2160,8 @@ export class DataPanel extends LitElement {
       names = off ? on.filter((other) => other !== name) : [...(group.multiple ? on : []), name]
     }
 
-    // With `clientSide`, the records load again only for a scope that the API must read.
-    const query = () => JSON.stringify(scopeParts(this._resource, this._listState()).query)
-    const before = query()
     this._scopes = { ...this._scopes, [group.key]: names }
-    this._listChanged({ reload: query() !== before })
+    this._listChanged()
   }
 
   _sortBy(name) {

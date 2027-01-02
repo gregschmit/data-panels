@@ -83,6 +83,8 @@ test("leaves out a scope with no name, a second scope of one name, and an empty 
   const groups = build({
     scopes: [
       { scopes: [] },
+      // A comma parts the names of a list, in the request and in the address of the page.
+      { scopes: ["x,y"] },
       { name: "one", scopes: ["a", { name: "a", label: "Again" }, "", null, { label: "None" }, 3] },
       { name: "one", scopes: ["b"] },
     ],
@@ -232,6 +234,54 @@ test("lets the later of two scopes set a filter that both name", () => {
     ["role", "admin"],
     ["plan", "pro"],
   ])
+})
+
+test("sends one value for a field when one scope has a choice that the field does not list", () => {
+  const config = {
+    fieldConfig: { status: { options: [{ value: "busy", label: "Busy" }] } },
+    scopes: [
+      { scopes: [{ name: "busy", filters: { status: "busy" } }] },
+      { scopes: [{ name: "gone", filters: { status: "archived" } }] },
+    ],
+  }
+  const both = { ...state, scopes: { "": ["busy"], 1: ["gone"] } }
+
+  assert.deepEqual(listQuery(build(config), both), [["status", "archived"]])
+  // In the browser too: the filter of the first scope does not stay beside that of the second.
+  const local = build({ ...config, clientSide: true })
+  assert.deepEqual(scopeParts(local, both), { filters: {}, query: [["status", "archived"]] })
+  // The later scope wins, whichever of the two it is.
+  const turned = build({ ...config, scopes: [...config.scopes].reverse() })
+  assert.deepEqual(listQuery(turned, { ...state, scopes: { "": ["gone"], 1: ["busy"] } }), [
+    ["status", "busy"],
+  ])
+})
+
+test("lets the `query` option win over the filter of a scope in the browser too", () => {
+  const all = [
+    { id: 1, status: "online", age: 30 },
+    { id: 2, status: "online", age: 60 },
+  ]
+  const resource = build(
+    {
+      clientSide: true,
+      // The API gave the records of this status: the scope must not ask for another.
+      query: { status: "online", age_gte: 18 },
+      filterFields: ["name"],
+      fieldConfig: { age: { filterParam: ["age_gte", "age_lte"] } },
+      scopes: [
+        { scopes: [{ name: "busy", filters: { status: "busy" } }], default: "busy" },
+        { scopes: [{ name: "old", filters: { age: [50, null] } }], default: "old" },
+      ],
+    },
+    all[0],
+  )
+
+  assert.equal(resource.fields.age.filter, "range")
+  assert.deepEqual(
+    localList(all, resource, state).records.map((record) => record.id),
+    [1, 2],
+  )
 })
 
 test("applies the filters of a scope in the browser, and sends the rest to the API", () => {

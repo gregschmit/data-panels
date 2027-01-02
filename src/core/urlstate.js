@@ -14,8 +14,8 @@ const SCOPE = "scope"
  * @property {string|null} sort  As `name,-age`. An empty string means no order.
  * @property {string|null} search
  * @property {Record<string, string>} filters  By field name.
- * @property {Record<string, string[]>} scopes  The names of the scopes, by the key of their
- *   group. An empty list says that the user took the scopes of the group off.
+ * @property {Record<string, string[]|null>} [scopes]  The names of the scopes, by the key of
+ *   their group. An empty list says that the user took the scopes of the group off.
  */
 
 /**
@@ -58,15 +58,21 @@ export function readUrlState(search, prefix) {
 /**
  * @param {string} search  The query string of the page now.
  * @param {string} prefix
- * @param {UrlState} state  A null part leaves the address.
+ * @param {UrlState} state  A null part leaves the address. Only the groups of scopes that the
+ *   state names change: another `scope.` parameter can be that of another panel.
  * @returns {string}  The new query string. The parameters of the page itself stay.
  */
 export function writeUrlState(search, prefix, state) {
   const params = new URLSearchParams(search)
-  const own = ["page", "size", "sort", "search", SCOPE].map((name) => prefix + name)
+  const scopes = Object.entries(state.scopes ?? {}).map(([key, names]) => [
+    key ? `${SCOPE}.${key}` : SCOPE,
+    names ? names.join(",") : null,
+  ])
+  const own = ["page", "size", "sort", "search", ...scopes.map(([name]) => name)].map(
+    (name) => prefix + name,
+  )
   for (const name of [...params.keys()]) {
-    const part = [FILTER, `${SCOPE}.`].some((start) => name.startsWith(prefix + start))
-    if (own.includes(name) || part) {
+    if (own.includes(name) || name.startsWith(prefix + FILTER)) {
       params.delete(name)
     }
   }
@@ -79,9 +85,7 @@ export function writeUrlState(search, prefix, state) {
   for (const [name, value] of Object.entries(state.filters)) {
     set(FILTER + name, value)
   }
-  for (const [key, names] of Object.entries(state.scopes)) {
-    set(key ? `${SCOPE}.${key}` : SCOPE, names.join(","))
-  }
+  scopes.forEach(([name, value]) => set(name, value))
 
   const string = params.toString()
 

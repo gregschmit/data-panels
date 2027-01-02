@@ -77,12 +77,27 @@ test("writes the scopes of a panel in the place of those that the address had", 
 
   assert.equal(
     writeUrlState(before, "users.", { ...none, scopes: { "": ["staff"], state: ["on", "new"] } }),
-    "?tab=2&teams.scope=mine&scopes=page&users.scope=staff&users.scope.state=on%2Cnew",
+    "?tab=2&users.scope.kind=a&teams.scope=mine&scopes=page" +
+      "&users.scope=staff&users.scope.state=on%2Cnew",
   )
   // An empty list stays in the address: the group starts with a scope, and the user took it off.
   assert.equal(writeUrlState("", "", { ...none, scopes: { state: [] } }), "?scope.state=")
+  // A null takes the group out of the address.
   assert.equal(
-    writeUrlState(before, "users.", { ...none, scopes: {} }),
+    writeUrlState(before, "users.", { ...none, scopes: { "": null, kind: null } }),
     "?tab=2&teams.scope=mine&scopes=page",
   )
+})
+
+test("leaves the parameters of a panel with a longer name where they are", () => {
+  const none = { page: null, pageSize: null, sort: null, search: null, filters: {} }
+  // The second panel has the name `users.scope`.
+  const before = "?users.scope.page=3&users.scope.search=bob&users.scope=old"
+
+  assert.equal(
+    writeUrlState(before, "users.", { ...none, scopes: { "": ["staff"] } }),
+    "?users.scope.page=3&users.scope.search=bob&users.scope=staff",
+  )
+  // A state with no scopes, as a page wrote it before the panel had them.
+  assert.equal(writeUrlState(before, "users.", none), before)
 })

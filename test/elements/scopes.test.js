@@ -4,6 +4,8 @@ import { afterEach, test } from "node:test"
 import {
   addFilter,
   click,
+  count,
+  fetch,
   footer,
   header,
   mock,
@@ -310,16 +312,93 @@ test("shows no scopes for one record, and for a form alone", async () => {
   assert.ok(form.querySelector(".dp-scopes") === null)
 })
 
-test("gives the scopes to the list of an export", async () => {
+// Take the file that the panel gives to the user, in place of a download.
+function downloads(t) {
+  t.mock.method(URL, "createObjectURL", () => "blob:test")
+  t.mock.method(URL, "revokeObjectURL", () => {})
+  t.mock.method(HTMLAnchorElement.prototype, "click", () => {})
+}
+
+test("gives the scopes to the list of an export", async (t) => {
+  downloads(t)
   const panel = await mount("/api/users", {
     ...config,
     canExport: true,
     scopes: [{ scopes: ["admins", "online"], default: "admins" }],
   })
-  // The file goes nowhere in a test.
-  panel._download = () => {}
+  let exported = null
+  panel.addEventListener("dp-export", (event) => (exported = event.detail.records))
+  mock.calls.length = 0
 
   await click(panel, header(panel), "Export")
-  const list = mock.calls.filter((call) => call.path.startsWith("/api/users?")).at(-1)
-  assert.match(list.path, /[?&]scope=admins(&|$)/)
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    [1, 2, 3].map((page) => `/api/users?scope=admins&page=${page}&page_size=5`),
+  )
+  assert.equal(exported.length, 12)
+  assert.ok(exported.every((record) => record.is_admin))
+})
+
+test("loads the list again when the first record makes the filter of a scope one of the browser", async () => {
+  // With no schema and no fields, the API gets the filter of the scope with the first request.
+  const panel = await mount("/api/users", {
+    schema: false,
+    clientSide: true,
+    pagination: { pageSize: 5 },
+    scopes: [{ scopes: [{ name: "busy", filters: { status: "busy" } }], default: "busy" }],
+  })
+  const [group] = bars(panel)
+  const paths = mock.calls.map((call) => call.path)
+
+  assert.equal(paths[0], "/api/users?status=busy")
+  assert.ok(!paths.at(-1).includes("status="), "the list of all the records")
+  assert.equal(count(panel), "5 of 14 total")
+
+  // The filter is now one of the browser: the scope goes off with no request.
+  const calls = mock.calls.length
+  await click(panel, group, "Busy")
+  assert.equal(mock.calls.length, calls)
+  assert.equal(count(panel), "5 of 57 total")
+  await click(panel, group, "Busy")
+  assert.equal(count(panel), "5 of 14 total")
+})
+
+test("does not take the old list for that of a scope whose load failed", async (t) => {
+  downloads(t)
+  let down = false
+  const api = (url, init) =>
+    down
+      ? Promise.resolve({ ok: false, status: 503, statusText: "Down", text: async () => "" })
+      : fetch(url, init)
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    clientSide: true,
+    canExport: true,
+    fetch: api,
+    fields: ["login", "is_admin", "age"],
+    pagination: { pageSize: 5 },
+    scopes: ["admins"],
+  })
+  const [group] = bars(panel)
+  let exported = null
+  panel.addEventListener("dp-export", (event) => (exported = event.detail.records))
+
+  down = true
+  await click(panel, group, "Admins")
+  assert.ok(panel.querySelector(".dp-alert-error"))
+  assert.deepEqual(pills(group), ["All", "*Admins"])
+
+  // The browser has the list of all the users. A file of it would not be one of the admins.
+  await click(panel, header(panel), "Export")
+  assert.equal(exported, null)
+  assert.ok(panel.querySelector(".dp-alert-error"))
+
+  // The next change of the list asks the API again.
+  down = false
+  panel.querySelector("th .dp-sort").click()
+  await click(panel, header(panel), "Export")
+  assert.equal(sent(), "GET /api/plain/users?scope=admins")
+  assert.equal(exported.length, 12)
+  assert.ok(exported.every((record) => record.is_admin))
+  assert.ok(rows(panel).every(admin))
 })

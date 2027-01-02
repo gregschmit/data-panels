@@ -229,7 +229,7 @@ import { phrase } from "./words.js"
  *
  * @typedef {object} ScopeConfig
  * @property {string} name  What the scope parameter gets, and the name of the scope in the
- *   address of the page.
+ *   address of the page. It has no comma.
  * @property {string} [label]  Default: made from the name.
  * @property {Record<string, *>} [filters]  The filters that the scope sets, by field, with
  *   values as the API takes them. A range takes `[from, to]`. A name that is no field is a
@@ -1079,9 +1079,10 @@ function buildScopes(config, inflections) {
     const names = new Set()
     const scopes = group.scopes
       .map((scope) => (isObject(scope) ? scope : { name: scope }))
-      // A name is what tells the scopes of a group apart.
+      // A name is what tells the scopes of a group apart. A comma parts the names of a list.
       .filter(({ name }) => {
-        const fresh = typeof name === "string" && name !== "" && !names.has(name)
+        const good = typeof name === "string" && name !== "" && !name.includes(",")
+        const fresh = good && !names.has(name)
         names.add(name)
         return fresh
       })

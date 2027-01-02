@@ -584,9 +584,12 @@ const CSS = `
     overflow: clip;
   }
   data-panel .dp-scope {
-    flex: 1 0 auto;
+    /* A name that is longer than the bar goes on more than one line. */
+    flex: 1 1 auto;
     box-sizing: border-box;
+    min-width: 0;
     min-height: 24px;
+    overflow-wrap: anywhere;
     /* A line before each button, and above it. The bar cuts off those at its edge. */
     margin: -1px 0 0 -1px;
     padding: 0.25em 0.9em;

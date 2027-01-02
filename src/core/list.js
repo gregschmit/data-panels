@@ -303,36 +303,37 @@ function scopeRaw(field, value) {
  *   API can read: the names of the scopes, and the filters that are of no field.
  */
 export function scopeParts(resource, state) {
-  /** @type {Record<string, string>} */
-  const filters = {}
   /** @type {Map<string, string[]>} */
   const named = new Map()
-  const plain = new Map()
+  // One value for each name: the later of two scopes that set one filter wins.
+  const values = new Map()
   for (const group of resource.scopes) {
     const names = scopeNames(group, state.scopes?.[group.key])
     for (const scope of group.scopes.filter((scope) => names.includes(scope.name))) {
-      if (!scope.filters) {
+      if (scope.filters) {
+        Object.entries(scope.filters).forEach(([name, value]) => values.set(name, value))
+      } else {
         // The scopes of one parameter go together, as `staff,enabled`.
         named.set(group.param, [...(named.get(group.param) ?? []), scope.name])
-        continue
-      }
-
-      for (const [name, value] of Object.entries(scope.filters)) {
-        const field = resource.fields[name]
-        const raw = field && !isBlank(value) ? scopeRaw(field, value) : null
-        if (raw === null) {
-          plain.set(field?.filterParam ?? name, value)
-        } else {
-          filters[name] = raw
-        }
       }
     }
   }
 
+  /** @type {Record<string, string>} */
+  const filters = {}
   /** @type {Array<[string, *]>} */
   const query = [...named].map(([param, names]) => [param, names.join(",")])
+  for (const [name, value] of values) {
+    const field = resource.fields[name]
+    const raw = field && !isBlank(value) ? scopeRaw(field, value) : null
+    if (raw === null) {
+      query.push([field?.filterParam ?? name, value])
+    } else {
+      filters[name] = raw
+    }
+  }
 
-  return { filters, query: [...query, ...plain] }
+  return { filters, query }
 }
 
 // The filters that count: those of the user, then those of the scopes that are on.
@@ -659,10 +660,17 @@ export function localList(all, resource, state) {
     )
   }
 
+  // The `query` option wins over a filter, as it does in a request: the API already used it.
+  const fixed = (name) =>
+    []
+      .concat(resource.fields[name].filterParam ?? name)
+      .some((param) => !isBlank(resource.query[param]))
   for (const [name, raw] of activeFilters(resource, state, scopeParts(resource, state).filters)) {
-    records = records.filter((record) =>
-      matchesFilter(resource.fields[name], record[name], raw, resource),
-    )
+    if (!fixed(name)) {
+      records = records.filter((record) =>
+        matchesFilter(resource.fields[name], record[name], raw, resource),
+      )
+    }
   }
 
   const sort = state.sort.filter((key) => resource.fields[key.field])
