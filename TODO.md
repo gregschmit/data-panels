@@ -30,6 +30,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
+- [ ] Scopes: pills above the table, as Active Admin has them. A scope sets the `scope`
+      parameter of the request, or one or more filters, and the panel then hides those
+      filters. Scopes come in groups: the scopes of one group exclude each other, or the user
+      can choose more than one of them, and the groups go together in one request.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
