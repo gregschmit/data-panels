@@ -22,7 +22,8 @@ export function csvCell(field, value) {
   }
 
   const plain = !field?.options && typeof value !== "object"
-  const text = plain ? String(value) : formatValue(field, value)
+  // With no field, a value that is no text has the form of JSON.
+  const text = plain ? String(value) : field ? formatValue(field, value) : JSON.stringify(value)
   const safe = FORMULA.test(text) && Number.isNaN(Number(text)) ? `'${text}` : text
 
   return /[",\r\n]|^\s|\s$/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe

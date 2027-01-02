@@ -605,6 +605,31 @@ test("takes a later change of a record while an older load of it is on its way",
   assert.match(text(rows(panel)[1]), /From the message/)
 })
 
+test("shows the change of a record when a load of the list fails in the meantime", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const release = hold((call) => call.path === "/api/users/2")
+
+  mock.api.users[1].name = "Changed"
+  newest().say({ id: 2 })
+  await pause()
+  await tick(panel)
+  assert.equal(mock.calls.at(-1).path, "/api/users/2")
+
+  // The list has nothing to show, so the load of the record is still the newest word.
+  const held = mock.gate
+  mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
+  await panel.refresh()
+  await tick(panel)
+  assert.ok(panel.querySelector("[role=alert]"))
+  mock.gate = held
+
+  release()
+  await pause()
+  await settle(panel)
+  assert.match(text(rows(panel)[1]), /Changed/)
+})
+
 test("puts a changed record in its new place in a list that the browser sorts", async () => {
   const panel = await mount("/api/plain/users", {
     schema: false,

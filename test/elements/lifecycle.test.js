@@ -80,6 +80,21 @@ test("stops an action on a selection when the panel leaves the page", async () =
   assert.deepEqual(paths("POST"), ["/api/users/2/promote"])
 })
 
+test("has a source and a configuration when the page takes the attributes away", async () => {
+  const panel = await mount("/api/users", { fields: ["id", "login"] })
+  const before = mock.calls.length
+
+  panel.setAttribute("src", "/api/teams")
+  panel.removeAttribute("src")
+  panel.setAttribute("config", '{"title":"People"}')
+  panel.removeAttribute("config")
+  await settle(panel)
+  assert.equal(panel.src, "")
+  assert.deepEqual(panel.config, {})
+  assert.equal(mock.calls.length, before, "nothing to ask with no source")
+  assert.equal(rows(panel).length, 0)
+})
+
 test("loads nothing while it is out of the page, and loads again when it returns", async () => {
   const config = { schema: false, clientSide: true, fields: ["id"] }
   const panel = await mount("/api/drf/users/", config)

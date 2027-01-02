@@ -110,16 +110,16 @@ import { phrase } from "./words.js"
  * @property {FieldType} [type]
  * @property {Option[]} [options]  The permitted values: `[{ value, label }]`.
  * @property {boolean} [multiple]  The value is a list of options.
- * @property {*} [format]  `Intl` options for a number, a date or a time. For a boolean: the
- *   words for true, false and null.
+ * @property {Record<string, *>} [format]  `Intl` options for a number, a date or a time. For a
+ *   boolean: `{ style, true, false, null }`.
  * @property {boolean} [readonly]  Not in the forms.
  * @property {boolean} [writeOnly]  Not in the table and not in the detail view.
  * @property {boolean} [required]
  * @property {boolean} [sortable]
  * @property {*} [default]  The value that the form of a new record starts with.
  * @property {"value"|"range"} [filter]  `"range"` for a filter with two ends.
- * @property {string|string[]} [filterParam]  The query parameter of the filter. For a range:
- *   the parameters of its two ends.
+ * @property {string|[string, string]} [filterParam]  The query parameter of the filter. For a
+ *   range: the parameters of its two ends.
  * @property {Record<string, *>} [inputOptions]  Extra attributes for the input.
  * @property {string[]} [displayFields]  For an associated record: the fields that name it.
  * @property {AssociationConfig|false} [association]  How the field relates to other records.
@@ -154,8 +154,6 @@ import { phrase } from "./words.js"
  *   An object is its configuration. False: no such panel.
  * @property {Partial<NestedWrite>} [nested]  With a subform: how the records go in a write.
  * @property {Config} [form]  With a subform: the configuration of the associated resource.
- * @property {Record<string, *>} [query]  Extra query parameters for the list of the records.
- * @property {Record<string, *>} [createValues]  Fixed values for each new associated record.
  */
 
 /**
@@ -175,7 +173,7 @@ import { phrase } from "./words.js"
  * @property {boolean} [refresh]  Load the records again after the action. Default: true, but
  *   false for a `GET`.
  * @property {(context: {record: Record<string, *>|null, records: Record<string, *>[],
- *   panel: HTMLElement}) => *} [run]  Replaces the request. `record` is the one record of the
+ *   panel: import("../elements/data-panel.js").DataPanel}) => *} [run]  Replaces the request. `record` is the one record of the
  *   action, or null. The action can give a message for the user, or a promise of one.
  */
 
@@ -327,7 +325,8 @@ export const DEFAULTS = {
    * `(message, { action, records, panel }) => boolean`, or a promise of one. Default: a dialog
    * of the panel.
    *
-   * @type {((message: string, context: {action: string, records: Record<string, *>[], panel: HTMLElement}) => boolean|Promise<boolean>)|null}
+   * @type {((message: string, context: {action: string, records: Record<string, *>[],
+   *   panel: import("../elements/data-panel.js").DataPanel}) => boolean|Promise<boolean>)|null}
    */
   confirm: null,
   /** Edit one field at a time in the detail view, with a pencil button. */
@@ -353,7 +352,9 @@ export const DEFAULTS = {
      * schema says, and with no such words one request for each record. `body` is a function
      * from the keys and the records to what the request sends: by default, the list of the keys.
      *
-     * @type {{method: string|null, path: string,
+     * False: always one request for each record.
+     *
+     * @type {{method: string|false|null, path: string,
      *   body: ((keys: *[], records: Record<string, *>[]) => *)|null}}
      */
     deleteMany: { method: null, path: "", body: null },
@@ -422,6 +423,7 @@ export const DEFAULTS = {
   filterFields: null,
   /**
    * The filters that show without a choice of the user: a list of fields, or `true` for all.
+   * False, or null: none.
    *
    * @type {string[]|boolean|null}
    */
@@ -671,7 +673,8 @@ function buildAssociation(name, type, found, given, sample) {
   const first = Array.isArray(sample) ? sample[0] : sample
   const bare =
     first === undefined || first === null ? type !== "object" && type !== "array" : !isObject(first)
-  let param = given.param ?? found?.param ?? null
+  // A null from the page says that the form cannot change the association.
+  let param = given.param === undefined ? (found?.param ?? null) : given.param
   if (param === null && given.param !== null && !found) {
     if (bare) {
       param = name
@@ -765,7 +768,8 @@ function mergeActions(configured, discovered) {
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
- *   |"createFields"|"updateFields"|"filterFields"|"sortable"|"searchable"|"live"> & {
+ *   |"createFields"|"updateFields"|"filterFields"|"sortable"|"searchable"|"live"|"locale"
+ *   |"endpoints"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -784,6 +788,14 @@ function mergeActions(configured, discovered) {
  *   sortable: boolean,
  *   searchable: boolean,
  *   live: import("./live.js").Live|null,
+ *   locale: string|undefined,
+ *   endpoints: {
+ *     create: {method: string, path: string},
+ *     update: {method: string, path: string},
+ *     delete: {method: string, path: string},
+ *     deleteMany: {method: string, path: string,
+ *       body: ((keys: *[], records: Record<string, *>[]) => *)|null}|null,
+ *   },
  *   can: {show: boolean, create: boolean, update: boolean, delete: boolean, refresh: boolean,
  *     export: boolean},
  * }} Resource
@@ -848,6 +860,11 @@ export function buildResource(config, schema = null, sample = null) {
       fromConfig.association,
       sample?.[name],
     )
+    // The API sorts by a value of its own, not by a record of another resource. A key is such
+    // a value, when the schema says that the field holds one: a first record can have null
+    // where the others have a record, or a list.
+    const keyed = Boolean(association) && !association.many && Boolean(fromSchema.type)
+    const byValue = !nested && (!association || keyed)
     const editable = association
       ? Boolean(
           association.input === "form" ||
@@ -869,7 +886,7 @@ export function buildResource(config, schema = null, sample = null) {
         (fromConfig.readonly ?? (name === pkField || (fromSchema.readonly ?? !editable))),
       writeOnly: fromConfig.writeOnly ?? fromSchema.writeOnly ?? false,
       required: fromConfig.required ?? fromSchema.required ?? false,
-      sortable: computed ? false : (fromConfig.sortable ?? (nested ? false : canSort)),
+      sortable: computed ? false : (fromConfig.sortable ?? (byValue ? canSort : false)),
       options,
       multiple,
       default: fromConfig.default ?? fromSchema.default,

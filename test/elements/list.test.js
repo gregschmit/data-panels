@@ -199,6 +199,14 @@ test("shows the pinned filters from the start, with no button to take them away"
   panel.remove()
   const all = await mount("/api/users", { filterFields: ["status", "login"], pinnedFilters: true })
   assert.deepEqual([...all.querySelectorAll(".dp-filters label")].map(text), ["Status", "Login"])
+
+  // False is none, as the list with no name in it.
+  all.remove()
+  const none = await mount("/api/users", { filterFields: ["status"], pinnedFilters: false })
+  assert.equal(rows(none).length > 0, true)
+  assert.equal(none.querySelector(".dp-filters"), null)
+  await addFilter(none, "Status")
+  assert.equal(none.querySelectorAll("[data-action=remove-filter]").length, 1)
 })
 
 test("filters a number and a date by a range", async () => {

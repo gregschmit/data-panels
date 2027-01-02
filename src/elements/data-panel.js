@@ -569,6 +569,9 @@ export class DataPanel extends LitElement {
   }
 
   willUpdate(changed) {
+    // An attribute that the page removed leaves null.
+    this.src ??= ""
+    this.config ??= {}
     if (changed.has("src") || changed.has("config") || changed.has("singular")) {
       this._setup()
     }
@@ -823,14 +826,12 @@ export class DataPanel extends LitElement {
     if (!quiet) {
       this._busy = true
     }
-    // This load has every change that the server told of until now. So a load of one record
-    // that is still on its way has nothing to add, and must not hold back a later change.
+    // This load has every change that the server told of until now.
     clearTimeout(this._liveTimer)
     this._liveTimer = null
     this._liveMissed = false
     this._liveWhole = false
     this._liveOnes = new Map()
-    this._liveLoads = new Map()
     this._loading = true
 
     const state = this._listState()
@@ -861,6 +862,9 @@ export class DataPanel extends LitElement {
     if (this._alert?.load) {
       this._alert = null
     }
+    // A load of one record that is still on its way has nothing to add to this list, and must
+    // not hold back a later change. After a load that failed, it still counts.
+    this._liveLoads = new Map()
 
     if ("record" in list) {
       this._isSingular = true
@@ -1612,11 +1616,10 @@ export class DataPanel extends LitElement {
     let record = given
     if (!given) {
       const setupId = this._setupId
-      const requestId = this._requestId
       const load = { again: false }
       this._liveLoads.set(id, load)
       const result = await this._request(this._recordUrl(old))
-      // The updates stopped during the load, or a load of the list started.
+      // The updates stopped during the load, or a list came that has this change, and more.
       if (this._liveLoads.get(id) !== load) {
         return
       }
@@ -1626,10 +1629,6 @@ export class DataPanel extends LitElement {
       }
       if (load.again) {
         this._liveChange({ id })
-      }
-      // A load of the list that started after this one has what this one has, and more.
-      if (requestId !== this._requestId) {
-        return
       }
       record = result.ok && isObject(result.data) ? result.data : null
     }
@@ -2029,7 +2028,9 @@ export class DataPanel extends LitElement {
   _shownFilters(resource) {
     const all = resource.filterFields
     const pins = resource.pinnedFilters
-    const pinned = all.filter((name) => pins === true || pins?.includes(name))
+    const pinned = all.filter(
+      (name) => pins === true || (Array.isArray(pins) && pins.includes(name)),
+    )
     const free = all.filter((name) => !pinned.includes(name))
     const rest = [...this._frequentFilters, ...this._addedFilters].filter((name) =>
       free.includes(name),

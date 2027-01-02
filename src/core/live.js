@@ -9,13 +9,15 @@
  *   the page. `http:` becomes `ws:` for a socket.
  * @property {"websocket"|"sse"} [type]  Default `websocket`.
  * @property {string|string[]} [protocols]  The subprotocols of a socket.
- * @property {*|((socket: WebSocket) => void)} [subscribe]  For a socket: what to send when the
+ * @property {string|object|Array<string|object>|((socket: WebSocket) => void)} [subscribe]  For
+ *   a socket: what to send when the
  *   connection opens. A message, a list of messages, or a function. An object goes as JSON.
  * @property {string[]} [events]  For an event stream: the names of the events to hear, beside
  *   those with no name.
  * @property {boolean} [withCredentials]  For an event stream at another origin: send the
  *   cookies. The stream of the page's own origin always gets them.
- * @property {(data: *, panel: HTMLElement) => boolean|LiveChange} [changed]  Does this message
+ * @property {(data: *, panel: import("../elements/data-panel.js").DataPanel) =>
+ *   boolean|LiveChange} [changed]  Does this message
  *   say that the records changed? `data` is the message, read as JSON when it is JSON. Default:
  *   every message, but not the ones that only keep the connection alive.
  */

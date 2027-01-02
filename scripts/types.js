@@ -12,14 +12,14 @@ for (const file of ["global.d.ts", "vendor/lit-all.min.d.ts"]) {
   cpSync(`src/${file}`, `types/${file}`)
 }
 
-// The members of the element with `_` at the start of their name are its own. A page does not
-// use them, so its editor does not offer them. A member starts at a line with four spaces, and
-// the comment above a member goes with it.
+// The members of the element with `_` at the start of their name are its own, and so are the
+// properties that it declares to Lit. A page does not use them, so its editor does not offer
+// them. A member starts at a line with four spaces, and the comment above a member goes with it.
 const element = "types/elements/data-panel.d.ts"
 const [before, rest] = readFileSync(element, "utf8").split(/^(?=export declare class DataPanel )/m)
 const end = rest.indexOf("\n}\n")
 const [head, ...members] = rest.slice(0, end).split(/\n(?=    [\w/])/)
-const own = /^    (?:static |readonly |get |set )*_/
+const own = /^    (?:static properties\b|(?:static |readonly |get |set )*_)/
 const kept = members.filter((member, i) => {
   const comment = member.startsWith("    /**")
   return !own.test(comment ? (members[i + 1] ?? "") : member)

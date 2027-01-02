@@ -667,3 +667,61 @@ test("reads a type that is one level down in the schema", () => {
   assert.equal(fields.owner.association.src, "/owners")
   assert.equal(fields.age.association, undefined)
 })
+
+test("reads the other words of a type that is one level down", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const record = (properties) => ({
+    get: { responses: { 200: json({ type: "object", properties }) } },
+  })
+  const keyed = { type: "object", properties: { id: { type: "integer" } } }
+  const list = (items = {}) => ({ get: { responses: { 200: json({ type: "array", items }) } } })
+  const orNull = (schema) => ({ anyOf: [schema, { type: "null" }] })
+  const id = { $ref: "#/components/schemas/Id" }
+  const doc = {
+    openapi: "3.1.0",
+    info: { title: "Shop" },
+    components: { schemas: { Id: { type: "integer" } } },
+    paths: {
+      "/orders": list(),
+      "/orders/{id}": record({
+        id: { type: "integer" },
+        user: orNull({ type: "integer", oneOf: [{ const: 1, title: "One" }, { const: 2 }] }),
+        paid: orNull({ type: "boolean", default: true }),
+        code: orNull({ type: "string", readOnly: true }),
+        secret: orNull({ type: "string", writeOnly: true }),
+        // A limit beside a `$ref` counts as one in the schema itself.
+        team: orNull({ ...id, minimum: 1 }),
+        group: { type: ["string", "integer"] },
+        owner: { ...id, title: "Owner", readOnly: true },
+        item: { type: "integer" },
+      }),
+      "/users": list(),
+      "/users/{id}": record(keyed.properties),
+      "/teams": list(),
+      "/teams/{id}": record(keyed.properties),
+      "/groups": list(),
+      "/groups/{id}": record(keyed.properties),
+      "/owners": list(),
+      "/owners/{id}": record(keyed.properties),
+      // Only the list describes the key.
+      "/items": list(keyed),
+      "/items/{id}": record({ name: { type: "string" } }),
+    },
+  }
+
+  const { fields } = describeOpenAPI(doc, "/orders")
+  assert.deepEqual(fields.user.options, [
+    { value: 1, label: "One" },
+    { value: 2, label: "2" },
+  ])
+  assert.equal(fields.user.association, undefined, "the choices are all the values")
+  assert.equal(fields.paid.default, true)
+  assert.equal(fields.code.readonly, true)
+  assert.equal(fields.secret.writeOnly, true)
+
+  assert.equal(fields.team.association, undefined)
+  assert.deepEqual([fields.group.type, fields.group.association], ["string", undefined])
+  assert.deepEqual([fields.owner.label, fields.owner.readonly], ["Owner", true])
+  assert.equal(fields.owner.association.src, "/owners")
+  assert.equal(fields.item.association.src, "/items")
+})

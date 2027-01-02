@@ -25,8 +25,11 @@ const login: FieldConfig = {
 const archive: Action = { name: "archive", label: "Archive", confirm: "Archive it?", batch: true }
 const live: LiveConfig = {
   url: "/cable",
-  changed: (data) => (data.id ? { id: data.id } : true),
+  subscribe: (socket) => socket.send("hello"),
+  // The panel is the element, with its records.
+  changed: (data, panel) => (panel.records.length && data.id ? { id: data.id } : true),
 }
+const refresh: Action = { name: "again", run: ({ panel }) => panel.refresh() }
 
 const config: Config = {
   schema: false,
@@ -42,12 +45,13 @@ const config: Config = {
     worth: { type: "virtual", render: (record) => (record.balance > 1000 ? "High" : nothing) },
   },
   renderers: { boolean: (value) => (value ? "✓" : "") },
-  memberActions: [archive, { name: "ping", run: ({ record }) => `Hello ${record?.login}` }],
+  memberActions: [archive, refresh, { name: "ping", run: ({ record }) => `Hello ${record?.login}` }],
   endpoints: { update: { method: "PUT" }, deleteMany: { method: "POST", body: (keys) => ({ keys }) } },
   pagination: { pageSize: [10, 25], params: { offset: "offset" }, keys: { next: (response) => response.next } },
   headers: ({ url, method }) => ({ "X-From": `${method} ${url}` }),
   sortParam: (sort) => ({ order: sort.map(({ field, desc }) => (desc ? `-${field}` : field)).join() }),
-  confirm: async (message, { records }) => records.length < 5 && window.confirm(message),
+  confirm: async (message, { records, panel }) =>
+    records.length < panel.records.length && window.confirm(message),
   filterPlace: "side",
   compact: "auto",
   hideBelow: { created_at: 900 },
@@ -65,6 +69,14 @@ panel.config = { sortParams: "order" }
 panel.config = { mode: "edit" }
 // @ts-expect-error  A part that `pagination` does not have.
 panel.config = { pagination: { size: 10 } }
+// @ts-expect-error  A range has two ends.
+panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min"] } } }
+// @ts-expect-error  A word that the panel does not have.
+panel.config = { words: { nwe: "Neu" } }
+
+// One request for each record, even when the schema gives a request for many.
+panel.config = { endpoints: { deleteMany: { method: false } } }
+panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min", "age_max"] } } }
 
 defaults.headers = { Authorization: "Bearer token" }
 defaults.words = de
@@ -103,4 +115,8 @@ const merged = mergeConfig(defaults, config)
 const sizes: number[] = merged.pagination.pageSize
 const described = describeOpenAPI({ openapi: "3.1.0", paths: {} }, "/api/users")
 const kinds: string[] = Object.values(described?.fields ?? {}).map((field) => field.type)
-void [text, label, sizes, kinds]
+// The parts of the resource of a panel fit the functions that take them.
+const resource = panel.resource
+const shown: string = resource ? format.formatValue(resource.fields.name, "Hi", resource) : ""
+const many: string | undefined = resource?.endpoints.deleteMany?.method
+void [text, label, sizes, kinds, shown, many]

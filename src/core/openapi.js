@@ -139,8 +139,13 @@ function deref(doc, node, depth = 0) {
     .split("/")
     .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
     .reduce((parent, key) => parent?.[key], doc)
+  const found = deref(doc, target, depth + 1)
 
-  return deref(doc, target, depth + 1)
+  // OpenAPI 3.1 lets other words stand beside a `$ref`: they add to what the pointer gives.
+  const { $ref, ...beside } = node
+  const more = Object.keys(beside).length > 0 && found && typeof found === "object"
+
+  return more ? { ...found, ...beside } : found
 }
 
 // The JSON schema of a request body or of a response.
@@ -310,13 +315,15 @@ function schemaField(doc, name, rawProperty, required) {
   const typed = unwrap(doc, property)
   const field = { type: fieldType(typed) }
 
+  // The name of a schema one level down is that of a type, not of this field.
   if (property.title) field.label = property.title
-  if (property.readOnly) field.readonly = true
-  if (property.writeOnly) field.writeOnly = true
+  if (typed.readOnly) field.readonly = true
+  if (typed.writeOnly) field.writeOnly = true
   if (required.includes(name)) field.required = true
-  if ("default" in property) field.default = property.default
+  if ("default" in typed) field.default = typed.default
 
-  const options = fieldOptions(doc, property)
+  const options =
+    fieldOptions(doc, property) ?? (typed === property ? null : fieldOptions(doc, typed))
   if (options) field.options = options
   if (field.type === "string" && !options && INPUT_OPTIONS[typed.format]) {
     field.inputOptions = { ...INPUT_OPTIONS[typed.format] }
@@ -360,12 +367,16 @@ const plain = (name) => name.replace(/[-_]/g, "").toLowerCase()
 
 // The kind of key that a schema describes: a whole number, or a UUID. Null for any other value.
 function keyKind(property) {
-  const types = [].concat(property?.type ?? [])
-  if (types.includes("integer")) {
+  // A value that can be a number or a text is no key.
+  const [type, ...others] = [].concat(property?.type ?? []).filter((item) => item !== "null")
+  if (others.length) {
+    return null
+  }
+  if (type === "integer") {
     return "integer"
   }
 
-  return types.includes("string") && property.format === "uuid" ? "uuid" : null
+  return type === "string" && property.format === "uuid" ? "uuid" : null
 }
 
 /**
@@ -392,11 +403,13 @@ function resourcesOf(doc) {
     }
 
     const param = memberKey.match(memberPattern(base))[1]
-    const record =
-      recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get)) ||
-      recordSchema(doc, successSchema(doc, list), true)
-    const pk = param in (record?.properties || {}) ? param : "id"
-    const kind = keyKind(unwrap(doc, record?.properties?.[pk]))
+    // The answer for one record can leave out the key that the list gives.
+    const schemas = [
+      recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get)),
+      recordSchema(doc, successSchema(doc, list), true),
+    ].map((schema) => schema?.properties || {})
+    const pk = schemas.some((properties) => param in properties) ? param : "id"
+    const kind = keyKind(unwrap(doc, schemas.find((properties) => pk in properties)?.[pk]))
     found.set(name, found.has(name) ? null : { key, pk, kind })
   }
 

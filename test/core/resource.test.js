@@ -204,6 +204,22 @@ test("sorts by a field that holds a key, but not by one that holds records", () 
   assert.equal(fields.team.sortable, true, "the API sorts by the key, as by any number")
   assert.equal(fields.teams.sortable, false)
   assert.equal(fields.owner.sortable, false)
+
+  // With no schema, a first record with null tells nothing of what the others hold.
+  const fieldConfig = {
+    boss: { association: { src: "/users" } },
+    crew: { association: { src: "/users", many: true } },
+  }
+  const config = mergeConfig({ src: "/a", sortable: true, fieldConfig })
+  const bare = buildResource(config, null, { id: 1, name: "A", boss: null, crew: null })
+  assert.equal(bare.fields.name.sortable, true)
+  assert.equal(bare.fields.boss.sortable, false)
+  assert.equal(bare.fields.crew.sortable, false)
+
+  // The page can say that the API sorts by the field.
+  fieldConfig.boss.sortable = true
+  const said = buildResource(mergeConfig({ src: "/a", fieldConfig }), null, { id: 1, boss: null })
+  assert.equal(said.fields.boss.sortable, true)
 })
 
 test("gives each form the fields that its write takes", () => {
@@ -314,6 +330,15 @@ test("describes an association from the schema and the configuration", () => {
   assert.equal(byPath.singular, true)
 
   assert.equal(nestedConfig(resource, manager, record), null)
+
+  // A null for the parameter says that the form cannot change the association.
+  const fixed = buildResource(
+    mergeConfig({ src: "/api/users", fieldConfig: { manager: { association: { param: null } } } }),
+    schema,
+  )
+  assert.equal(fixed.fields.manager.association.param, null)
+  assert.equal(fixed.fields.manager.association.select, false)
+  assert.equal(fixed.fields.manager.readonly, true)
 })
 
 test("takes an association from the configuration alone", () => {

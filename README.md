@@ -356,20 +356,23 @@ panel.config = {
 }
 ```
 
-| Option       | Purpose                                                                                                                                  |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`       | `belongsTo`, `hasOne`, `hasMany` or `habtm`. It sets the defaults of the other options.                                                  |
-| `many`       | The field holds a list of records.                                                                                                       |
-| `src`        | The URL of the associated resource.                                                                                                      |
-| `param`      | The key that takes the primary keys in a write, such as `manager_id`. Default: the name of the field.                                    |
-| `pk`         | The primary key of the associated records. Default `id`.                                                                                 |
-| `input`      | How the form edits the association (see below).                                                                                          |
-| `create`     | The configuration of a form for a new associated record. The form opens over the page, and the new record is chosen.                     |
-| `foreignKey` | The field of the associated records that points back to this record.                                                                     |
-| `nestedSrc`  | The URL of a nested resource, such as `/api/users/{id}/emails`.                                                                          |
-| `panel`      | The configuration of a panel in the detail view, with the records of `src` filtered by `foreignKey`, or with the records of `nestedSrc`. |
-| `nested`     | For a subform: `{ param, destroyKey, replace }`.                                                                                         |
-| `form`       | For a subform: the configuration of the associated resource.                                                                             |
+When no schema gives the type of the field, the column of an association does not sort. Set
+`sortable: true` for the field when the API sorts by it.
+
+| Option       | Purpose                                                                                                                                               |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`       | `belongsTo`, `hasOne`, `hasMany` or `habtm`. It sets the defaults of the other options.                                                               |
+| `many`       | The field holds a list of records.                                                                                                                    |
+| `src`        | The URL of the associated resource.                                                                                                                   |
+| `param`      | The key that takes the primary keys in a write, such as `manager_id`. Default: the name of the field. Null: the form does not change the association. |
+| `pk`         | The primary key of the associated records. Default `id`.                                                                                              |
+| `input`      | How the form edits the association (see below).                                                                                                       |
+| `create`     | The configuration of a form for a new associated record. The form opens over the page, and the new record is chosen.                                  |
+| `foreignKey` | The field of the associated records that points back to this record.                                                                                  |
+| `nestedSrc`  | The URL of a nested resource, such as `/api/users/{id}/emails`.                                                                                       |
+| `panel`      | The configuration of a panel in the detail view, with the records of `src` filtered by `foreignKey`, or with the records of `nestedSrc`.              |
+| `nested`     | For a subform: `{ param, destroyKey, replace }`.                                                                                                      |
+| `form`       | For a subform: the configuration of the associated resource.                                                                                          |
 
 The form edits an association in one of three ways:
 

@@ -73,6 +73,13 @@ test("finds a formula after the spaces that a spreadsheet takes away", () => {
   assert.equal(csvCell(text, " -5"), '" -5"', "a number stays a number")
 })
 
+test("writes a value that has no field", () => {
+  assert.equal(csvCell(null, "plain"), "plain")
+  assert.equal(csvCell(null, { a: 1 }), '"{""a"":1}"')
+  assert.equal(csvCell(undefined, [1, 2]), '"[1,2]"')
+  assert.equal(csvCell(null, null), "")
+})
+
 test("names a column by its field when the label is no text", () => {
   const labeled = {
     ...resource,

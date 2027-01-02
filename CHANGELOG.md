@@ -15,9 +15,14 @@
   the records in place of the keys, and the form lets the user choose them.
 - A field has its type when the schema keeps the type one level down: beside a null in `anyOf`
   (Pydantic, FastAPI), or alone in `allOf`. Such a field was text before.
-- A column of an association sorts when its values are keys.
+- A column of an association sorts when the schema says that its values are keys.
 - Type declarations for a page in TypeScript: the options (`Config`), the element behind the
   `data-panel` tag, and the details of its events.
+- The panel reads the words that stand beside a `$ref` in OpenAPI 3.1, such as a title or
+  `readOnly`.
+- `pinnedFilters: false` pins no filter. The panel failed with it before.
+- `association: { param: null }` keeps the form from a change of an association that the schema
+  describes.
 
 ## 0.1.0 - 2027-01-01
 

@@ -2,7 +2,8 @@
 // so that a TypeScript project needs no other package for the types of a panel.
 
 export interface TemplateResult {
-  readonly _$litType$: number
+  // The mark of a template of `html`, as Lit declares it.
+  readonly _$litType$: 1
   readonly strings: TemplateStringsArray
   readonly values: unknown[]
 }
@@ -33,6 +34,8 @@ export class LitElement extends HTMLElement {
   disconnectedCallback(): void
   attributeChangedCallback(name: string, old: string | null, value: string | null): void
   requestUpdate(name?: PropertyKey, oldValue?: unknown): void
+  addController(controller: object): void
+  removeController(controller: object): void
   protected createRenderRoot(): HTMLElement | DocumentFragment
   protected willUpdate(changed: PropertyValues): void
   protected firstUpdated(changed: PropertyValues): void
