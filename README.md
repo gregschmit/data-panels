@@ -8,8 +8,8 @@ Data Panels gives you a working user interface for a REST API with one HTML elem
 <data-panel src="/api/policies"></data-panel>
 ```
 
-A panel lists the records of a resource, and lets the user show, create, update and delete them. It
-sorts and pages on the server. When the API can describe itself with an OpenAPI document, the panel
+A panel lists the records of a resource, and lets the user show, create, update and delete them.
+It sorts, searches, filters and pages on the server. When the API can describe itself, the panel
 needs no other configuration: the fields, labels, types and available actions come from the API.
 
 It is inspired by [ActiveScaffold](https://github.com/activescaffold/active_scaffold) and
@@ -35,32 +35,37 @@ import "data-panels"
   Svelte application. The browser starts it when it enters the page and stops it when it leaves.
 - **Your page's styles apply.** The panel renders into the page, not into a shadow root, and its
   own styles are in a cascade layer, so any rule of yours wins.
+- **Small screens.** A narrow panel shows each record as a card, and its buttons as icons. A long
+  press on an icon shows its name.
 
 ## APIs
 
-A panel expects these endpoints under `src`:
+A panel expects these endpoints under `src`. Each one can change (see `endpoints`).
 
-| Request               | Action                           |
-| --------------------- | -------------------------------- |
-| `GET /things`         | List the records.                |
-| `POST /things`        | Create a record.                 |
-| `PATCH /things/{id}`  | Update a record.                 |
-| `DELETE /things/{id}` | Delete a record.                 |
-| `OPTIONS /things`     | Optional: an OpenAPI 3 document. |
+| Request               | Action                              |
+| --------------------- | ----------------------------------- |
+| `GET /things`         | List the records.                   |
+| `POST /things`        | Create a record.                    |
+| `PATCH /things/{id}`  | Update a record.                    |
+| `DELETE /things/{id}` | Delete a record.                    |
+| `OPTIONS /things`     | Optional: a description of the API. |
 
 A **singular resource**, such as `/api/account`, has one record and no list. The panel detects it
 from the response (an object, not a list), or you can set the `singular` attribute.
 
-The panel reads these formats:
+The description of the API is optional. The panel reads these:
 
-- [Rails REST Framework](https://github.com/gregschmit/rails-rest-framework): the OpenAPI document
-  from `OPTIONS`, with its `x-rrf-*` extensions, pages, and validation errors.
-- [Django REST Framework](https://www.django-rest-framework.org): pages (`count`, `next`,
-  `previous`, `results`) and validation errors. Its `OPTIONS` response is not OpenAPI, so give the
-  panel the fields, or an OpenAPI document (for example from drf-spectacular) in `schema`. Keep the
-  trailing slash in `src`.
-- Any API that returns an array of objects. With no schema, the panel takes the fields and their
-  types from the first record.
+- [Rails REST Framework](https://github.com/gregschmit/rails-rest-framework): the OpenAPI
+  document from `OPTIONS`, with its `x-rrf-*` extensions (associations, nested attributes, extra
+  actions), its pages, and its validation errors.
+- [Django REST Framework](https://www.django-rest-framework.org): the metadata from `OPTIONS`
+  (labels, types, choices), its pages and its validation errors. The metadata does not say how
+  to sort, search or filter, so set `sortable`, `searchable` and `filterFields`. Or give the
+  panel the OpenAPI document of [drf-spectacular](https://drf-spectacular.readthedocs.io), which
+  says all of that: `schema: "/api/schema/?format=json"`. Keep the trailing slash in `src`.
+- Any OpenAPI 3 document, as an object or a URL in `schema`.
+- No description at all (`schema: false`, or an API that does not answer `OPTIONS`). The panel
+  takes the fields and their types from the first record, and the rest from the configuration.
 
 ## Configuration
 
@@ -74,7 +79,6 @@ Set `config` as a JSON attribute, or as a property when you need functions:
 import { html } from "data-panels"
 
 document.querySelector("data-panel").config = {
-  sortable: true,
   pagination: { pageSize: [10, 25, 100] },
   listFields: ["id", "login", "balance", "worth"],
   fieldConfig: {
@@ -83,7 +87,7 @@ document.querySelector("data-panel").config = {
     worth: {
       label: "Worth",
       type: "virtual",
-      render: (record) => html`<strong>${record.balance > 1000 ? "High" : "Low"}</strong>`,
+      render: ({ record }) => html`<strong>${record.balance > 1000 ? "High" : "Low"}</strong>`,
     },
   },
 }
@@ -97,82 +101,181 @@ import { defaults } from "data-panels"
 defaults.headers = () => ({ Authorization: `Bearer ${token}` })
 ```
 
+The panel warns in the console about an option that it does not know.
+
 ### Options
 
-| Option                                                         | Default          | Purpose                                                                                                                                                      |
-| -------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src`                                                          |                  | URL of the resource. A query string becomes a fixed filter.                                                                                                  |
-| `singular`                                                     | detect           | The resource is one record.                                                                                                                                  |
-| `schema`                                                       | `OPTIONS`        | An OpenAPI document, the URL of one, or `false` to skip it.                                                                                                  |
-| `title`, `recordTitle`                                         | from the API     | Headings.                                                                                                                                                    |
-| `help`                                                         |                  | Text or a template for the Help action.                                                                                                                      |
-| `pkField`                                                      | `"id"`           | The primary key.                                                                                                                                             |
-| `fields`                                                       | from the API     | The names of the fields, in order.                                                                                                                           |
-| `fieldConfig`                                                  |                  | Options by field name (see below).                                                                                                                           |
-| `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`         | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                   |
-| `renderers`                                                    |                  | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                               |
-| `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`           | Set to `false` to remove an action that the API has.                                                                                                         |
-| `actionPermissionField`                                        | `"can_$action?"` | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                          |
-| `collectionActions`, `memberActions`                           |                  | Your own actions (see below).                                                                                                                                |
-| `query`                                                        |                  | Extra query parameters for the list.                                                                                                                         |
-| `headers`                                                      |                  | Extra request headers: an object, or a function that returns one.                                                                                            |
-| `csrf`                                                         | `true`           | Send the page's Rails or Django CSRF token with same-origin writes.                                                                                          |
-| `fetch`                                                        |                  | A replacement for `fetch`.                                                                                                                                   |
-| `sortable`                                                     | `false`          | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                         |
-| `pagination`                                                   |                  | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` for the names of the query parameters and response keys. |
-| `autoRefreshSeconds`                                           |                  | Load the records again at this interval. The user can pause it.                                                                                              |
+| Option                                                         | Default          | Purpose                                                                                                                                                                          |
+| -------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src`                                                          |                  | URL of the resource. A query string becomes a fixed filter.                                                                                                                      |
+| `singular`                                                     | detect           | The resource is one record.                                                                                                                                                      |
+| `schema`                                                       | `OPTIONS`        | An OpenAPI document, the URL of one, or `false` to ask nothing.                                                                                                                  |
+| `mode`                                                         | `"panel"`        | `"create"` shows only the form of a new record.                                                                                                                                  |
+| `title`, `recordTitle`                                         | from the API     | The heading, and the name of one record ("New User").                                                                                                                            |
+| `help`                                                         |                  | Text or a template for the Help action.                                                                                                                                          |
+| `pkField`                                                      | `"id"`           | The primary key.                                                                                                                                                                 |
+| `fields`                                                       | from the API     | The names of the fields, in order.                                                                                                                                               |
+| `fieldConfig`                                                  |                  | Options by field name (see below).                                                                                                                                               |
+| `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`         | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                                       |
+| `renderers`                                                    |                  | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                   |
+| `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`           | Set to `false` to remove an action that the API has.                                                                                                                             |
+| `actionPermissionField`                                        | `"can_$action?"` | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                                              |
+| `collectionActions`, `memberActions`                           |                  | Your own actions (see below).                                                                                                                                                    |
+| `discoverActions`                                              | `true`           | Show the extra actions that the API describes.                                                                                                                                   |
+| `inlineEdit`                                                   | `false`          | A pencil beside each value of the detail view edits that one field.                                                                                                              |
+| `selectable`                                                   | `false`          | A checkbox on each row, to delete (or act on) several records at once.                                                                                                           |
+| `endpoints`                                                    |                  | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`.                                                                                 |
+| `createValues`                                                 |                  | Fixed values for each new record.                                                                                                                                                |
+| `query`                                                        |                  | Extra query parameters for the list.                                                                                                                                             |
+| `headers`                                                      |                  | Extra request headers: an object, or a function that returns one. Only the origin of `src` gets them.                                                                            |
+| `csrf`                                                         | `true`           | Send the page's Rails or Django CSRF token with same-origin writes.                                                                                                              |
+| `fetch`                                                        |                  | A replacement for `fetch`.                                                                                                                                                       |
+| `errorsKey`, `nonFieldErrorKeys`                               |                  | Where an error response keeps its errors, when the panel does not find them.                                                                                                     |
+| `clientSide`                                                   | `false`          | Load every record once, then sort, search, filter and page in the browser.                                                                                                       |
+| `sortable`                                                     | from the API     | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                             |
+| `searchable`                                                   | from the API     | Show a search box. `searchParam` (`"search"`) goes with it.                                                                                                                      |
+| `filterFields`                                                 | from the API     | The fields that get a filter input.                                                                                                                                              |
+| `pagination`                                                   |                  | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page. |
+| `autoRefreshSeconds`                                           |                  | Load the records again at this interval. The user can pause it.                                                                                                                  |
+| `compact`, `compactWidth`                                      | `"auto"`, `640`  | Cards and icons in place of a table and words: by the width of the panel, or `true` or `false`.                                                                                  |
 
 ### Field options
 
-| Option                            | Purpose                                                                                                                                            |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`                           | The column heading and input label.                                                                                                                |
-| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API). |
-| `options`                         | The permitted values: `[{ value, label }]`.                                                                                                        |
-| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                     |
-| `readonly`, `sortable`, `default` |                                                                                                                                                    |
-| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                             |
-| `render`, `renderShow`            | `(record, context) => content` for the table and detail view.                                                                                      |
-| `renderInput`                     | `(context) => content` for the form. The content must hold a control named after the field.                                                        |
+| Option                            | Purpose                                                                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                  |
+| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).    |
+| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field. |
+| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                        |
+| `readonly`, `sortable`, `default` |                                                                                                                                                       |
+| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field.                                                     |
+| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                |
+| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                  |
+| `association`                     | How the field relates to other records (see below).                                                                                                   |
+| `render`, `renderShow`            | `(context) => content` for the table and detail view. The context has `record`, `value`, `field`, `panel` and `html`.                                 |
+| `renderInput`                     | `(context) => content` for the form. The content must hold a control named after the field.                                                           |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
 
+### Search, filters and order
+
+The panel asks the server by default: `?search=ali&status=online&ordering=-age&page=2`. Change the
+names with `searchParam`, `sortParam`, `filterParam` and `pagination.params`. `sortParam` can be a
+function from the sort keys (`[{ field, desc }]`) to parameters, for an API with another form.
+
+A filter is a list of choices for a field with `options` or a boolean, a date input for a date, and
+a text input for the rest.
+
+For an API that can do none of this, set `clientSide: true`. The panel then loads every record
+once and does the work in the browser.
+
 ### Actions
+
+The builtin actions are New, Show, Edit, Delete and Refresh. The panel also shows the extra actions
+that the API describes. Extra actions go in a menu unless they are `inline`.
 
 ```js
 panel.config = {
   memberActions: [
     // POST /api/users/{id}/ban
-    { name: "ban", label: "Ban", confirm: "Ban this user?", danger: true },
+    { name: "ban", confirm: "Ban this user?", danger: true, inline: true },
+    // With `selectable`: also a button for all the selected records.
+    { name: "archive", batch: true },
     // Or your own code. The returned text is shown to the user.
-    { name: "copy", label: "Copy", run: async ({ record }) => copy(record) },
+    { name: "copy", icon: "bolt", run: async ({ record }) => copy(record) },
+    // Remove an action that the API describes.
+    { name: "promote", hidden: true },
   ],
   collectionActions: [{ name: "export", method: "GET" }],
 }
 ```
 
-### Theme
+An action takes `name`, `label`, `method` (default `POST`), `path` (default: the name), `confirm`,
+`danger`, `icon`, `inline`, `hidden`, `batch`, `refresh` (load the records again afterward) and
+`run`. The icons are bundled: `plus`, `eye`, `pencil`, `trash`, `refresh`, `pause`, `play`, `help`,
+`filter`, `search`, `more`, `check`, `close` and `bolt`.
 
-Set the `--dp-*` custom properties on `data-panel`. The defaults use `light-dark()`, so they follow
-the page's `color-scheme`.
+### Associations
 
-```css
-data-panel {
-  --dp-primary: rebeccapurple;
-  --dp-font-size: 1em;
+A field can hold another record, or a list of them. Rails REST Framework describes its
+associations, so the panel knows them. For another API, describe them in `fieldConfig`:
+
+```js
+panel.config = {
+  fieldConfig: {
+    // Belongs to: the record holds the manager, or only the key of the manager.
+    manager: { displayFields: ["login"], association: { src: "/api/users" } },
+    // Many to many, with a button that makes a new team from the form.
+    teams: { association: { src: "/api/teams", many: true, create: { recordTitle: "Team" } } },
+    // Has many: a panel of the user's emails in the detail view.
+    emails: { association: { src: "/api/emails", foreignKey: "user_id", panel: {} } },
+  },
 }
 ```
 
+| Option       | Purpose                                                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`       | `belongsTo`, `hasOne`, `hasMany` or `habtm`. It sets the defaults of the other options.                                                  |
+| `many`       | The field holds a list of records.                                                                                                       |
+| `src`        | The URL of the associated resource.                                                                                                      |
+| `param`      | The key that takes the primary keys in a write, such as `manager_id`. Default: the name of the field.                                    |
+| `pk`         | The primary key of the associated records. Default `id`.                                                                                 |
+| `input`      | How the form edits the association (see below).                                                                                          |
+| `create`     | The configuration of a form for a new associated record. The form opens over the page, and the new record is chosen.                     |
+| `foreignKey` | The field of the associated records that points back to this record.                                                                     |
+| `nestedSrc`  | The URL of a nested resource, such as `/api/users/{id}/emails`.                                                                          |
+| `panel`      | The configuration of a panel in the detail view, with the records of `src` filtered by `foreignKey`, or with the records of `nestedSrc`. |
+| `nested`     | For a subform: `{ param, destroyKey, replace }`.                                                                                         |
+| `form`       | For a subform: the configuration of the associated resource.                                                                             |
+
+The form edits an association in one of three ways:
+
+- `input: "list"` gives a dropdown for one record, and checkboxes for many. When the list has more
+  than one page, a search box goes with it. This is the default for one record.
+- `input: "search"` gives a search box. The chosen records show as tags. This is the default for
+  many records.
+- `input: "form"` gives a **subform**: a form for each associated record, in the form of the
+  record that holds them. The user can add, change and remove records there, and they go to the
+  API in one write with that record. The defaults are those of Rails nested attributes:
+  `emails_attributes: [{ id: 3, email: "…" }, { id: 4, _destroy: true }]`. The API must send the
+  associated records in full, not only their keys.
+
+### Theme
+
+Set the `--dp-*` custom properties on `data-panel`, or on any element around it. The defaults use
+`light-dark()`, so they follow the `color-scheme` of the page.
+
+```css
+:root {
+  --dp-accent: rebeccapurple;
+  --dp-radius: 0;
+}
+```
+
+The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-muted`,
+`--dp-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`, `--dp-radius`,
+`--dp-font-family` and `--dp-font-size`, and a `-bg` and `-fg` pair for each of `--dp-info`,
+`--dp-success`, `--dp-warning` and `--dp-error`.
+
 ### Element
 
-| Member                | Purpose                                            |
-| --------------------- | -------------------------------------------------- |
-| `refresh()`           | Load the records again.                            |
-| `records`, `resource` | The records on screen, and the normalized options. |
-| `dp-load` event       | After each good load: `{ records, page }`.         |
-| `dp-change` event     | After a write: `{ action, record }`.               |
-| `dp-error` event      | After a failed load: `{ error }`.                  |
+| Member                | Purpose                                                         |
+| --------------------- | --------------------------------------------------------------- |
+| `src`, `singular`     | Attributes and properties.                                      |
+| `config`              | A JSON attribute, or a property.                                |
+| `refresh()`           | Load the records again.                                         |
+| `records`, `selected` | The records on screen, and those that the user selected.        |
+| `resource`            | The normalized options, with what the API said.                 |
+| `dp-load` event       | After each good load: `{ records, page }`.                      |
+| `dp-change` event     | After a write: `{ action, record }`, and `records` for a batch. |
+| `dp-error` event      | After a failed load: `{ error }`.                               |
+| `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                 |
+
+## Browsers
+
+The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The compact
+layout also needs CSS `@scope`. A browser without it shows the table at every width.
 
 ## Another user interface
 
@@ -182,24 +285,19 @@ The parts that do not touch the DOM are a separate entry point, for a different 
 import { describeOpenAPI, buildResource, parseList, request } from "data-panels/core"
 ```
 
-## Not done yet
-
-- A user interface for filters and search.
-- Sorting and paging in the browser, for an API that does neither.
-- Live updates over WebSocket.
-- Inputs for associations.
-- The metadata that Django REST Framework returns from `OPTIONS`.
-
 ## Development
 
 ```sh
-npm install     # Only for the tests and the formatter.
-npm run dev     # The demo page and a mock API, at http://localhost:8080.
+npm install       # Only for the tests and the formatter.
+npm run dev       # The demo page and a mock API, at http://localhost:8080.
 npm test
 npm run format
-npm run vendor  # Download the pinned Lit bundle again.
+npm run vendor    # Download the pinned Lit bundle again.
+npm run test:rrf  # Live tests against Rails REST Framework. Needs Ruby.
+npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 ```
 
 `src/core` has no DOM access and its tests run in plain Node. The element's tests run in
 [happy-dom](https://github.com/capricorn86/happy-dom) against the mock API in `dev/mock-api.js`.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
+The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
