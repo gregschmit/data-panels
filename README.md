@@ -899,11 +899,15 @@ nothing that the user did not change: an attachment of Action Text stays as it w
 
 In the visual mode the buttons and the keys of the bar do the same work on the text that the user
 sees. The link button opens a row for the address: the name of a site (`example.com/a`) gets
-`https://`, and a path (`docs/intro`, `intro.html`) stays a page of this site. Enter in a block
-of code makes a new line, and Enter in an empty line at its end leaves the block (Shift+Enter
-makes a line there too). The user can set the box of a task. What the user pastes from another
-page goes in with its headings, lists, links, bold and italic, and without its look and its
-scripts. In a block of code it goes in as text, with its lines.
+`https://`, `localhost` and an address of four numbers (`127.0.0.1:3000`) get `http://`, and a
+path (`docs/intro`) or the name of a file (`intro.html`, `report.pdf`) stays a page of this
+site. Enter in a block of code makes a new line, and Enter in an empty line at its end leaves
+the block (Shift+Enter makes a line there too). The user can set the box of a task.
+
+What the user pastes from another page goes in with its headings, lists, links, bold and italic,
+and without its look and its scripts. In a block of code it goes in as text, with its lines. In
+a code and in the cell of a table of a Markdown text it goes in as one line of text, because
+Markdown has no blocks there.
 
 The panel writes the text of the field from what the user made. It takes care of the text that
 was there:
@@ -923,15 +927,16 @@ was there:
   style, a comment, an `id`, a `span`), and Markdown with a block that shows nothing (a heading
   with no text). The user changes such a text as text.
 - A text box that the page locks (`readonly`, `disabled`) shows its text, and no button changes
-  it.
+  it. The view of one that is `disabled` takes no focus, as the text box takes none.
 
 The visual mode is the editor of the browser (`contenteditable`), with no library. Its limits:
 
 - It has no buttons for tables and images (change them as text), and the bar does not show which
   marks the text at the cursor has.
 - Markdown has no marks in code and no blocks in the cell of a table, so the bar does nothing
-  there for a Markdown text. The list buttons do nothing for an item of a list that is in another
-  list.
+  there for a Markdown text. That is also so for a selection with a part of a block of code in
+  it: to make all of a text with such a block bold, select the parts around the block. The list
+  buttons do nothing for an item of a list that is in another list.
 - Ctrl+Z takes back what the browser did: the text that the user wrote, and the work of the bar.
   Four changes are the work of the panel, and Ctrl+Z does not take them back: a code that the
   button makes text again, the paragraph after a block of code, a quote taken from around a list,
