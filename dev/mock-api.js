@@ -187,6 +187,13 @@ function compare(a, b) {
   return Number(a) - Number(b)
 }
 
+// A number for a value of a range: the number itself, or the time of a date.
+function rank(value) {
+  const number = Number(value)
+
+  return Number.isNaN(number) ? new Date(value).getTime() : number
+}
+
 // Search, filter and sort, as both frameworks do.
 function query(rows, params, { searchFields = [], searchParam = "search" } = {}) {
   let list = [...rows]
@@ -199,8 +206,19 @@ function query(rows, params, { searchFields = [], searchParam = "search" } = {})
   }
 
   for (const [key, value] of params) {
-    if (!RESERVED.includes(key) && rows[0] && key in rows[0]) {
+    if (RESERVED.includes(key) || !rows[0]) {
+      continue
+    }
+    if (key in rows[0]) {
       list = list.filter((row) => String(row[key]) === value)
+      continue
+    }
+
+    // The ends of a range: `age_gte` (Rails REST Framework) or `age__gte` (django-filter).
+    const [, name, end] = /^(.+?)__?(gte|lte)$/.exec(key) || []
+    if (name in rows[0]) {
+      const sign = end === "gte" ? 1 : -1
+      list = list.filter((row) => row[name] !== null && sign * (rank(row[name]) - rank(value)) >= 0)
     }
   }
 

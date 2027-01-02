@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  addFilter,
   button,
   cells,
   change,
@@ -93,7 +94,7 @@ test("works with Django REST Framework from the configuration only", async () =>
   await change(panel, panel.querySelector(".dp-search"), "dave")
   assert.equal(sent(), "GET /api/drf/users/?ordering=age&search=dave")
 
-  await click(panel, header(panel), "Filter")
+  await addFilter(panel, "Status")
   await change(panel, panel.querySelector(".dp-filters select"), "1")
   assert.equal(sent(), "GET /api/drf/users/?ordering=age&search=dave&status=offline")
 })

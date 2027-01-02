@@ -269,3 +269,66 @@ test("reports a body that is no list and no record, with the words of the panel"
   const french = buildResource(mergeConfig({ src: "/a", words: { invalidPayload: "Réponse ?" } }))
   assert.deepEqual(parseList("text", french, {}), { error: "Réponse ?" })
 })
+
+test("sends the two ends of a range under the parameters of the field", () => {
+  const ranged = buildResource(
+    mergeConfig({
+      src: "/api/users",
+      filterFields: ["age", "born", "seen"],
+      fieldConfig: {
+        age: { type: "integer", filter: "range" },
+        born: { type: "date", filter: "range", filterParam: ["born_after", "born_before"] },
+        seen: { type: "datetime", filter: "range" },
+      },
+    }),
+  )
+  const query = (filters) => listQuery(ranged, { ...state, filters })
+
+  assert.deepEqual(query({ age: "30..40" }), [
+    ["age_gte", "30"],
+    ["age_lte", "40"],
+  ])
+  assert.deepEqual(query({ age: "30.." }), [["age_gte", "30"]])
+  assert.deepEqual(query({ age: "..1.5" }), [["age_lte", "1.5"]])
+  assert.deepEqual(query({ age: "41" }), [
+    ["age_gte", "41"],
+    ["age_lte", "41"],
+  ])
+  assert.deepEqual(query({ born: "2026-01-05.." }), [["born_after", "2026-01-05"]])
+  // A field with a time stores moments: the days are those of the user's clock.
+  assert.deepEqual(query({ seen: "2026-01-05..2026-01-06" }), [
+    ["seen_gte", new Date(2026, 0, 5).toISOString()],
+    ["seen_lte", new Date(2026, 0, 6, 23, 59, 59, 999).toISOString()],
+  ])
+})
+
+test("filters by a range in the browser", () => {
+  const all = [
+    { id: 1, age: 30, born: "1996-03-01", seen: new Date(2026, 0, 5, 8).toISOString() },
+    { id: 2, age: 4, born: "2022-07-15", seen: new Date(2026, 0, 6, 23, 30).toISOString() },
+    { id: 3, age: null, born: null, seen: null },
+    { id: 4, age: 25.5, born: "2001-01-31", seen: new Date(2026, 0, 7, 0, 10).toISOString() },
+  ]
+  const config = mergeConfig({
+    src: "/a",
+    clientSide: true,
+    filterFields: ["age", "born", "seen"],
+    fieldConfig: { born: { type: "date" }, seen: { type: "datetime" } },
+  })
+  const local = buildResource(config, null, all[0])
+  const ids = (filters) =>
+    localList(all, local, { ...state, filters }).records.map((record) => record.id)
+
+  // In the browser, a number and a date have a range with no word from the developer.
+  assert.deepEqual(
+    ["age", "born", "seen", "id"].map((name) => local.fields[name].filter),
+    ["range", "range", "range", "range"],
+  )
+  assert.deepEqual(ids({ age: "25..30" }), [1, 4])
+  assert.deepEqual(ids({ age: "..25" }), [2], "a record with no value is in no range")
+  assert.deepEqual(ids({ age: "4" }), [2])
+  assert.deepEqual(ids({ born: "1996-03-01..2001-01-31" }), [1, 4])
+  assert.deepEqual(ids({ born: "2002-01-01.." }), [2])
+  assert.deepEqual(ids({ seen: "2026-01-06..2026-01-06" }), [2], "the whole day, to its end")
+  assert.deepEqual(ids({ seen: "..2026-01-06" }), [1, 2])
+})

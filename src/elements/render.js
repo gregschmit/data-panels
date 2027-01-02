@@ -3,6 +3,7 @@
 import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { icon } from "./icons.js"
 import { booleanText, formatValue, isBlank, summarize } from "../core/format.js"
+import { joinRange, splitRange } from "../core/list.js"
 import { phrase } from "../core/words.js"
 import { toInput } from "../core/form.js"
 
@@ -609,7 +610,8 @@ export function renderFields(panel, resource, list, options, groupName = null) {
 }
 
 /**
- * The input of a filter: a list for a field with choices, else a text box.
+ * The input of a filter: a list for a field with choices, two inputs for a range, else a text
+ * box.
  *
  * @param {Field} field
  * @param {string} id
@@ -617,9 +619,42 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {(raw: string, typing: boolean) => void} onChange  `typing` is true while the user
  *   types, and false when the value is complete.
  * @param {object} [words]  The `words` of the panel.
+ * @param {*} [remove]  A button that takes the filter away.
  */
-export function renderFilter(field, id, raw, onChange, words) {
+export function renderFilter(field, id, raw, onChange, words, remove = nothing) {
   const changed = (event) => onChange(event.target.value, false)
+  const wrap = (control) =>
+    html`<div class="dp-filter" data-filter=${field.name}>
+      <label for=${id}>${field.label}</label>
+      <span class="dp-filter-control">${control}${remove}</span>
+    </div>`
+
+  if (field.filter === "range") {
+    const ends = splitRange(raw)
+    const numeric = !["date", "datetime"].includes(field.type)
+    const end = (i) => {
+      const set = (event, typing) => {
+        const now = [...ends]
+        now[i] = event.target.value
+        onChange(joinRange(...now), typing)
+      }
+
+      return html`<input
+        type=${numeric ? "number" : "date"}
+        step=${numeric ? "any" : nothing}
+        class="dp-control"
+        id=${i ? `${id}-to` : id}
+        aria-label=${phrase(words, i ? "rangeTo" : "rangeFrom", { field: field.label })}
+        .value=${ends[i]}
+        @input=${(event) => set(event, true)}
+        @change=${(event) => set(event, false)}
+      />`
+    }
+
+    return wrap(
+      html`<span class="dp-range">${end(0)}<span aria-hidden="true">–</span>${end(1)}</span>`,
+    )
+  }
 
   let choices = null
   if (field.options) {
@@ -661,5 +696,5 @@ export function renderFilter(field, id, raw, onChange, words) {
         @change=${changed}
       />`
 
-  return html`<div class="dp-filter"><label for=${id}>${field.label}</label>${control}</div>`
+  return wrap(control)
 }

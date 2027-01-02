@@ -401,3 +401,40 @@ test("leaves out a locale that the browser does not take", (t) => {
   assert.equal(buildResource(mergeConfig({ src: "/a", locale: "en_US" })).locale, undefined)
   assert.equal(warn.mock.calls[0].arguments[0], 'data-panels: "en_US" is not a locale')
 })
+
+test("gives a range to a number or a date when the API is known to take one", () => {
+  const schema = {
+    fields: {
+      id: { type: "integer" },
+      age: { type: "integer" },
+      score: { type: "number" },
+      born: { type: "date" },
+      name: { type: "string" },
+    },
+    queryParams: ["ordering", "name", "age__gte", "age__lte", "born_after", "born_before"],
+  }
+  const resource = buildResource(mergeConfig({ src: "/a" }), schema)
+  const filter = (from, name) => [from.fields[name].filter, from.fields[name].filterParam]
+
+  assert.deepEqual(filter(resource, "age"), ["range", ["age__gte", "age__lte"]])
+  assert.deepEqual(filter(resource, "born"), ["range", ["born_after", "born_before"]])
+  assert.deepEqual(filter(resource, "score"), ["value", null])
+  assert.deepEqual(filter(resource, "name"), ["value", null])
+  // A field with the two parameters of a range is a field to filter by.
+  assert.deepEqual(resource.filterFields, ["age", "born", "name"])
+
+  // Rails REST Framework takes `_gte` and `_lte` for every field. Only a date gets them unasked.
+  const rails = buildResource(
+    mergeConfig({ src: "/a", fieldConfig: { score: { filter: "range" }, born: {} } }),
+    { ...schema, queryParams: null, anyQuery: true },
+  )
+  assert.deepEqual(filter(rails, "born"), ["range", ["born_gte", "born_lte"]])
+  assert.deepEqual(filter(rails, "age"), ["value", null])
+  assert.deepEqual(filter(rails, "score"), ["range", ["score_gte", "score_lte"]])
+
+  const exact = buildResource(
+    mergeConfig({ src: "/a", clientSide: true, fieldConfig: { age: { filter: "value" } } }),
+    schema,
+  )
+  assert.deepEqual(filter(exact, "age"), ["value", null])
+})

@@ -65,6 +65,8 @@ const TYPING_MS = 300
 
 // With `clientSide`: how many pages to ask an API for, when it pages its list anyway.
 const MAX_PAGES = 100
+// The width in pixels from which a panel has room for the filters beside the records.
+const WIDE = 900
 
 // How many searches of one input of an association to keep the results of.
 const MAX_SEARCHES = 10
@@ -230,6 +232,8 @@ export class DataPanel extends LitElement {
     _search: { state: true },
     _filters: { state: true },
     _filtersOpen: { state: true },
+    _addedFilters: { state: true },
+    _filterAdd: { state: true },
     _selected: { state: true },
     _busy: { state: true },
     _alert: { state: true },
@@ -268,6 +272,10 @@ export class DataPanel extends LitElement {
     this._filters = {}
     this._heldFilters = {}
     this._filtersOpen = false
+    /** The filters that the user added, by field name. */
+    this._addedFilters = []
+    /** The box that adds a filter: its text, and if its list shows. */
+    this._filterAdd = { text: "", open: false }
     this._wantPage = null
     this._wantPageSize = null
     this._seenPageSize = null
@@ -439,6 +447,10 @@ export class DataPanel extends LitElement {
     this._filters = {}
     this._heldFilters = {}
     this._filtersOpen = false
+    /** The filters that the user added, by field name. */
+    this._addedFilters = []
+    /** The box that adds a filter: its text, and if its list shows. */
+    this._filterAdd = { text: "", open: false }
     this._paused = false
     this._dialog = null
     this._answer(false)
@@ -475,6 +487,7 @@ export class DataPanel extends LitElement {
     this._schema = schema
     this._resource = buildResource(config, schema)
     this._readUrl()
+    this._openPinned()
 
     // A form for a new record needs no records.
     if (config.mode === "create") {
@@ -856,7 +869,15 @@ export class DataPanel extends LitElement {
 
     this._sampled = true
     this._resource = buildResource(this._config, this._schema, records[0])
+    this._openPinned()
     return this._takeHeld()
+  }
+
+  // The pinned filters show from the start.
+  _openPinned() {
+    if (this._shownFilters(this._resource).pinned.length) {
+      this._filtersOpen = true
+    }
   }
 
   _show(records, page) {
@@ -1009,30 +1030,43 @@ export class DataPanel extends LitElement {
     this._timer = null
   }
 
-  // A narrow panel shows icons in place of words, and cards in place of table rows.
+  // A narrow panel shows icons in place of words, and cards in place of table rows. A wide one
+  // has room for the filters beside the records (see the `filterPlace` option).
   _watchWidth() {
     this._observer?.disconnect()
     this._observer = null
 
     const mode = this._config?.compact ?? "auto"
-    if (mode !== "auto") {
-      this.classList.toggle("dp-compact", Boolean(mode))
+    const side = this._config?.filterPlace === "side"
+    const limit = this._config?.compactWidth ?? 640
+    const apply = (width) => {
+      const compact = mode === "auto" ? width < limit : Boolean(mode)
+      this.classList.toggle("dp-compact", compact)
+      this.classList.toggle("dp-wide", side && !compact && width >= WIDE)
+    }
+    const measured = this.isConnected && typeof ResizeObserver !== "undefined"
+    if (mode !== "auto" && !(side && measured)) {
+      apply(0)
       return
     }
-    if (!this.isConnected || typeof ResizeObserver === "undefined") {
+    if (!measured) {
       return
     }
 
-    const limit = this._config?.compactWidth ?? 640
-    this.classList.toggle("dp-compact", this.getBoundingClientRect().width < limit)
+    apply(this.getBoundingClientRect().width)
     this._observer = new ResizeObserver(([entry]) => {
-      const compact = entry.contentRect.width < limit
-      if (compact === this.classList.contains("dp-compact")) {
+      const { width } = entry.contentRect
+      const compact = mode === "auto" ? width < limit : Boolean(mode)
+      const wide = side && !compact && width >= WIDE
+      if (
+        compact === this.classList.contains("dp-compact") &&
+        wide === this.classList.contains("dp-wide")
+      ) {
         return
       }
       // The change moves the content, so it waits for the next frame. In the same frame, the
       // browser would report a loop of resizes as an error.
-      requestAnimationFrame(() => this.classList.toggle("dp-compact", compact))
+      requestAnimationFrame(() => apply(width))
     })
     this._observer.observe(this)
   }
@@ -1278,7 +1312,82 @@ export class DataPanel extends LitElement {
   _setFilter(name, raw, typing = false) {
     const changed = raw !== (this._filters[name] ?? "")
     this._filters = { ...this._filters, [name]: raw }
+    // A filter that came with a value must stay when the user makes it empty.
+    if (!this._addedFilters.includes(name)) {
+      this._addedFilters = [...this._addedFilters, name]
+    }
     this._queryChanged(changed, typing)
+  }
+
+  /**
+   * The filters that show: the pinned ones, then those that the user added and those with a
+   * value.
+   *
+   * @returns {{pinned: string[], rest: string[]}}
+   */
+  _shownFilters(resource) {
+    const all = resource.filterFields
+    const pins = resource.pinnedFilters
+    const pinned = all.filter((name) => pins === true || pins?.includes(name))
+    const free = all.filter((name) => !pinned.includes(name))
+    const added = this._addedFilters.filter((name) => free.includes(name))
+    const valued = free.filter((name) => !added.includes(name) && !isBlank(this._filters[name]))
+
+    return { pinned, rest: [...added, ...valued] }
+  }
+
+  async _toggleFilters() {
+    this._filtersOpen = !this._filtersOpen
+    this._filterAdd = { text: "", open: false }
+    if (!this._filtersOpen) {
+      return
+    }
+
+    // With no filter to show, the list of the fields tells the user what there is.
+    const { pinned, rest } = this._shownFilters(this._resource)
+    if (pinned.length || rest.length) {
+      return
+    }
+    this._filterAdd = { text: "", open: true }
+    await this.updateComplete
+    this._filterNode("add")?.focus()
+  }
+
+  // The input of a filter, or the box that adds one.
+  _filterNode(name) {
+    return this.querySelector(`[id="${this._uid}-filter-${name}"]`)
+  }
+
+  async _addFilter(name) {
+    this._addedFilters = [...this._addedFilters.filter((item) => item !== name), name]
+    this._filterAdd = { text: "", open: false }
+    await this.updateComplete
+    this._filterNode(name)?.focus()
+  }
+
+  async _removeFilter(name) {
+    const valued = !isBlank(this._filters[name])
+    const { [name]: gone, ...filters } = this._filters
+    this._filters = filters
+    this._addedFilters = this._addedFilters.filter((item) => item !== name)
+    // The button goes with its filter.
+    await this.updateComplete
+    ;(this._filterNode("add") || this._filterToggle())?.focus()
+    if (valued) {
+      this._listChanged()
+    }
+  }
+
+  _filterToggle() {
+    return this.querySelector(":scope > .dp-header [data-action=filter]")
+  }
+
+  async _clearFilters() {
+    this._filters = {}
+    this._addedFilters = []
+    await this.updateComplete
+    ;(this._filterNode("add") || this._filterToggle())?.focus()
+    this._listChanged()
   }
 
   // A record of a list with no primary key has no URL of its own, so the API cannot change it.
@@ -2874,7 +2983,7 @@ export class DataPanel extends LitElement {
                 icon: "filter",
                 action: "filter",
                 pressed: this._filtersOpen,
-                onClick: () => (this._filtersOpen = !this._filtersOpen),
+                onClick: () => this._toggleFilters(),
               })
             : nothing
         }
@@ -2946,26 +3055,167 @@ export class DataPanel extends LitElement {
   }
 
   _renderFilters(resource, filtered) {
-    return html`<div class="dp-view dp-filters" role="group" aria-label=${this._t("filters")}>
-      ${resource.filterFields.map((name) => {
-        const field = resource.fields[name]
-        const raw = this._filters[name] ?? ""
+    const { pinned, rest } = this._shownFilters(resource)
+    const shown = [...pinned, ...rest]
+    const more = resource.filterFields.filter((name) => !shown.includes(name))
+    const side = resource.filterPlace === "side"
 
-        const change = (value, typing) => this._setFilter(name, value, typing)
+    return html`<div
+      class="dp-view dp-filters ${side ? "dp-filters-side" : ""}"
+      role="group"
+      aria-label=${this._t("filters")}
+    >
+      <span class="dp-view-title dp-filters-title" aria-hidden="true">${this._t("filters")}</span>
+      ${repeat(
+        shown,
+        (name) => name,
+        (name) => {
+          const field = resource.fields[name]
+          const raw = this._filters[name] ?? ""
+          const change = (value, typing) => this._setFilter(name, value, typing)
+          const remove = pinned.includes(name)
+            ? nothing
+            : html`<button
+                type="button"
+                class="dp-btn dp-icon-only"
+                data-action="remove-filter"
+                title=${this._t("remove")}
+                aria-label=${this._t("removeFilter", { field: field.label })}
+                @click=${() => this._removeFilter(name)}
+              >
+                ${icon("close")}
+              </button>`
 
-        return renderFilter(field, `${this._uid}-filter-${name}`, raw, change, resource.words)
-      })}
+          return renderFilter(
+            field,
+            `${this._uid}-filter-${name}`,
+            raw,
+            change,
+            resource.words,
+            remove,
+          )
+        },
+      )}
+      ${more.length ? this._renderFilterAdd(resource, more) : nothing}
       ${
         filtered
-          ? this._button({
-              label: this._t("clear"),
-              icon: "close",
-              action: "clear-filters",
-              onClick: () => {
-                this._filters = {}
-                this._listChanged()
-              },
-            })
+          ? html`<div class="dp-filter">
+              <span class="dp-filter-gap" aria-hidden="true">&nbsp;</span>
+              ${this._button({
+                label: this._t("clear"),
+                icon: "close",
+                action: "clear-filters",
+                onClick: () => this._clearFilters(),
+              })}
+            </div>`
+          : nothing
+      }
+    </div>`
+  }
+
+  // A box that lists the fields with no filter yet. The user chooses one, or types its name.
+  _renderFilterAdd(resource, names) {
+    const state = this._filterAdd
+    const id = `${this._uid}-filter-add`
+    const listId = `${id}-list`
+    const text = state.text.trim().toLowerCase()
+    const matches = names
+      .map((name) => resource.fields[name])
+      .filter((field) => field.label.toLowerCase().includes(text))
+    const open = (text = state.text) => (this._filterAdd = { text, open: true })
+    const close = () => (this._filterAdd = { ...this._filterAdd, open: false })
+    const boxOf = (event) => event.currentTarget.closest(".dp-filter-add")
+
+    const onKey = (event) => {
+      const box = boxOf(event)
+      if (event.key === "ArrowDown") {
+        event.preventDefault()
+        open()
+        this.updateComplete.then(() => box.querySelector("[role=option]")?.focus())
+      } else if (event.key === "Enter") {
+        // The first field that the text names.
+        event.preventDefault()
+        if (state.open && matches[0]) {
+          this._addFilter(matches[0].name)
+        } else {
+          open()
+        }
+      } else if (event.key === "Escape" && state.open) {
+        event.stopPropagation()
+        close()
+      }
+    }
+    const onListKey = (event) => {
+      const input = boxOf(event).querySelector("input")
+      const options = [...event.currentTarget.querySelectorAll("[role=option]")]
+      const index = options.indexOf(document.activeElement)
+      if (event.key === "Escape") {
+        event.stopPropagation()
+        close()
+        input.focus()
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault()
+        options[Math.min(index + 1, options.length - 1)]?.focus()
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault()
+        ;(index <= 0 ? input : options[index - 1]).focus()
+      }
+    }
+
+    return html`<div
+      class="dp-filter dp-filter-add"
+      @focusout=${(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          close()
+        }
+      }}
+    >
+      <label for=${id}>${this._t("addFilter")}</label>
+      <input
+        type="search"
+        class="dp-control"
+        id=${id}
+        role="combobox"
+        aria-expanded=${String(state.open)}
+        aria-controls=${listId}
+        aria-autocomplete="list"
+        autocomplete="off"
+        .value=${state.text}
+        @input=${(event) => open(event.target.value)}
+        @click=${() => open()}
+        @keydown=${onKey}
+      />
+      ${
+        state.open
+          ? html`<div
+              class="dp-options"
+              id=${listId}
+              role="listbox"
+              aria-label=${this._t("filters")}
+              @mousedown=${
+                // The box keeps the focus, so that the list stays open.
+                (event) => event.preventDefault()
+              }
+              @keydown=${onListKey}
+            >
+              ${matches.map(
+                (field) =>
+                  html`<button
+                    type="button"
+                    class="dp-menu-item"
+                    role="option"
+                    tabindex="-1"
+                    @click=${() => this._addFilter(field.name)}
+                  >
+                    ${field.label}
+                  </button>`,
+              )}
+              ${
+                matches.length
+                  ? nothing
+                  : html`<span class="dp-muted">${this._t("noFilter")}</span>`
+              }
+            </div>`
           : nothing
       }
     </div>`
@@ -3140,7 +3390,9 @@ export class DataPanel extends LitElement {
         }
         ${this._menu(`${this._uid}-menu-panel`, this._t("actions"), extra.items)}`,
       )}
-      <div class="dp-body">
+      <div
+        class="dp-body ${this._filtersOpen && resource.filterPlace === "side" ? "dp-has-side" : ""}"
+      >
         ${this._renderTop(resource)}
         ${
           this._view?.kind === "new"

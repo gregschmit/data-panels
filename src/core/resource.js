@@ -74,7 +74,9 @@ import { phrase } from "./words.js"
  * @property {*} serverDefault  The value that the server gives a new record by itself.
  * @property {*} format  Options for the formatter of the field's type.
  * @property {Record<string, *>|null} inputOptions  Extra attributes for the form input.
- * @property {string|null} filterParam  The query parameter of this field's filter.
+ * @property {"value"|"range"} filter  The filter takes one value, or the two ends of a range.
+ * @property {string|string[]|null} filterParam  The query parameter of this field's filter. For
+ *   a range: the parameters of its two ends.
  * @property {string[]|null} displayFields  For an association: the sub-fields to show.
  * @property {Association|null} association
  * @property {Function|null} render  `(record, context) => content` for the table and detail view.
@@ -201,8 +203,12 @@ export const DEFAULTS = {
   /** Show a search box. Null: yes when the schema says that the API can search. */
   searchable: null,
   searchParam: "search",
-  /** The fields that get a filter input. Null: those that the schema names as parameters. */
+  /** The fields that the user can filter by. Null: those that the schema names as parameters. */
   filterFields: null,
+  /** The filters that show without a choice of the user: a list of fields, or `true` for all. */
+  pinnedFilters: null,
+  /** Where the filters show: `top`, or `side` (beside the records, when the panel is wide). */
+  filterPlace: "top",
 
   pagination: {
     /** The names of the query parameters. */
@@ -528,12 +534,22 @@ export function buildResource(config, schema = null, sample = null) {
       serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,
       inputOptions: fromConfig.inputOptions ?? null,
+      filter: fieldFilter(name, type, options, fromConfig, config, schema),
       filterParam: fromConfig.filterParam ?? null,
       displayFields: fromConfig.displayFields ?? fromSchema.displayFields ?? null,
       association,
       render: fromConfig.render ?? null,
       renderShow: fromConfig.renderShow ?? null,
       renderInput: fromConfig.renderInput ?? null,
+    }
+  }
+
+  for (const field of Object.values(fields)) {
+    if (field.filter === "range" && !Array.isArray(field.filterParam)) {
+      field.filterParam = rangeParams(field.name, schema?.queryParams) ?? [
+        `${field.name}_gte`,
+        `${field.name}_lte`,
+      ]
     }
   }
 
@@ -564,8 +580,10 @@ export function buildResource(config, schema = null, sample = null) {
   })
   const can = schema?.can
   const discovered = config.discoverActions ? schema?.extraActions || [] : []
+  const params = schema?.queryParams || []
   const filterFields =
-    config.filterFields ?? (schema?.queryParams || []).filter((name) => name in fields)
+    config.filterFields ??
+    Object.keys(fields).filter((name) => params.includes(name) || rangeParams(name, params))
 
   return {
     ...config,
@@ -609,6 +627,44 @@ export function buildResource(config, schema = null, sample = null) {
       discovered.filter((action) => action.member),
     ),
   }
+}
+
+const RANGE_TYPES = ["integer", "number", "decimal", "date", "datetime"]
+// How APIs name the two ends of a range: django-filter, Rails REST Framework, and others.
+const RANGE_SUFFIXES = [
+  ["__gte", "__lte"],
+  ["_gte", "_lte"],
+  ["_min", "_max"],
+  ["_after", "_before"],
+]
+
+// The two parameters that the schema lists for a range of this field.
+function rangeParams(name, queryParams) {
+  const pair = RANGE_SUFFIXES.find((suffixes) =>
+    suffixes.every((suffix) => queryParams?.includes(name + suffix)),
+  )
+
+  return pair ? pair.map((suffix) => name + suffix) : null
+}
+
+// A number or a date gets a range when the panel knows that the API takes one. In the browser,
+// every such field can have one. Rails REST Framework takes one for every field, but a number
+// there is more often one exact value.
+function fieldFilter(name, type, options, fromConfig, config, schema) {
+  if (!RANGE_TYPES.includes(type) || options) {
+    return "value"
+  }
+  if (fromConfig.filter) {
+    return fromConfig.filter === "range" ? "range" : "value"
+  }
+
+  const dated = type === "date" || type === "datetime"
+  const known =
+    config.clientSide ||
+    Boolean(rangeParams(name, schema?.queryParams)) ||
+    (dated && Boolean(schema?.anyQuery))
+
+  return known ? "range" : "value"
 }
 
 // A name that the browser does not take, such as `en_US`, would make each number and each date

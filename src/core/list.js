@@ -75,6 +75,49 @@ export function filterValue(field, raw) {
   return field.options ? (field.options[Number(raw)]?.value ?? raw) : raw
 }
 
+/**
+ * The two ends of the value of a range filter, which is `from..to`. A value with no `..` is
+ * both ends.
+ *
+ * @param {string} raw
+ * @returns {[string, string]}
+ */
+export function splitRange(raw) {
+  const text = String(raw ?? "")
+  const at = text.indexOf("..")
+
+  return at < 0 ? [text, text] : [text.slice(0, at), text.slice(at + 2)]
+}
+
+/** @returns {string} */
+export function joinRange(from, to) {
+  return from || to ? `${from}..${to}` : ""
+}
+
+// The first or the last moment of a day of the user's clock.
+function dayEnd(day, last) {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!parts) {
+    return new Date(day)
+  }
+
+  const [year, month, date] = parts.slice(1).map(Number)
+  return new Date(year, month - 1, date, ...(last ? [23, 59, 59, 999] : []))
+}
+
+// The ends of a range as the API takes them. A field with a time stores moments, and the user
+// gives days.
+function rangeEnds(field, raw) {
+  return splitRange(raw).map((end, i) => {
+    if (end === "" || field.type !== "datetime") {
+      return end
+    }
+
+    const moment = dayEnd(end, i === 1)
+    return Number.isNaN(moment.getTime()) ? end : moment.toISOString()
+  })
+}
+
 // Put lists of query parameters together. A later list replaces the keys that it sets.
 function mergePairs(...lists) {
   let result = []
@@ -99,9 +142,15 @@ export function listQuery(resource, state) {
   const { params } = resource.pagination
   const filters = resource.filterFields
     .filter((name) => !isBlank(state.filters?.[name]))
-    .map((name) => {
+    .flatMap((name) => {
       const field = resource.fields[name]
-      return [field.filterParam ?? name, filterValue(field, state.filters[name])]
+      const raw = state.filters[name]
+      if (field.filter === "range") {
+        const ends = rangeEnds(field, raw)
+        return field.filterParam.map((param, i) => [param, ends[i]])
+      }
+
+      return [[field.filterParam ?? name, filterValue(field, raw)]]
     })
 
   // An API can take the sort order in a form of its own.
@@ -237,7 +286,35 @@ function compareValues(field, a, b, resource) {
   }
 }
 
+// The place of a value in the order of its field, for a range.
+function rangeValue(field, value, last) {
+  if (field.type === "date") {
+    return String(value).slice(0, 10)
+  }
+  if (field.type === "datetime") {
+    return (typeof value === "string" ? dayEnd(value, last) : new Date(value)).getTime()
+  }
+
+  return Number(value)
+}
+
+function inRange(field, value, raw) {
+  if (isBlank(value)) {
+    return false
+  }
+
+  const [from, to] = splitRange(raw)
+  const actual = field.type === "datetime" ? new Date(value).getTime() : rangeValue(field, value)
+  return (
+    (from === "" || actual >= rangeValue(field, from, false)) &&
+    (to === "" || actual <= rangeValue(field, to, true))
+  )
+}
+
 function matchesFilter(field, value, raw, resource) {
+  if (field.filter === "range") {
+    return inRange(field, value, raw)
+  }
   if (field.options) {
     return [].concat(value ?? []).some((item) => optionIndex(field, item) === Number(raw))
   }

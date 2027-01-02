@@ -56,9 +56,10 @@
 
       <h2>Kitchen sink</h2>
       <p>
-        Search, filters, selection, in-place editing in the detail view, extra actions, and
-        associations: a user has a manager, teams and emails. This panel has live updates: change a
-        user in another panel of this page, or in another window, and it shows here.
+        Search, filters beside the records (one pinned, the others to add), selection, in-place
+        editing in the detail view, extra actions, and associations: a user has a manager, teams and
+        emails. This panel has live updates: change a user in another panel of this page, or in
+        another window, and it shows here.
       </p>
       <data-panel id="users" src="/api/users"></data-panel>
 
@@ -129,10 +130,13 @@
           "worth",
           "teams",
         ],
-        filterFields: ["status", "is_admin", "age"],
+        filterFields: ["status", "is_admin", "age", "created_at", "login", "name"],
+        pinnedFilters: ["status"],
+        filterPlace: "side",
         selectable: true,
         inlineEdit: true,
         fieldConfig: {
+          age: { filter: "range" },
           is_admin: { format: { style: "badge", true: "Yes", false: "No" } },
           balance: {
             inputOptions: { step: 0.01, min: 0 },
@@ -235,7 +239,7 @@
         schema: false,
         clientSide: true,
         fields: ["id", "login", "name", "is_admin", "age", "status"],
-        filterFields: ["is_admin", "status"],
+        filterFields: ["is_admin", "status", "age"],
         canCreate: false,
         canUpdate: false,
         canDelete: false,

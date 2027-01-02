@@ -136,7 +136,9 @@ The panel warns in the console about an option that it does not know.
 | `clientSide`                                                   | `false`                | Load every record once, then sort, search, filter and page in the browser.                                                                                                       |
 | `sortable`                                                     | from the API           | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                             |
 | `searchable`                                                   | from the API           | Show a search box. `searchParam` (`"search"`) goes with it.                                                                                                                      |
-| `filterFields`                                                 | from the API           | The fields that get a filter input.                                                                                                                                              |
+| `filterFields`                                                 | from the API           | The fields that the user can filter by.                                                                                                                                          |
+| `pinnedFilters`                                                | none                   | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                               |
+| `filterPlace`                                                  | `"top"`                | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                       |
 | `pagination`                                                   |                        | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page. |
 | `urlState`                                                     | `false`                | Keep the page, the order, the search and the filters in the address of the page: `true`, or a name (see below).                                                                  |
 | `autoRefreshSeconds`                                           |                        | Load the records again at this interval. The user can pause it.                                                                                                                  |
@@ -146,19 +148,20 @@ The panel warns in the console about an option that it does not know.
 
 ### Field options
 
-| Option                            | Purpose                                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                        |
-| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).          |
-| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.       |
-| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                              |
-| `readonly`, `sortable`, `default` |                                                                                                                                                             |
-| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field.                                                           |
-| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                      |
-| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                        |
-| `association`                     | How the field relates to other records (see below).                                                                                                         |
-| `render`, `renderShow`            | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                         |
-| `renderInput`                     | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field. |
+| Option                            | Purpose                                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                         |
+| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).           |
+| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.        |
+| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                               |
+| `readonly`, `sortable`, `default` |                                                                                                                                                              |
+| `filter`                          | `"range"` for a filter with two ends (a number or a date), `"value"` for one value. See below for the default.                                               |
+| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field. For a range: the two parameters, `["age_min", "age_max"]`. |
+| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                       |
+| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                         |
+| `association`                     | How the field relates to other records (see below).                                                                                                          |
+| `render`, `renderShow`            | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                          |
+| `renderInput`                     | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.  |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
@@ -169,8 +172,20 @@ The panel asks the server by default: `?search=ali&status=online&ordering=-age&p
 names with `searchParam`, `sortParam`, `filterParam` and `pagination.params`. `sortParam` can be a
 function from the sort keys (`[{ field, desc }]`) to parameters, for an API with another form.
 
+The Filter button opens the filters. The user adds a filter from a box that lists the fields of
+`filterFields`: a click shows them all, and the letters that the user types find one. Each filter
+has a button that takes it away. A filter of `pinnedFilters` is there from the start and stays.
+With `filterPlace: "side"`, a panel of 900 pixels or more shows the filters beside the records, and
+a narrower one shows them above the records.
+
 A filter is a list of choices for a field with `options` or a boolean, a date input for a date, and
-a text input for the rest.
+a text input for the rest. A number or a date can have a range, with two inputs. The panel sends
+the two ends as `age_gte=30&age_lte=40` (Rails REST Framework), or under the two parameters that
+the API lists for the field (`age__gte`, `age_min`, `created_after` and the like), or under those
+of `filterParam`. For a field with a time, the user gives days, and the panel sends the moments at
+which they start and end. A field gets a range by default when the API lists the two parameters,
+for a date of Rails REST Framework, and for each number and date with `clientSide`. `filter` in
+`fieldConfig` decides for one field.
 
 For an API that can do none of this, set `clientSide: true`. The panel then loads every record
 once and does the work in the browser.

@@ -94,6 +94,19 @@ export async function settle(panel) {
 
 export const { click, change, submit } = userActions(settle)
 
+/** Open the filters, and add the filter of the field with this label. */
+export async function addFilter(panel, label) {
+  if (!panel.querySelector(":scope > .dp-body > .dp-filters")) {
+    await click(panel, panel.querySelector(":scope > .dp-header"), "Filter")
+  }
+  const box = panel.querySelector(":scope > .dp-body > .dp-filters > .dp-filter-add")
+  if (!box.querySelector("[role=listbox]")) {
+    box.querySelector("input").click()
+    await settle(panel)
+  }
+  await click(panel, box, label)
+}
+
 /**
  * Put a panel in the page, and wait for its first load.
  *

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  addFilter,
   button,
   cells,
   change,
@@ -91,20 +92,26 @@ test("waits for the user to stop typing before it searches", async () => {
   assert.equal(sent(), "GET /api/users?search=car")
 })
 
-test("filters on the server with the fields that the configuration names", async () => {
+test("filters on the server with the filters that the user adds", async () => {
   const panel = await mount("/api/users", { filterFields: ["status", "is_admin", "login"] })
   assert.equal(panel.querySelector(".dp-filters"), null)
 
+  // With no filter yet, the button shows the fields that can have one.
   await click(panel, header(panel), "Filter")
   const filters = panel.querySelector(".dp-filters")
-  assert.deepEqual([...filters.querySelectorAll("label")].map(text), [
-    "Status",
-    "Is Admin",
-    "Login",
-  ])
+  const labels = () => [...filters.querySelectorAll("label")].map(text)
+  const box = filters.querySelector(".dp-filter-add")
+  const options = () => [...box.querySelectorAll("[role=option]")].map(text)
+  assert.equal(document.activeElement, box.querySelector("input"))
+  assert.deepEqual(options(), ["Status", "Is Admin", "Login"])
+  assert.deepEqual(labels(), ["Add filter"])
 
   // A field with choices gives a list of them.
-  const [status, admin] = filters.querySelectorAll("select")
+  await click(panel, box, "Status")
+  const status = filters.querySelector("select")
+  assert.equal(document.activeElement, status, "the new filter is ready for its value")
+  assert.equal(box.querySelector("[role=listbox]"), null)
+  assert.deepEqual(labels(), ["Status", "Add filter"])
   assert.deepEqual(
     [...status.options].map((option) => text(option)),
     ["Any", "Unknown", "Online", "Offline", "Busy"],
@@ -113,14 +120,121 @@ test("filters on the server with the fields that the configuration names", async
   assert.equal(sent(), "GET /api/users?status=online")
   assert.equal(count(panel), "10 of 14 Total")
 
-  await change(panel, admin, "true")
+  await addFilter(panel, "Is Admin")
+  assert.deepEqual(labels(), ["Status", "Is Admin", "Add filter"])
+  await change(panel, filters.querySelectorAll("select")[1], "true")
   assert.equal(sent(), "GET /api/users?status=online&is_admin=true")
   assert.ok(button(header(panel), "Filter (on)"))
 
-  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  // A filter goes away with its value.
+  const remove = filters.querySelector("[data-filter=status] [data-action=remove-filter]")
+  assert.equal(remove.getAttribute("aria-label"), "Remove filter Status")
+  remove.click()
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?is_admin=true")
+  assert.deepEqual(labels(), ["Is Admin", "Add filter"])
+  assert.equal(document.activeElement, box.querySelector("input"))
+
+  await click(panel, filters, "Clear")
   assert.equal(sent(), "GET /api/users")
   assert.equal(count(panel), "10 of 57 Total")
   assert.ok(button(header(panel), "Filter"))
+  assert.deepEqual(labels(), ["Add filter"])
+})
+
+test("finds the field of a new filter from the letters that the user types", async () => {
+  const panel = await mount("/api/users", { filterFields: ["status", "is_admin", "login"] })
+  await click(panel, header(panel), "Filter")
+  const box = panel.querySelector(".dp-filter-add")
+  const input = box.querySelector("input")
+  const options = () => [...box.querySelectorAll("[role=option]")].map(text)
+  const key = (node, name) =>
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }))
+
+  await change(panel, input, "zz", "input")
+  assert.deepEqual(options(), [])
+  assert.equal(text(box.querySelector("[role=listbox]")), "No such filter.")
+
+  await change(panel, input, "ADM", "input")
+  assert.deepEqual(options(), ["Is Admin"])
+  assert.equal(input.getAttribute("aria-expanded"), "true")
+
+  // The Escape key closes the list, and the arrow opens it again.
+  key(input, "Escape")
+  await settle(panel)
+  assert.equal(box.querySelector("[role=listbox]"), null)
+  key(input, "ArrowDown")
+  await settle(panel)
+  assert.equal(text(document.activeElement), "Is Admin")
+
+  // The Enter key takes the first field that the letters name.
+  input.focus()
+  key(input, "Enter")
+  await settle(panel)
+  assert.equal(document.activeElement, panel.querySelector("[data-filter=is_admin] select"))
+  assert.equal(input.value, "")
+})
+
+test("shows the pinned filters from the start, with no button to take them away", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["status", "is_admin", "login"],
+    pinnedFilters: ["login"],
+  })
+  const filters = panel.querySelector(".dp-filters")
+  const labels = () => [...filters.querySelectorAll("label")].map(text)
+  assert.deepEqual(labels(), ["Login", "Add filter"])
+  assert.equal(filters.querySelector("[data-action=remove-filter]"), null)
+
+  await addFilter(panel, "Status")
+  assert.deepEqual(labels(), ["Login", "Status", "Add filter"])
+  assert.equal(filters.querySelectorAll("[data-action=remove-filter]").length, 1)
+
+  // With every filter pinned, nothing is left to add.
+  panel.remove()
+  const all = await mount("/api/users", { filterFields: ["status", "login"], pinnedFilters: true })
+  assert.deepEqual([...all.querySelectorAll(".dp-filters label")].map(text), ["Status", "Login"])
+})
+
+test("filters a number and a date by a range", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["age", "created_at", "login"],
+    fieldConfig: { age: { filter: "range" } },
+  })
+
+  await addFilter(panel, "Age")
+  const [from, to] = panel.querySelectorAll("[data-filter=age] input")
+  assert.deepEqual(
+    [from, to].map((input) => [input.type, input.getAttribute("aria-label")]),
+    [
+      ["number", "Age from"],
+      ["number", "Age to"],
+    ],
+  )
+  await change(panel, from, "30")
+  assert.equal(sent(), "GET /api/users?age_gte=30")
+  await change(panel, to, "40")
+  assert.equal(sent(), "GET /api/users?age_gte=30&age_lte=40")
+  const ages = rows(panel).map((row) => Number(row.querySelector("td[data-label=Age]").textContent))
+  assert.ok(ages.length > 0 && ages.every((age) => age >= 30 && age <= 40))
+
+  await change(panel, from, "")
+  assert.equal(sent(), "GET /api/users?age_lte=40")
+  panel.querySelector("[data-filter=age] [data-action=remove-filter]").click()
+  await settle(panel)
+
+  // A field with a time takes days, and sends the moments at which they start and end here.
+  await addFilter(panel, "Created At")
+  const days = panel.querySelectorAll("[data-filter=created_at] input")
+  assert.deepEqual(
+    [...days].map((input) => input.type),
+    ["date", "date"],
+  )
+  await change(panel, days[0], "2026-01-05")
+  await change(panel, days[1], "2026-01-06")
+  const sentQuery = new URLSearchParams(mock.calls.at(-1).path.split("?")[1])
+  assert.equal(sentQuery.get("created_at_gte"), new Date(2026, 0, 5).toISOString())
+  assert.equal(sentQuery.get("created_at_lte"), new Date(2026, 0, 6, 23, 59, 59, 999).toISOString())
+  assert.equal(rows(panel).length, 2)
 })
 
 test("sends a filter under the parameter that the field names", async () => {
@@ -129,8 +243,8 @@ test("sends a filter under the parameter that the field names", async () => {
     fieldConfig: { login: { filterParam: "login_cont" } },
   })
 
-  await click(panel, header(panel), "Filter")
-  const input = panel.querySelector(".dp-filters input")
+  await addFilter(panel, "Login")
+  const input = panel.querySelector(".dp-filters [data-filter] input")
   input.value = "ali"
   input.dispatchEvent(new Event("input", { bubbles: true }))
   await wait(350)
@@ -171,8 +285,8 @@ test("sorts, searches, filters and pages in the browser", async () => {
   assert.equal(count(panel), "7 of 7 Total")
   assert.equal(panel.querySelector("[aria-current=page]"), null, "one page needs no links")
 
-  await click(panel, header(panel), "Filter")
-  const status = panel.querySelector(".dp-filters input")
+  await addFilter(panel, "Status")
+  const status = panel.querySelector(".dp-filters [data-filter] input")
   status.value = "busy"
   status.dispatchEvent(new Event("input", { bubbles: true }))
   await wait(350)
@@ -239,8 +353,9 @@ test("sorts the first load in the browser by a field that only the records name"
 
 test("applies two filters that the user types one after the other", async () => {
   const panel = await mount("/api/users", { filterFields: ["login", "name"] })
-  await click(panel, header(panel), "Filter")
-  const [login, name] = panel.querySelectorAll(".dp-filters input")
+  await addFilter(panel, "Login")
+  await addFilter(panel, "Name")
+  const [login, name] = panel.querySelectorAll(".dp-filters [data-filter] input")
   const requests = mock.calls.length
 
   login.value = "a"
@@ -287,8 +402,7 @@ test("forgets what the user typed for another source", async () => {
 })
 
 test("shows no choice in a filter after the user clears the filters", async () => {
-  const panel = await mount("/api/users", { filterFields: ["status"] })
-  await click(panel, header(panel), "Filter")
+  const panel = await mount("/api/users", { filterFields: ["status"], pinnedFilters: true })
   const select = panel.querySelector(".dp-filters select")
 
   await change(panel, select, "1")
@@ -312,7 +426,7 @@ test("shows a blank choice as the empty option of the form, and not as a filter"
     },
   })
 
-  await click(panel, header(panel), "Filter")
+  await addFilter(panel, "Status")
   const filter = panel.querySelector(".dp-filters select")
   assert.deepEqual(
     [...filter.options].map((option) => text(option)),
@@ -366,4 +480,19 @@ test("reports a function of the page for the sort order that fails", async () =>
   await click(panel, panel.querySelector("thead"), "Age")
   assert.equal(text(panel.querySelector(".dp-alert-error span")), "No such order")
   assert.equal(header(panel).querySelector(".dp-spinner"), null, "the load is over")
+})
+
+test("marks the filters that go beside the records", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["status", "login"],
+    pinnedFilters: ["status"],
+    filterPlace: "side",
+  })
+  const body = panel.querySelector(":scope > .dp-body")
+  assert.ok(body.classList.contains("dp-has-side"))
+  assert.ok(body.querySelector(":scope > .dp-filters.dp-filters-side"))
+
+  await click(panel, header(panel), "Filter")
+  assert.equal(body.classList.contains("dp-has-side"), false)
+  assert.equal(body.querySelector(":scope > .dp-filters"), null)
 })

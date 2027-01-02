@@ -324,17 +324,98 @@ const CSS = `
   data-panel .dp-filters {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 0.6em 1em;
   }
   data-panel .dp-filter {
     min-width: 0;
     max-width: 100%;
   }
-  data-panel .dp-filters label {
+  data-panel .dp-filters label,
+  data-panel .dp-filter-gap {
     display: block;
     font-size: 0.9em;
     font-weight: 600;
+  }
+  data-panel .dp-filter-control,
+  data-panel .dp-range {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    min-width: 0;
+  }
+  data-panel .dp-filter-control > .dp-control,
+  data-panel .dp-range > .dp-control {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  data-panel .dp-range > input[type="number"] {
+    width: 6.5em;
+  }
+  data-panel .dp-filter-control > .dp-btn {
+    flex: none;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0.15em;
+    border-radius: 50%;
+  }
+  /* The box that adds a filter. Its list is in the flow, so that the box of the panel cannot
+     cut it off. */
+  data-panel .dp-filter-add {
+    flex: 0 1 13em;
+  }
+  data-panel .dp-filter-add > .dp-control {
+    box-sizing: border-box;
+    width: 100%;
+  }
+  data-panel .dp-filter-add > .dp-options {
+    margin-top: 0.3em;
+  }
+  data-panel .dp-filters-title {
+    display: none;
+  }
+
+  /* With filterPlace "side", a wide panel shows the filters beside the records. */
+  data-panel.dp-wide > .dp-body.dp-has-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 17em;
+    /* The last row takes the height that the filters have more than the records. */
+    grid-template-rows: repeat(7, auto) 1fr;
+  }
+  data-panel.dp-wide > .dp-body.dp-has-side > * {
+    grid-column: 1;
+  }
+  data-panel.dp-wide > .dp-body > .dp-filters-side {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    border-bottom: 0;
+    border-inline-start: 1px solid var(--_dp-border);
+  }
+  data-panel.dp-wide > .dp-body > .dp-filters-side > .dp-filters-title {
+    display: block;
+  }
+  data-panel.dp-wide > .dp-body > .dp-filters-side > .dp-filter-add {
+    flex: none;
+  }
+  data-panel.dp-wide > .dp-body > .dp-filters-side .dp-filter-gap {
+    display: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    data-panel.dp-wide > .dp-body > .dp-filters-side {
+      transition:
+        translate 0.2s ease-out,
+        opacity 0.2s ease-out;
+    }
+    @starting-style {
+      data-panel.dp-wide > .dp-body > .dp-filters-side {
+        translate: 2em 0;
+        opacity: 0;
+      }
+    }
   }
   data-panel .dp-batch {
     display: flex;
