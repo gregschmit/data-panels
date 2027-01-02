@@ -63,7 +63,9 @@ The description of the API is optional. The panel reads these:
 
 - [Rails REST Framework](https://github.com/gregschmit/rails-rest-framework): the OpenAPI
   document from `OPTIONS`, with its `x-rrf-*` extensions (associations, nested attributes, extra
-  actions), its pages, and its validation errors.
+  actions), its pages, and its validation errors. The document does not list the filters of a
+  controller, so the panel takes the ones that a controller has by default: sort, search and
+  filter. Set `sortable: false` or `searchable: false` for a controller that has no such filter.
 - [Django REST Framework](https://www.django-rest-framework.org): the metadata from `OPTIONS`
   (labels, types, choices), its pages and its validation errors. The metadata does not say how
   to sort, search or filter, so set `sortable`, `searchable` and `filterFields`. It also does not
@@ -147,7 +149,7 @@ The panel warns in the console about an option that it does not know.
 | `errorsKey`, `nonFieldErrorKeys`                               |                                 | Where an error response keeps its errors, when the panel does not find them.                                                                                                               |
 | `clientSide`                                                   | `false`                         | Load every record once, then sort, search, filter and page in the browser.                                                                                                                 |
 | `sortable`                                                     | from the API                    | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                                       |
-| `searchable`                                                   | from the API                    | Show a search box. `searchParam` (`"search"`) goes with it.                                                                                                                                |
+| `searchable`                                                   | from the API                    | Show a search box. By default the box shows only when the API says that it can search. `searchParam` (`"search"`) goes with it.                                                            |
 | `searchWidth`                                                  | from the theme                  | The width of the search box: a CSS width (`"24em"`, `"40%"`) or a number of pixels. A narrow panel gives the box a line of its own.                                                        |
 | `filterFields`                                                 | from the API                    | The fields that the user can filter by.                                                                                                                                                    |
 | `pinnedFilters`                                                | none                            | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                                         |
