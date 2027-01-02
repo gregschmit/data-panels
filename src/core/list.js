@@ -43,7 +43,8 @@ export function formatSort(keys) {
  */
 export function cycleSort(keys, field) {
   const current = keys.find((key) => key.field === field)
-  const others = keys.filter((key) => key !== current)
+  // A sort from the page can name a field two times.
+  const others = keys.filter((key) => key.field !== field)
   if (current?.desc) {
     return others
   }
@@ -511,8 +512,11 @@ function matchesFilter(field, value, raw, resource) {
   }
   if (field.options) {
     const index = Number(raw)
+    if (!field.options[index]) {
+      return false
+    }
     // A record with no value is of the choice that has none, in each form that "none" has.
-    const blank = isBlank(field.options[index]?.value)
+    const blank = isBlank(field.options[index].value)
     const items = Array.isArray(value) ? value : [value]
 
     return items.some((item) => (blank && isBlank(item)) || optionIndex(field, item) === index)

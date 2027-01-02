@@ -616,5 +616,12 @@ test("gives a subform to an association that the API takes only as nested record
   assert.equal(input({ form: { createFields: ["number"] } }).input, "form")
   assert.equal(input({ form: { updateFields: [{ Phone: ["number"] }] } }).input, "form")
   assert.equal(input({ src: "/api/demo/phone_numbers" }).input, "form")
-  assert.equal(input({ form: { schema: { fields: {} } } }).input, "form")
+  assert.equal(input({ form: { fieldConfig: { number: {} } } }).input, "form")
+
+  // A field that the page only configures is no field of a subform with fields from the API.
+  doc.components.schemas["Api.Demo.Users"].properties.phone_number["x-rrf-association_fields"] = [
+    "id",
+  ]
+  assert.equal(input({ form: { fieldConfig: { number: {} } } }).input, "list")
+  assert.equal(input({ form: { createFields: ["number"] } }).input, "form")
 })

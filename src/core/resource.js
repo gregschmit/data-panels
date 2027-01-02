@@ -421,16 +421,17 @@ function buildAssociation(name, type, found, given, sample) {
   // of those records are known: a subform with no input would write empty records.
   const pk = given.pk ?? found?.pk ?? "id"
   const own = isObject(given.form) ? given.form : {}
-  // The fields that a subform would have: those that the page lists, else those of the API.
+  // The fields that a subform would have, as `_subResource` makes them: those that the page
+  // lists, else those that the API names, else those that the page configures. A form can
+  // name more.
   const listed = Array.isArray(own.fields)
     ? own.fields
-    : [...(found?.fields ?? []), ...Object.keys(own.fieldConfig ?? {})]
+    : (found?.fields ?? Object.keys(own.fieldConfig ?? {}))
   const named = [...listed, ...flatten(own.createFields ?? []), ...flatten(own.updateFields ?? [])]
   // The keys are no inputs: the record has the one, and its owner gives the other. An API of
-  // the association, or a schema from the page, describes the fields itself.
+  // the association describes the fields itself.
   const keys = [own.pkField ?? pk, foreignKey]
-  const described =
-    Boolean(src) || isObject(own.schema) || named.some((field) => !keys.includes(field))
+  const described = Boolean(src) || named.some((field) => !keys.includes(field))
   const onlyNested = Boolean(found?.nested) && !param && described
   let input = many ? "search" : "list"
   if (["list", "search", "form"].includes(given.input)) {

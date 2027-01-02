@@ -43,6 +43,11 @@ test("cycles a column through ascending, descending and unsorted", () => {
 
   keys = cycleSort(keys, "name")
   assert.equal(formatSort(keys), "age")
+
+  // A sort from the page that names a field two times.
+  keys = cycleSort(parseSort("age,age,-id"), "age")
+  assert.equal(formatSort(keys), "-age,-id")
+  assert.equal(formatSort(cycleSort(keys, "age")), "-id")
 })
 
 test("builds the query of a list request", () => {
@@ -547,6 +552,7 @@ test("finds the records with no value by the choice that has none", () => {
 
   assert.deepEqual(found("0"), [1, 3, 4])
   assert.deepEqual(found("1"), [2])
+  assert.deepEqual(found("9"), [], "no such choice")
 
   // "None" has more than one form: an API can give an empty text for it.
   for (const value of ["", undefined]) {

@@ -169,7 +169,8 @@ const menuWatches = new WeakMap()
 // in it. A render would move the nodes that the template holds and start its directives, so
 // the text comes from the parts of the template.
 function labelText(label) {
-  if (typeof label === "string" || typeof label === "number") {
+  // As a render does it: text for a number or a boolean, and the items of a list in a row.
+  if (["string", "number", "bigint", "boolean"].includes(typeof label)) {
     return String(label)
   }
   if (!label || typeof label !== "object") {
@@ -179,7 +180,7 @@ function labelText(label) {
     return label.textContent
   }
   if (Array.isArray(label)) {
-    return label.map(labelText).join(" ")
+    return label.map(labelText).join("")
   }
   if (!Array.isArray(label.strings) || !Array.isArray(label.values)) {
     return ""

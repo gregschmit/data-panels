@@ -1511,7 +1511,7 @@ test("gives the focus to a box that is on after Reset, and names a button by tex
     fields: ["id", "login"],
     hideBelow: { login: 500 },
     fieldConfig: {
-      login: { label: html`<b title=${"not text"}>${"Account"}</b> ${html`<i>name</i>`}` },
+      login: { label: html`<b title=${"not text"}>${["Acc", "ount"]}</b> ${html`<i>name</i>`}` },
     },
   })
   assert.equal(headings(panel).length, 1)
