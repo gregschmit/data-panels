@@ -241,6 +241,7 @@ panel and for the panels that it makes.
 | `render`, `renderShow`                      | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                                                                       |
 | `renderInput`                               | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.                                               |
 | `editor`                                    | An editor of another project for the text of this field: a name of `editors`, a function, or `false` for the input of the panel (see Rich text, below).                                                   |
+| `visual`                                    | For rich text in the editor of the panel: `false` for no visual mode, `"first"` to open the form in it (see The editor of the panel, below).                                                              |
 | `inlineEdit`, `inlinePencil`, `inlineModal` | The answer of this field to the option of the panel with the same name: `false` keeps one field out, and a value turns one field on.                                                                      |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
@@ -885,8 +886,8 @@ panel.config = {
 
 #### The editor of the panel
 
-The editor has the text as the API keeps it, Markdown or HTML, so it changes nothing that it does
-not know: an attachment of Action Text stays as it was. It has:
+The editor opens with the text as the API keeps it, Markdown or HTML. In this mode it changes
+nothing that the user did not change: an attachment of Action Text stays as it was. It has:
 
 - A bar of buttons that put the marks around the selection, or take them away: bold, italic,
   heading, link, bulleted list, numbered list, quote and code. The arrow keys go from button to
@@ -894,7 +895,40 @@ not know: an attachment of Action Text stays as it was. It has:
 - The keys Ctrl+B, Ctrl+I and Ctrl+K (Cmd on a Mac) for bold, italic and link. The undo of the
   browser works.
 - In Markdown, the Enter key starts the next item of a list. An item with no text ends the list.
-- **Preview**, which shows the text as the detail view will show it.
+- **Visual**, which shows the text as the detail view shows it. The user changes the text there.
+
+In the visual mode the buttons and the keys of the bar do the same work on the text that the user
+sees. The link button opens a row for the address. Enter in a block of code makes a new line,
+and Enter in an empty line at its end leaves the block. The user can set the box of a task. What
+the user pastes from another page goes in with its headings, lists, links, bold and italic, and
+without its look and its scripts.
+
+The panel writes the text of the field from what the user made. It takes care of the text that
+was there:
+
+- In Markdown, a block that the user did not change (a paragraph, a list, a table) stays as it is
+  written, with its own marks. A block that the user changed is written again, in one style:
+  `**bold**`, `_italic_`, `-` for a list.
+- The panel reads the Markdown that it writes, and compares. Text that Markdown would take for a
+  mark gets a backslash. Other text stays as the user wrote it, also text that the panel shows as
+  text and another reader of Markdown takes for HTML.
+- HTML is written with the elements and the attributes of rich text only, as the detail view
+  shows them.
+- A text that the mode cannot keep opens there with a note, and does not change: HTML with an
+  attachment of Action Text, a class, a style or a comment. The user changes such a text as text.
+
+The visual mode is the editor of the browser (`contenteditable`), with no library. It has no
+buttons for tables and images (change them as text), and the bar does not show which marks the
+text at the cursor has. `visual` on a field sets the mode:
+
+```js
+fieldConfig: {
+  // The form opens with the text as the reader sees it.
+  body: { visual: "first" },
+  // No visual mode: the user changes the text as text, and a Preview button shows the result.
+  notes: { visual: false },
+}
+```
 
 With `inlineEdit`, a rich text opens in a dialog, because a cell of the table has no room for an
 editor. `inlineModal: false` on the field keeps it in the cell.

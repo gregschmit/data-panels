@@ -22,8 +22,13 @@
   document, and from a text of Action Text that Rails REST Framework describes. The package
   exports `markdownToHtml` and `cleanHtml`.
 - The form has an editor for rich text, with no dependency: the text as the API keeps it, a bar
-  of buttons for the marks, the keys of bold, italic and link, lists that go on at the Enter
-  key, and a preview. With `inlineEdit`, a rich text opens in a dialog.
+  of buttons for the marks, the keys of bold, italic and link, and lists that go on at the
+  Enter key. With `inlineEdit`, a rich text opens in a dialog.
+- The editor has a visual mode, where the user changes the text as the reader sees it. The
+  panel writes the Markdown or the HTML of the result. In Markdown, a block that the user did
+  not change stays as it is written. A text that the mode cannot keep, such as HTML with an
+  attachment of Action Text, shows there and does not change. `visual: "first"` of a field
+  opens the form in this mode, and `visual: false` gives the editor a preview in its place.
 - `editors` and `editor` of a field put an editor that the page has loaded in the form, in
   place of the input of the panel: `"trix"`, `"lexxy"`, `"tinymce"`, `"quill"`, `"codemirror"`,
   `lexical(…)`, or a function of your own. The package brings none of these editors. The

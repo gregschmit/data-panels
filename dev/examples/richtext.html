@@ -21,7 +21,7 @@
       <p class="demo-lead">
         A field of the type <code>markdown</code> or <code>html</code> is rich text. The table shows
         its first words, the detail view shows it with its marks, and the form has an editor for it:
-        a bar of buttons, the text, and a preview. The panel brings all of this, with no other
+        a bar of buttons, the text, and a visual mode. The panel brings all of this, with no other
         library.
       </p>
 
@@ -32,12 +32,34 @@
         <b>Edit</b>. A click on a value of the table opens its editor in a dialog. The record
         <b>Not safe</b> has scripts in both texts: they show as text, or not at all.
       </p>
+      <p>
+        The editor opens with the text as the API keeps it. <b>Visual</b> shows the text as the
+        reader sees it, and the user changes it there, with the same buttons and keys.
+      </p>
       <data-panel id="articles"></data-panel>
       <script type="module" class="shown">
         document.querySelector("#articles").config = {
           src: "/api/articles",
           listFields: ["title", "body", "notes", "published"],
           inlineEdit: true,
+        }
+      </script>
+
+      <h2>The visual mode first, or not at all</h2>
+      <p>
+        <code>visual: "first"</code> opens the form with the text as the reader sees it. Change a
+        word of one paragraph, then look at the text with <b>Visual</b>: the other paragraphs are as
+        they were written. <code>visual: false</code> gives the editor a preview in place of the
+        visual mode.
+      </p>
+      <data-panel id="visual"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#visual").config = {
+          src: "/api/articles",
+          listFields: ["title", "body", "notes"],
+          fieldConfig: { body: { visual: "first" }, notes: { visual: false } },
+          canCreate: false,
+          canDelete: false,
         }
       </script>
 

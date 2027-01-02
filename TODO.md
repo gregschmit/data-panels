@@ -33,9 +33,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
-- [ ] An editor of rich text that shows the text as the reader sees it. The editor of the
-      panel has the text as the API keeps it (Markdown or HTML), with a preview. An editor
-      that the page has loaded (Trix, Lexxy, TinyMCE, Quill) does this today.
+- [ ] Test the visual mode of the editor by hand in Safari, on a phone, and with a way to write
+      Chinese or Japanese. The tests drive Chrome, Firefox and WebKit with a keyboard.
+- [ ] The visual mode has no buttons for tables and images, and its bar does not show the marks
+      of the text at the cursor.
 - [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
       with Action Text and direct uploads. The demo has no place for a file to go to.
 
