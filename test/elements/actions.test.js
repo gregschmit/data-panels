@@ -192,6 +192,113 @@ test("selects records, and deletes them together", async () => {
   assert.ok(boxes().every((box) => !box.checked))
 })
 
+// Select the records at these places, and press Delete.
+async function deleteRows(panel, places) {
+  for (const place of places) {
+    await change(panel, rows(panel)[place].querySelector("td.dp-select input"), true)
+  }
+  await click(panel, panel.querySelector(".dp-batch"), "Delete")
+}
+const lastCalls = (count) =>
+  mock.calls.slice(-count).map((call) => [`${call.method} ${call.path}`, call.body])
+
+test("deletes the selected records with one request when the API says that it can", async () => {
+  mock.api = createMockApi({ bulk: true })
+  const panel = await mount("/api/users", { selectable: true })
+  const gone = []
+  panel.addEventListener("dp-change", (event) => gone.push(event.detail.record.id))
+
+  await deleteRows(panel, [0, 2])
+  assert.deepEqual(lastCalls(2), [
+    ["DELETE /api/users", [1, 3]],
+    ["GET /api/users", null],
+  ])
+  assert.equal(alertText(panel, "success"), "Deleted 2 records.")
+  assert.deepEqual(gone, [1, 3])
+  assert.equal(count(panel), "10 of 55 Total")
+  assert.equal(panel.selected.length, 0)
+
+  // The API deletes all of the records or none. It says why, and the list shows what is true.
+  mock.api.users.splice(1, 1)
+  await deleteRows(panel, [0, 1])
+  assert.deepEqual(lastCalls(2), [
+    ["DELETE /api/users", [2, 4]],
+    ["GET /api/users", null],
+  ])
+  assert.match(alertText(panel, "error"), /Missing id: 4/)
+  assert.deepEqual(gone, [1, 3])
+  assert.equal(count(panel), "10 of 54 Total")
+})
+
+test("deletes each selected record by itself when the page says so", async () => {
+  mock.api = createMockApi({ bulk: true })
+  const panel = await mount("/api/users", {
+    selectable: true,
+    endpoints: { deleteMany: { method: false } },
+  })
+
+  await deleteRows(panel, [0, 2])
+  assert.deepEqual(
+    lastCalls(3).map(([call]) => call),
+    ["DELETE /api/users/1", "DELETE /api/users/3", "GET /api/users"],
+  )
+})
+
+test("deletes the selected records with the request that the page describes", async () => {
+  mock.api = createMockApi()
+  // The answer says which records the API could not delete.
+  let answer = () => new Response(null, { status: 204 })
+  mock.api.handle = ((handle) => (request) =>
+    request.method === "POST" && new URL(request.url).pathname === "/api/users/remove"
+      ? answer()
+      : handle(request))(mock.api.handle)
+  const panel = await mount("/api/users", {
+    selectable: true,
+    endpoints: {
+      deleteMany: { method: "post", path: "remove", body: (keys, records) => ({ keys, records }) },
+    },
+  })
+  const gone = []
+  panel.addEventListener("dp-change", (event) => gone.push(event.detail.record.id))
+
+  await deleteRows(panel, [1, 2])
+  const [[call, body]] = lastCalls(2)
+  assert.equal(call, "POST /api/users/remove")
+  assert.deepEqual(body.keys, [2, 3])
+  assert.deepEqual(
+    body.records.map((record) => record.login),
+    ["bob2", "carol3"],
+  )
+  assert.equal(alertText(panel, "success"), "Deleted 2 records.")
+  assert.deepEqual(gone, [2, 3])
+
+  const records = [{ id: 2 }, { id: 3, errors: { base: ["Carol stays."] } }]
+  answer = () => Response.json({ message: "Done.", records })
+  await deleteRows(panel, [])
+  assert.equal(alertText(panel, "error"), "Deleted 1 of 2 records. Carol stays.")
+  assert.deepEqual(gone, [2, 3, 2])
+})
+
+test("sends no request when the body of the page for a delete of many fails", async () => {
+  const panel = await mount("/api/users", {
+    selectable: true,
+    endpoints: {
+      deleteMany: {
+        method: "DELETE",
+        body: () => {
+          throw new Error("No body.")
+        },
+      },
+    },
+  })
+  const before = mock.calls.filter((call) => call.method !== "GET").length
+
+  await deleteRows(panel, [0])
+  assert.equal(alertText(panel, "error"), "No body.")
+  assert.equal(mock.calls.filter((call) => call.method !== "GET").length, before)
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+})
+
 test("runs an action on each selected record", async () => {
   const panel = await mount("/api/users", {
     selectable: true,

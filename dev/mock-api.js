@@ -119,12 +119,13 @@ const SCHEMAS = {
 }
 
 // The part of the document that Rails REST Framework returns from `OPTIONS`.
-function openapi(name, title, { singular = false, extra = {}, description } = {}) {
+function openapi(name, title, { singular = false, bulk = false, extra = {}, description } = {}) {
   const { ok, write } = operations(name)
   const paths = singular
     ? { "/": { get: ok, patch: write, put: write } }
     : {
-        "/": { get: ok, post: write },
+        // With `bulk`, the list deletes the records whose keys the request names.
+        "/": { get: ok, post: write, ...(bulk ? { delete: ok } : {}) },
         "/{id}": { get: ok, patch: write, put: write, delete: ok },
         ...extra,
       }
@@ -135,6 +136,7 @@ function openapi(name, title, { singular = false, extra = {}, description } = {}
     paths,
     components: { schemas: { [name]: SCHEMAS[name] } },
     "x-rrf-primary_key": "id",
+    ...(bulk ? { "x-rrf-bulk-create": true } : {}),
   }
 }
 
@@ -314,11 +316,13 @@ const drfInvalid = (errors) => json(errors, 400)
 const notFound = () => json({ message: "Not found.", detail: "Not found." }, 404)
 
 /**
- * @param {{users?: number}} [options]  How many users to start with.
+ * @param {{users?: number, bulk?: boolean}} [options]  How many users to start with, and whether
+ *   the description of the users says that the list deletes many of them in one request (the
+ *   `bulk` option of Rails REST Framework). The list does it with and without these words.
  * @returns {{handle: (request: Request) => Promise<Response|null>, users: object[],
  *   teams: object[], emails: object[], account: object}}
  */
-export function createMockApi({ users: count = 57 } = {}) {
+export function createMockApi({ users: count = 57, bulk = false } = {}) {
   const { users, teams, emails } = seed(count)
   const account = { ...users[0], name: "Alice Smith", age: 34, status: "online" }
   delete account.manager_id
@@ -448,6 +452,24 @@ export function createMockApi({ users: count = 57 } = {}) {
         const user = createUser(attributes)
         saveEmails(user, nested)
         return json(serialize(user), 201)
+      }
+      // Rails REST Framework with `bulk`: the body is the list of the keys. All go, or none.
+      if (method === "DELETE" && style === "rrf") {
+        const keys = await request.json().catch(() => null)
+        if (
+          !Array.isArray(keys) ||
+          !keys.every((key) => ["string", "number"].includes(typeof key))
+        ) {
+          return json({ message: "Expected an array of primary keys." }, 400)
+        }
+        const found = users.filter((item) => keys.map(Number).includes(item.id))
+        const missing = keys.filter((key) => !found.some((item) => item.id === Number(key)))
+        if (missing.length) {
+          const message = `Bulk destroy requires all records to exist. Missing id: ${missing.join(", ")}.`
+          return json({ message }, 400)
+        }
+        found.forEach((item) => users.splice(users.indexOf(item), 1))
+        return json({ message: "Bulk destroy successful.", records: found.map(serialize) })
       }
       return json({ message: "Method not allowed." }, 405)
     }
@@ -588,6 +610,7 @@ export function createMockApi({ users: count = 57 } = {}) {
       if (!id && method === "OPTIONS") {
         return json(
           openapi("User", "Users", {
+            bulk,
             description: "The people of the demo, with their teams and their emails.",
             extra: {
               "/ping": { get: { summary: "Ping", responses: {} } },

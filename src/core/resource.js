@@ -189,6 +189,10 @@ export const DEFAULTS = {
     /** A null method means `PATCH`, or `PUT` when the schema has no `PATCH`. */
     update: { method: null, path: "" },
     delete: { method: "DELETE", path: "" },
+    /** One request to the list, for all the selected records. A null method means what the
+     * schema says, and with no such words one request for each record. `body` is a function
+     * from the keys and the records to what the request sends: by default, the list of the keys. */
+    deleteMany: { method: null, path: "", body: null },
   },
   /** Fixed values for each new record. A nested panel uses this to point at its parent. */
   createValues: {},
@@ -632,6 +636,12 @@ export function buildResource(config, schema = null, sample = null) {
       ...config.endpoints.delete,
       method: upper(config.endpoints.delete.method || "DELETE"),
     },
+    deleteMany: null,
+  }
+  const many = config.endpoints.deleteMany
+  const manyMethod = many.method ?? schema?.deleteManyMethod
+  if (manyMethod) {
+    endpoints.deleteMany = { ...many, method: upper(manyMethod) }
   }
 
   // A write can take fewer fields than the others do. A field that the schema does not have

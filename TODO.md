@@ -36,7 +36,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
       English words, and it mirrors. Check it with the words of such a language.
 - [ ] File inputs (attachments), and an editor for rich text.
-- [ ] Delete several records in one request, for an API that can.
 - [ ] A subform inside a subform. Today a subform has one level.
 
 ## Frameworks

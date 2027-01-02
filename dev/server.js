@@ -19,7 +19,7 @@ const TYPES = {
   ".json": "application/json",
 }
 
-const api = createMockApi()
+const api = createMockApi({ bulk: true })
 
 // The open streams of `/api/events`. Each write to the mock API sends them a message, for the
 // `live` option.

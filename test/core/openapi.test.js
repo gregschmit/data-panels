@@ -359,6 +359,27 @@ test("gives choices from constants only when no alternative lets another value i
   assert.equal(open({ anyOf: [a, { type: "string" }] }), undefined)
 })
 
+test("finds the request of Rails REST Framework that deletes many records", () => {
+  const Thing = { type: "object", properties: { id: { type: "integer" } } }
+  const paths = {
+    "/": { get: ok("Thing"), delete: ok("Thing") },
+    "/{id}": { get: ok("Thing"), delete: ok("Thing") },
+  }
+  const rails = { ...document(paths, { Thing }), "x-rrf-primary_key": "id" }
+  assert.equal(describeOpenAPI(rails, "/things").deleteManyMethod, "DELETE")
+
+  // In another API, `DELETE` on a list can delete all of its records.
+  assert.equal(describeOpenAPI(document(paths, { Thing }), "/things").deleteManyMethod, null)
+
+  // On the one path of a singular resource, it deletes the record.
+  const one = { ...document({ "/": paths["/"] }, { Thing }), "x-rrf-primary_key": "id" }
+  assert.equal(describeOpenAPI(one, "/thing").deleteManyMethod, null)
+  assert.equal(describeOpenAPI(one, "/thing").can.delete, true)
+
+  delete rails.paths["/"].delete
+  assert.equal(describeOpenAPI(rails, "/things").deleteManyMethod, null)
+})
+
 test("names the fields that each write takes", () => {
   const properties = (...names) => ({
     type: "object",

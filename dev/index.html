@@ -133,7 +133,7 @@
       // with no server behind it (GitHub Pages) runs the same API here, in place of `fetch`.
       const server = document.documentElement.dataset.api === "server"
       if (!server) {
-        const api = createMockApi()
+        const api = createMockApi({ bulk: true })
         defaults.fetch = async (url, init) => {
           const target = new URL(url, location.href)
           const mine = target.origin === location.origin && target.pathname.startsWith("/api/")

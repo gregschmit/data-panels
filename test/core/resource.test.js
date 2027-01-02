@@ -210,6 +210,27 @@ test("gives each form the fields that its write takes", () => {
   assert.deepEqual(other.endpoints.delete, { method: "DELETE", path: "" })
 })
 
+test("deletes many records in one request when the schema or the page says how", () => {
+  const many = (endpoints, schema = { fields: {} }) =>
+    buildResource(mergeConfig({ src: "/a", endpoints }), schema).endpoints.deleteMany
+
+  assert.equal(many({}), null, "one request for each record")
+  assert.deepEqual(many({}, { fields: {}, deleteManyMethod: "DELETE" }), {
+    method: "DELETE",
+    path: "",
+    body: null,
+  })
+  assert.equal(
+    many({ deleteMany: { method: false } }, { fields: {}, deleteManyMethod: "DELETE" }),
+    null,
+  )
+  assert.deepEqual(many({ deleteMany: { method: "post", path: "remove" } }), {
+    method: "POST",
+    path: "remove",
+    body: null,
+  })
+})
+
 test("adds the actions that the schema lists, unless the configuration hides them", () => {
   const schema = {
     fields: {},

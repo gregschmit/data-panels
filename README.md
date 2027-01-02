@@ -134,7 +134,7 @@ The panel warns in the console about an option that it does not know.
 | `inlineEdit`                                                   | `false`                         | A pencil beside each value of the detail view edits that one field.                                                                                                                        |
 | `selectable`                                                   | `false`                         | A checkbox on each row, to delete (or act on) several records at once.                                                                                                                     |
 | `fetchRecord`                                                  | `false`                         | Ask the API for the record when the user opens Show or Edit. Use it when the list leaves fields out.                                                                                       |
-| `endpoints`                                                    |                                 | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`.                                                                                           |
+| `endpoints`                                                    |                                 | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`. See also `deleteMany`, below.                                                             |
 | `createValues`                                                 |                                 | Fixed values for each new record.                                                                                                                                                          |
 | `query`                                                        |                                 | Extra query parameters for the list.                                                                                                                                                       |
 | `headers`                                                      |                                 | Extra request headers: an object, or a function that returns one. Only the origin of `src` gets them.                                                                                      |
@@ -298,6 +298,26 @@ An action takes `name`, `label`, `method` (default `POST`), `path` (default: the
 `run`. The icons are bundled: `plus`, `eye`, `pencil`, `trash`, `refresh`, `pause`, `play`, `help`,
 `filter`, `columns`, `download`, `search`, `more`, `check`, `close`, `up`, `down`, `left`, `right`
 and `bolt`.
+
+With `selectable`, the Delete button of the selected records sends one request for each record.
+An API that deletes many records in one request gets one: say how in the `deleteMany` endpoint.
+The panel sends the keys of the records, as a JSON list, to the URL of the list. Rails REST
+Framework with `bulk` works like that, and the panel finds it in the description of the API.
+
+```js
+panel.config = {
+  selectable: true,
+  endpoints: {
+    // DELETE /api/users, with the body [1, 2, 3].
+    deleteMany: { method: "DELETE" },
+    // Or: POST /api/users/remove, with the body { "ids": [1, 2, 3] }.
+    deleteMany: { method: "POST", path: "remove", body: (keys) => ({ ids: keys }) },
+  },
+}
+```
+
+`body` gets the keys and the records. `method: false` keeps one request for each record. When the
+answer has `records`, and some of them have `errors`, the panel says that those stay.
 
 ### Associations
 

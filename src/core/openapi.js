@@ -63,6 +63,8 @@ import { humanize, INFLECTIONS } from "./format.js"
  * @property {Record<string, SchemaField>} fields  In the order of the document.
  * @property {{list: boolean, create: boolean, show: boolean, update: boolean, delete: boolean}} can
  * @property {"PATCH"|"PUT"} updateMethod
+ * @property {"DELETE"|null} [deleteManyMethod]  The method that deletes the records whose keys
+ *   the body names, in one request to the list. Null when the API has no such request.
  * @property {{POST: string[]|null, PATCH: string[]|null, PUT: string[]|null}} [writable]  The
  *   fields that each write takes, when the document has a body for it.
  * @property {ExtraAction[]} extraActions
@@ -362,6 +364,7 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
 
   // A singular resource does everything on one path.
   const record = member || collection
+  const rrf = Object.keys(doc).some((key) => key.startsWith("x-rrf-"))
 
   // What the API accepts for a record can differ from what it returns for one, and each write
   // can accept other fields.
@@ -426,10 +429,13 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
       delete: Boolean(record.delete),
     },
     updateMethod: record.patch || !record.put ? "PATCH" : "PUT",
+    // Rails REST Framework with `bulk`: the list deletes the records whose keys the body names.
+    // In another API, `DELETE` on a list can mean something else, such as all the records.
+    deleteManyMethod: rrf && member && collection.delete ? "DELETE" : null,
     writable: { POST: names(create), PATCH: names(patch), PUT: names(put) },
     extraActions: extraActions(doc, found.base, memberKey, inflections),
     queryParams: queryParams(doc, collection),
-    anyQuery: Object.keys(doc).some((key) => key.startsWith("x-rrf-")),
+    anyQuery: rrf,
   }
 }
 

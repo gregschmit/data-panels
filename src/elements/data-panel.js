@@ -2482,8 +2482,11 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const endpoint = this._resource.endpoints.delete
+    const { delete: endpoint, deleteMany } = this._resource.endpoints
     this._busy = true
+    if (deleteMany) {
+      return this._deleteMany(deleteMany, records, setupId, leaves, inside)
+    }
 
     let done = 0
     let failure = null
@@ -2514,6 +2517,63 @@ export class DataPanel extends LitElement {
       this._busy = false
       return
     }
+    await this.refresh()
+    await this._keepFocus(inside)
+  }
+
+  /**
+   * Delete the records with one request to the list (see the `deleteMany` endpoint).
+   *
+   * @param {{method: string, path: string, body: Function|null}} endpoint
+   * @param {object[]} records
+   * @param {number} setupId
+   * @param {number} leaves  The value of `_leaves` before the question.
+   * @param {boolean} inside  The focus was in the panel.
+   */
+  async _deleteMany(endpoint, records, setupId, leaves, inside) {
+    const resource = this._resource
+    const pk = resource.pkField
+    const keys = records.map((record) => record[pk])
+    let result
+    try {
+      const body = endpoint.body ? endpoint.body(keys, records) : keys
+      result = await this._request(collectionUrl(resource, endpoint.path), {
+        method: endpoint.method,
+        body,
+      })
+    } catch (error) {
+      // The `body` function of the page failed.
+      result = { ok: false, error: error?.message || String(error) }
+    }
+    if (setupId !== this._setupId) {
+      return
+    }
+
+    // An API can delete some of the records, and say which it could not: Rails REST Framework
+    // gives each of those its errors.
+    const answered = result.ok && Array.isArray(result.data?.records) ? result.data.records : null
+    const failed = (answered || []).filter((item) => isObject(item) && !isBlank(item.errors))
+    const gone = records.filter(
+      (record) => !failed.some((item) => String(item[pk]) === String(record[pk])),
+    )
+    if (!result.ok) {
+      this._alert = { type: "error", message: result.error }
+    } else if (failed.length) {
+      const said = parseErrors({ errors: failed[0].errors }, resource.nonFieldErrorKeys)
+      const error = [...said.base, ...Object.values(said.fields).flat()].join(" ")
+      const counts = { done: gone.length, count: records.length, error }
+      this._alert = { type: "error", message: this._t("deletedSome", counts) }
+    } else {
+      this._alert = { type: "success", message: this._t("deleted", { count: records.length }) }
+    }
+
+    if (result.ok) {
+      gone.forEach((record) => this._emit("dp-change", { action: "delete", record }))
+      if (await this._left(setupId, leaves)) {
+        return
+      }
+    }
+    // After a refusal, the panel does not know what the API did: the list tells.
     await this.refresh()
     await this._keepFocus(inside)
   }

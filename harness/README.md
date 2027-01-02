@@ -28,7 +28,7 @@ place of the released gem.
 
 - **Rails REST Framework.** The panel reads the `OPTIONS` response (OpenAPI with the `x-rrf-*`
   extensions). Pages, order, search and filters; create, update and delete with validation
-  errors; extra actions; associations by a dropdown and by a search; nested panels by a filter
+  errors; the delete of many records in one request; extra actions; associations by a dropdown and by a search; nested panels by a filter
   and by a nested resource; subforms with nested attributes; a singular resource.
 - **Django REST Framework.** The panel reads the `OPTIONS` metadata of DRF, then the OpenAPI
   document of drf-spectacular, then a configuration with no schema at all. Pages, order, search

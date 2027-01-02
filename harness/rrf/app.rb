@@ -98,6 +98,8 @@ module Api
       },
     }
     self.include_association_count = true
+    # `DELETE` on the list deletes the records whose keys the body names.
+    self.bulk = true
 
     add_action(:ping, :get, type: :collection)
     add_action(:promote, :post, type: :member)

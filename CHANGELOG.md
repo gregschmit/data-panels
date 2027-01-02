@@ -4,6 +4,8 @@
 
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the
   panel loads only that record. With `{ id, record }` it sends no request.
+- Delete the selected records with one request, for an API that can (`endpoints.deleteMany`).
+  The panel finds the request of Rails REST Framework with `bulk` by itself.
 
 ## 0.1.0 - 2027-01-01
 

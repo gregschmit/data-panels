@@ -183,6 +183,35 @@ test("updates a record with only the changed values, and deletes it", async () =
   assert.equal(rows(panel).length, 0)
 })
 
+test("deletes the selected records with one request", async () => {
+  const name = "Bulk Set"
+  const made = []
+  for (const login of ["bulk-a", "bulk-b", "bulk-c"]) {
+    made.push(await api("/api/users", { method: "POST", body: { login, name } }))
+  }
+  const panel = await mount(`/api/users?name=${encodeURIComponent(name)}`, { selectable: true })
+  assert.equal(rows(panel).length, 3)
+  assert.equal(panel.resource.endpoints.deleteMany?.method, "DELETE", "the API says that it can")
+
+  for (const row of rows(panel).slice(0, 2)) {
+    await change(panel, row.querySelector("td.dp-select input"), true)
+  }
+  await click(panel, panel.querySelector(".dp-batch"), "Delete")
+  assert.equal(`${last("DELETE").method} ${last("DELETE").path}`, "DELETE /api/users")
+  assert.deepEqual(last("DELETE").body, [made[0].id, made[1].id])
+  assert.equal(last("DELETE").status, 200)
+  assert.equal(alertText(panel), "Deleted 2 records.")
+  assert.equal(rows(panel).length, 1)
+
+  // All of the records go, or none: one of these is gone already.
+  await change(panel, rows(panel)[0].querySelector("td.dp-select input"), true)
+  await api(`/api/users/${made[2].id}`, { method: "DELETE" })
+  await click(panel, panel.querySelector(".dp-batch"), "Delete")
+  assert.equal(last("DELETE").status, 400)
+  assert.match(alertText(panel), /Missing id/)
+  assert.equal(rows(panel).length, 0)
+})
+
 test("runs the extra actions of the controller", async () => {
   const { user, panel } = await userPanel("live-action")
 
