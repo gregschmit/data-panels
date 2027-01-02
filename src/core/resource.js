@@ -258,10 +258,17 @@ export const DEFAULTS = {
   /** Load the records again when the server says that they changed: the URL of a WebSocket,
    * or an object (see `LiveConfig` in `live.js`). The user can pause it. */
   live: null,
-  /** Icons in place of words, and cards in place of a table: `auto` (by width), true or false. */
+  /** Icons in place of words, for a narrow panel: `auto` (by width), true or false. */
   compact: "auto",
   /** With `compact: "auto"`: the width in pixels below which the panel is compact. */
   compactWidth: 640,
+  /** The columns that a narrow panel leaves out: the name of a field, and the width of the
+   * panel in pixels below which its column goes, such as `{ created_at: 900 }`. The detail view
+   * still has the field, and the user can show the column again (see `chooseColumns`). */
+  hideBelow: {},
+  /** The user can hide, show and move the columns of the list. The panel keeps the choice in
+   * `localStorage`. */
+  chooseColumns: true,
 }
 
 /** Defaults for every panel on the page. Set these before the panels load. */
@@ -879,6 +886,7 @@ export function inheritedConfig(resource, src) {
     },
     compact: resource.compact,
     compactWidth: resource.compactWidth,
+    chooseColumns: resource.chooseColumns,
   }
 }
 

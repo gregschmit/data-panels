@@ -38,8 +38,9 @@ import "data-panels"
   Svelte application. The browser starts it when it enters the page and stops it when it leaves.
 - **Your page's styles apply.** The panel renders into the page, not into a shadow root, and its
   own styles are in a cascade layer, so any rule of yours wins.
-- **Small screens.** A narrow panel shows each record as a card, and its buttons as icons. A long
-  press on an icon shows its name.
+- **Small screens.** A narrow panel shows its buttons as icons, and its table scrolls sideways. A
+  long press on an icon shows its name. The page can name the columns that a narrow panel leaves
+  out.
 
 ## APIs
 
@@ -149,7 +150,9 @@ The panel warns in the console about an option that it does not know.
 | `urlState`                                                     | `false`                         | Keep the page, the order, the search and the filters in the address of the page: `true`, or a name (see below).                                                                            |
 | `autoRefreshSeconds`                                           |                                 | Load the records again at this interval. The user can pause it.                                                                                                                            |
 | `live`                                                         |                                 | Load the records again when the server says that they changed (see below).                                                                                                                 |
-| `compact`, `compactWidth`                                      | `"auto"`, `640`                 | Cards and icons in place of a table and words: by the width of the panel, or `true` or `false`.                                                                                            |
+| `compact`, `compactWidth`                                      | `"auto"`, `640`                 | Icons in place of words, for a narrow panel: by the width of the panel, or `true` or `false`.                                                                                              |
+| `hideBelow`                                                    |                                 | The columns that a narrow panel leaves out: `{ created_at: 900 }` takes the column away when the panel is narrower than 900 pixels. The user can show it again.                            |
+| `chooseColumns`                                                | `true`                          | The user can hide, show and move the columns, with the Columns button. The browser keeps the choice.                                                                                       |
 | `words`, `locale`                                              | English, the browser's          | Other words for the panel, and the locale of numbers and dates (see below).                                                                                                                |
 | `inflections`, `defaultInflections`                            | `{}`, `true`                    | The words of a name that get a form of their own in a label: `{ sku: "SKU" }`. They add to the words that the panel knows. `defaultInflections: false` leaves those out (see below).       |
 
@@ -430,8 +433,8 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 
 ## Browsers
 
-The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The compact
-layout also needs CSS `@scope`. A browser without it shows the table at every width.
+The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The icons of
+a narrow panel also need CSS `@scope`. A browser without it shows the words at every width.
 
 The demo was checked in Chrome, in Firefox 162 and in WebKit 27 (the engine of Safari), at the
 width of a desktop and of a phone. The older versions in the list above were not.

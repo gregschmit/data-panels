@@ -304,14 +304,100 @@ test("sorts, searches, filters and pages in the browser", async () => {
   assert.equal(mock.calls.length, requests + 1)
 })
 
-test("gives a compact panel a list to sort with", async () => {
-  const panel = await mount("/api/users", { compact: true, initialSort: "-age" })
-  const select = panel.querySelector(".dp-sort-select")
-  assert.equal(select.value, "-age")
+test("sorts a compact panel by the headings of its table", async () => {
+  const panel = await mount("/api/users", { compact: true })
+  const heading = (label) =>
+    [...panel.querySelectorAll("thead th")].find((th) => text(th) === label)
 
-  await change(panel, select, "login")
-  assert.equal(sent(), "GET /api/users?ordering=login")
+  assert.ok(panel.classList.contains("dp-compact"))
+  assert.equal(panel.querySelector(".dp-toolbar select"), null)
+
+  heading("Age").querySelector("button").click()
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?ordering=age")
+  assert.equal(heading("Age").getAttribute("aria-sort"), "ascending")
   assert.equal(cells(rows(panel)[0])[1], "alice1")
+})
+
+const headings = (panel) => [...panel.querySelectorAll("thead th")].map(text).slice(0, -1)
+const columnItems = (panel) => [...panel.querySelectorAll(".dp-columns li")]
+const columnItem = (panel, label) =>
+  columnItems(panel).find((item) => text(item.querySelector("label")) === label)
+
+test("lets the user hide, show and move the columns, and keeps the choice", async () => {
+  const config = { fields: ["id", "login", "name", "age"] }
+  const panel = await mount("/api/users", config)
+  await click(panel, header(panel), "Columns")
+  assert.deepEqual(
+    columnItems(panel).map((item) => text(item.querySelector("label"))),
+    ["ID", "Login", "Name", "Age"],
+  )
+  assert.ok(!button(panel.querySelector(".dp-columns"), "Reset"))
+
+  await change(panel, columnItem(panel, "Name").querySelector("input"), false)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Age"])
+  assert.deepEqual(cells(rows(panel)[0]).slice(0, 3), ["1", "alice1", "20"])
+
+  // The button keeps the focus while its column moves, as far as the column can go.
+  const up = () => columnItem(panel, "Age").querySelector("[data-action=up]")
+  up().click()
+  await settle(panel)
+  assert.ok(document.activeElement === up())
+  for (const _ of [1, 2]) {
+    up().click()
+    await settle(panel)
+  }
+  assert.deepEqual(headings(panel), ["Age", "ID", "Login"])
+  assert.equal(up().disabled, true)
+  assert.ok(document.activeElement === columnItem(panel, "Age").querySelector("[data-action=down]"))
+  assert.deepEqual(JSON.parse(localStorage.getItem("data-panels:columns:/api/users")), {
+    order: ["age", "id", "login", "name"],
+    hidden: ["name"],
+    shown: [],
+  })
+
+  // The choice is there when the panel comes again. A panel that does not ask has its own list.
+  panel.remove()
+  const again = await mount("/api/users", config)
+  assert.deepEqual(headings(again), ["Age", "ID", "Login"])
+  const fixed = await mount("/api/users", { ...config, chooseColumns: false })
+  assert.deepEqual(headings(fixed), ["ID", "Login", "Name", "Age"])
+  assert.ok(!button(header(fixed), "Columns"))
+
+  await click(again, header(again), "Columns")
+  await click(again, again.querySelector(".dp-columns"), "Reset")
+  assert.deepEqual(headings(again), ["ID", "Login", "Name", "Age"])
+  assert.equal(localStorage.getItem("data-panels:columns:/api/users"), null)
+  assert.ok(document.activeElement === columnItem(again, "ID").querySelector("input"))
+})
+
+test("keeps one column at least, and leaves out what the store has of other fields", async () => {
+  localStorage.setItem(
+    "data-panels:columns:/api/users",
+    JSON.stringify({ order: ["gone", "login", 7], hidden: ["id", "gone"] }),
+  )
+  const panel = await mount("/api/users", { fields: ["id", "login"] })
+  assert.deepEqual(headings(panel), ["Login"])
+
+  await click(panel, header(panel), "Columns")
+  assert.equal(columnItem(panel, "Login").querySelector("input").disabled, true)
+  assert.equal(columnItem(panel, "ID").querySelector("input").disabled, false)
+
+  // A store that hides every column, or that is no JSON, changes nothing.
+  panel.remove()
+  localStorage.setItem(
+    "data-panels:columns:/api/users",
+    JSON.stringify({ hidden: ["id", "login"] }),
+  )
+  assert.deepEqual(headings(await mount("/api/users", { fields: ["id", "login"] })), [
+    "ID",
+    "Login",
+  ])
+  localStorage.setItem("data-panels:columns:/api/users", "{")
+  assert.deepEqual(headings(await mount("/api/users", { fields: ["id", "login"] })), [
+    "ID",
+    "Login",
+  ])
 })
 
 test("loads every page of an API that pages its list, to work in the browser", async () => {
@@ -1311,4 +1397,79 @@ test("keeps the page that the user wants when the lookup of the page size fails"
   assert.deepEqual(calls, ["limit=2", "limit=2", "offset=2&limit=2"])
   assert.equal(cells(rows(panel)[0])[0], "3")
   assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
+})
+
+// A panel with a width, and a way to change it as the browser does.
+async function sized(t, width, config) {
+  const observers = []
+  const given = globalThis.ResizeObserver
+  t.after(() => (globalThis.ResizeObserver = given))
+  globalThis.ResizeObserver = class {
+    constructor(callback) {
+      observers.push(callback)
+    }
+
+    observe() {}
+
+    disconnect() {}
+  }
+  const panel = await mount("/api/users", config, (node) => {
+    node.getBoundingClientRect = () => ({ width })
+  })
+  const resize = async (now) => {
+    observers.at(-1)([{ contentRect: { width: now } }])
+    await wait(30)
+    await settle(panel)
+  }
+
+  return { panel, resize }
+}
+
+test("leaves out the columns that the page names when the panel is too narrow for them", async (t) => {
+  const config = {
+    fields: ["id", "login", "name", "age"],
+    hideBelow: { name: 700, age: 1000 },
+    compact: false,
+  }
+  const { panel, resize } = await sized(t, 1200, config)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Name", "Age"])
+
+  await resize(800)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Name"])
+  assert.equal(cells(rows(panel)[0]).length, 4)
+  await resize(400)
+  assert.deepEqual(headings(panel), ["ID", "Login"])
+
+  // The user asks for a column that the width took away, and it stays at every width.
+  await click(panel, header(panel), "Columns")
+  const box = (label) => columnItem(panel, label).querySelector("input")
+  assert.deepEqual([box("Name").checked, box("Age").checked], [false, false])
+  await change(panel, box("Age"), true)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Age"])
+  assert.deepEqual(JSON.parse(localStorage.getItem("data-panels:columns:/api/users")), {
+    order: [],
+    hidden: [],
+    shown: ["age"],
+  })
+
+  // Without that wish, the column comes and goes with the width again.
+  await change(panel, box("Age"), false)
+  assert.equal(localStorage.getItem("data-panels:columns:/api/users"), null)
+  await resize(1200)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Name", "Age"])
+
+  // A column that has room is out only when the user hides it.
+  await change(panel, box("Name"), false)
+  await resize(400)
+  await resize(1200)
+  assert.deepEqual(headings(panel), ["ID", "Login", "Age"])
+})
+
+test("shows every column when the width would leave none", async (t) => {
+  const { panel } = await sized(t, 300, {
+    fields: ["id", "login"],
+    hideBelow: { id: 500, login: 500 },
+  })
+
+  assert.deepEqual(headings(panel), ["ID", "Login"])
 })

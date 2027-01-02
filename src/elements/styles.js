@@ -249,8 +249,7 @@ const CSS = `
     gap: 0.1em;
     margin-inline-start: auto;
   }
-  data-panel .dp-search,
-  data-panel .dp-sort-select {
+  data-panel .dp-search {
     box-sizing: border-box;
     max-width: 100%;
     margin-inline-end: 0.3em;
@@ -263,10 +262,6 @@ const CSS = `
   }
   data-panel .dp-search {
     width: 11em;
-  }
-  /* The column headers sort a table. Cards have none, so they get this control. */
-  data-panel .dp-sort-select {
-    display: none;
   }
 
   /* A view is a block for help, for filters, for one record, or for a form. */
@@ -445,9 +440,33 @@ const CSS = `
     font-weight: 600;
   }
 
+  /* The list where the user hides, shows and moves the columns. */
+  data-panel .dp-column-list {
+    max-width: 24em;
+    margin: 0 0 0.5em;
+    padding: 0;
+    list-style: none;
+  }
+  data-panel .dp-column-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.2em;
+  }
+  data-panel .dp-column-list label {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.5em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   /* The wrapper is a size container: a view inside the table takes the wrapper's width, and */
   /* stays in sight when a wide table scrolls. */
   data-panel .dp-table-wrapper {
+    /* A part of the table that is out of the flow, such as the hidden name of a button, stays */
+    /* inside the wrapper: it must not make the page wider. */
+    position: relative;
     width: 100%;
     overflow-x: auto;
     container-type: inline-size;
@@ -502,12 +521,6 @@ const CSS = `
     box-sizing: border-box;
     width: 100cqw;
     border-top: 1px solid var(--_dp-border);
-  }
-  /* The label of the box that selects every record. A compact panel shows it. */
-  data-panel .dp-select label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5em;
   }
   data-panel .dp-empty {
     padding: 1.2em;
@@ -881,7 +894,7 @@ const CSS = `
     text-align: center;
   }
 
-  /* Compact: icons in place of words, and a card for each record in place of a table row. */
+  /* Compact: icons in place of words. The table stays a table, and scrolls sideways. */
   /* The rules stop at a nested panel, which has a width (and a layout) of its own. */
   @scope (data-panel.dp-compact) to (:scope data-panel) {
     /* Large enough for a finger. */
@@ -913,62 +926,17 @@ const CSS = `
       width: 100%;
       margin: 0.2em 0 0;
     }
-    :scope .dp-sort-select {
-      display: inline-block;
+    /* The table scrolls sideways: each column keeps the width of its values, up to a limit. */
+    :scope td[data-label] {
+      max-width: 16em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    :scope table,
-    :scope thead,
-    :scope tbody,
-    :scope tr,
-    :scope td {
-      display: block;
-    }
-    /* Of the column headers, only the box that selects every record stays. Without it, the */
-    /* header row is empty, so it goes too. */
-    :scope thead:not(:has(th.dp-select)) {
-      display: none;
-    }
-    :scope th {
-      display: none;
-    }
-    :scope th.dp-select {
-      display: block;
-      width: auto;
-      padding: 0.4em 0.7em;
+    /* A narrow table has no room for a column that stays in sight. */
+    :scope td.dp-row-actions,
+    :scope thead th:last-child {
       position: static;
-    }
-    :scope th.dp-select .dp-sr {
-      position: static;
-      width: auto;
-      height: auto;
-      clip-path: none;
-    }
-    :scope tr.dp-record {
-      padding: 0.4em 0.7em;
-    }
-    :scope tr.dp-record > td {
-      display: flex;
-      gap: 0.7em;
-      padding: 0.15em 0;
-      overflow-wrap: anywhere;
-    }
-    :scope tr.dp-record > td[data-label]::before {
-      content: attr(data-label);
-      flex: 0 0 36%;
-      color: var(--_dp-muted);
-      font-weight: 600;
-    }
-    :scope td.dp-row-actions {
-      justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 0.2em;
-      white-space: normal;
-    }
-    :scope td.dp-select {
-      width: auto;
-    }
-    :scope tr.dp-view-row > td > .dp-view {
-      width: auto;
     }
     :scope .dp-view dl {
       grid-template-columns: 1fr;

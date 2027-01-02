@@ -51,7 +51,7 @@ test("builds a panel from the API's own description", async () => {
   assert.equal(first[10], "Support, Engineering", "a list of records shows each of them")
 
   const cell = rows(panel)[0].querySelector("td")
-  assert.equal(cell.dataset.label, "ID", "a cell knows its column, for the card layout")
+  assert.equal(cell.dataset.label, "ID", "a cell knows its column, for the styles of the page")
 })
 
 test("shows one record below its row", async () => {

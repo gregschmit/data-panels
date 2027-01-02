@@ -25,7 +25,10 @@ The first version for use. Version 0.0.1 only held the name on npm.
 - Load the record for Show and Edit when the list leaves fields out (`fetchRecord`).
 - Live updates over a WebSocket or server-sent events (`live`), and a load at an interval
   (`autoRefreshSeconds`). The user can pause both.
-- Cards and icons in place of a table and words when the panel is narrow.
+- Icons in place of words when the panel is narrow. The table stays a table, and scrolls
+  sideways.
+- Columns that a narrow panel leaves out (`hideBelow`), and a Columns button with which the user
+  hides, shows and moves the columns (`chooseColumns`).
 - A theme of `--dp-*` custom properties, for light and dark pages.
 - Every word of the panel from one table (`words`), and a `locale` for numbers and dates.
 - Labels from the names of the fields, with words such as ID, UUID and URL in their own form

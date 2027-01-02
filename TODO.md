@@ -22,8 +22,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       itself. For a token, set `defaults.headers`.
 - [ ] Check that m8r's error for one field can reach that field. Today the panel shows the
       `description` above the form, because the answer does not name a field.
-- [ ] Look at the panels on a phone. The compact layout was only checked in the device
-      emulation of Chrome.
+- [ ] Look at the panels on a phone. The narrow layout was only checked in a narrow window of
+      Chrome.
 
 ## Release
 
@@ -33,10 +33,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
 
 ## Features
-
-- [ ] A narrow panel keeps its table (asked on 2027-01-01): no cards in place of the rows. The
-      table scrolls sideways, and the user sorts by the headings of the columns, as on a wide
-      screen.
 
 - [ ] Live updates: change only the record that a message names, in place of a load of the
       whole page. Today each message loads the records again (`live`).

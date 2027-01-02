@@ -89,8 +89,9 @@
 
       <h2>Small screen</h2>
       <p>
-        A narrow panel shows icons in place of words, and cards in place of table rows. Press and
-        hold a button to see what it does.
+        A narrow panel shows icons in place of words, and its table scrolls sideways. The page says
+        which columns a narrow panel leaves out. Press and hold a button to see what it does. The
+        Columns button lets you hide, show and move the columns of any panel.
       </p>
       <div class="phone">
         <data-panel id="phone" src="/api/users"></data-panel>
@@ -228,7 +229,9 @@
 
       document.querySelector("#phone").config = {
         recordTitle: "User",
-        listFields: ["login", "name", "status", "is_admin"],
+        listFields: ["login", "name", "status", "is_admin", "age", "balance", "created_at"],
+        // A panel that is narrower than this leaves the column out, until the user asks for it.
+        hideBelow: { age: 340, balance: 500, created_at: 700 },
         filterFields: ["status"],
         inlineEdit: true,
         pagination: { pageSize: 4 },

@@ -48,10 +48,10 @@ import { placeMenu, watchLongPress } from "./touch.js"
 /** @typedef {import("../core/resource.js").Action} Action */
 
 /**
- * An open block below the header, or below a row: help, one record, or a form.
+ * An open block below the header, or below a row: help, the columns, one record, or a form.
  *
  * @typedef {object} View
- * @property {"help"|"new"|"show"|"edit"} kind
+ * @property {"help"|"columns"|"new"|"show"|"edit"} kind
  * @property {boolean} [busy]  A write is in progress.
  * @property {string|null} [message]  Why the last write failed.
  * @property {string[]} [baseErrors]  Errors that belong to no field.
@@ -245,6 +245,8 @@ export class DataPanel extends LitElement {
     _search: { state: true },
     _filters: { state: true },
     _filtersOpen: { state: true },
+    _columns: { state: true },
+    _narrow: { state: true },
     _addedFilters: { state: true },
     _filterAdd: { state: true },
     _selected: { state: true },
@@ -290,6 +292,11 @@ export class DataPanel extends LitElement {
     this._addedFilters = []
     /** The filters that the user adds often (see the `frequentFilters` option). */
     this._frequentFilters = []
+    /** The columns as the user arranged them: their order, those that the user hid, and those
+     * that the user shows at every width (see the `hideBelow` option). */
+    this._columns = { order: [], hidden: [], shown: [] }
+    /** The columns that the panel is too narrow for now (see the `hideBelow` option). */
+    this._narrow = []
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     this._wantPage = null
@@ -527,6 +534,9 @@ export class DataPanel extends LitElement {
     this._addedFilters = []
     /** The filters that the user adds often (see the `frequentFilters` option). */
     this._frequentFilters = []
+    /** The columns as the user arranged them: their order, those that the user hid, and those
+     * that the user shows at every width (see the `hideBelow` option). */
+    this._columns = { order: [], hidden: [], shown: [] }
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     this._paused = false
@@ -1249,6 +1259,7 @@ export class DataPanel extends LitElement {
   // The pinned filters, and those that the user adds often, show from the start.
   _openPinned() {
     this._readFrequent()
+    this._readColumns()
     const { pinned, rest } = this._shownFilters(this._resource)
     if (pinned.length || rest.some((name) => this._frequentFilters.includes(name))) {
       this._filtersOpen = true
@@ -1416,8 +1427,8 @@ export class DataPanel extends LitElement {
     this._timer = null
   }
 
-  // A narrow panel shows icons in place of words, and cards in place of table rows. A wide one
-  // has room for the filters beside the records (see the `filterPlace` option).
+  // A narrow panel shows icons in place of words, and can leave columns out. A wide one has
+  // room for the filters beside the records (see the `filterPlace` option).
   _watchWidth() {
     this._observer?.disconnect()
     this._observer = null
@@ -1425,34 +1436,49 @@ export class DataPanel extends LitElement {
     const mode = this._config?.compact ?? "auto"
     const side = this._config?.filterPlace === "side"
     const limit = this._config?.compactWidth ?? 640
-    const apply = (width) => {
+    const below = Object.entries(this._config?.hideBelow ?? {}).filter(([, min]) =>
+      Number.isFinite(min),
+    )
+    // What the panel is at a width: compact or not, wide or not, and the columns that it has no
+    // room for (see the `hideBelow` option).
+    const at = (width) => {
       const compact = mode === "auto" ? width < limit : Boolean(mode)
-      this.classList.toggle("dp-compact", compact)
-      this.classList.toggle("dp-wide", side && !compact && width >= WIDE)
+
+      return {
+        compact,
+        wide: side && !compact && width >= WIDE,
+        narrow: below.filter(([, min]) => width < min).map(([name]) => name),
+      }
     }
+    const same = (state) =>
+      state.compact === this.classList.contains("dp-compact") &&
+      state.wide === this.classList.contains("dp-wide") &&
+      state.narrow.join() === this._narrow.join()
+    const apply = (state) => {
+      this.classList.toggle("dp-compact", state.compact)
+      this.classList.toggle("dp-wide", state.wide)
+      if (state.narrow.join() !== this._narrow.join()) {
+        this._narrow = state.narrow
+      }
+    }
+
     const measured = this.isConnected && typeof ResizeObserver !== "undefined"
-    if (mode !== "auto" && !(side && measured)) {
-      apply(0)
-      return
-    }
-    if (!measured) {
+    if (!measured || !(mode === "auto" || side || below.length)) {
+      // With no width to go by, every column has room.
+      const known = mode === "auto" ? this.classList.contains("dp-compact") : Boolean(mode)
+      apply({ compact: known, wide: false, narrow: [] })
       return
     }
 
-    apply(this.getBoundingClientRect().width)
+    apply(at(this.getBoundingClientRect().width))
     this._observer = new ResizeObserver(([entry]) => {
-      const { width } = entry.contentRect
-      const compact = mode === "auto" ? width < limit : Boolean(mode)
-      const wide = side && !compact && width >= WIDE
-      if (
-        compact === this.classList.contains("dp-compact") &&
-        wide === this.classList.contains("dp-wide")
-      ) {
+      const state = at(entry.contentRect.width)
+      if (same(state)) {
         return
       }
       // The change moves the content, so it waits for the next frame. In the same frame, the
       // browser would report a loop of resizes as an error.
-      requestAnimationFrame(() => apply(width))
+      requestAnimationFrame(() => apply(state))
     })
     this._observer.observe(this)
   }
@@ -1726,17 +1752,86 @@ export class DataPanel extends LitElement {
   }
 
   /**
-   * How many times the user added each filter, in the store of the browser. The key has the
-   * name of the panel, so that two resources do not share a count.
+   * The key of this panel in the store of the browser, for one kind of thing that it keeps. The
+   * key has the name of the panel, so that two resources do not share what they keep.
+   *
+   * @param {"filters"|"columns"} kind
+   */
+  _storeKey(kind) {
+    const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
+    // The key of a record in the path is no part of the name: each record of a nested resource
+    // would have a store of its own.
+    const path = this._resource.url.replace(/\/(\d+|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi, "/*")
+
+    return `data-panels:${kind}:${name || path}`
+  }
+
+  // The columns as the user arranged them, from the store of the browser.
+  _readColumns() {
+    this._columns = { order: [], hidden: [], shown: [] }
+    if (!this._resource.chooseColumns) {
+      return
+    }
+
+    const names = (list) =>
+      Array.isArray(list) ? list.filter((name) => typeof name === "string") : []
+    try {
+      const stored = JSON.parse(localStorage.getItem(this._storeKey("columns")))
+      if (isObject(stored)) {
+        this._columns = {
+          order: names(stored.order),
+          hidden: names(stored.hidden),
+          shown: names(stored.shown),
+        }
+      }
+    } catch {
+      // No store, or text that is no JSON: the columns are those of the configuration.
+    }
+  }
+
+  /** @param {{order: string[], hidden: string[], shown: string[]}} columns */
+  _writeColumns(columns) {
+    this._columns = columns
+    // A browser can refuse the store, for example in a private window.
+    try {
+      const key = this._storeKey("columns")
+      if (columns.order.length || columns.hidden.length || columns.shown.length) {
+        localStorage.setItem(key, JSON.stringify(columns))
+      } else {
+        localStorage.removeItem(key)
+      }
+    } catch {
+      // The choice then lasts as long as the panel.
+    }
+  }
+
+  /**
+   * The fields of the list in the order of the user, each with its state. A column is out when
+   * the user hid it, or when the panel is too narrow for it and the user did not ask for it.
+   *
+   * @returns {Array<{field: import("../core/resource.js").Field, hidden: boolean}>}
+   */
+  _columnList(resource) {
+    const all = resource.listFields
+    const { order, hidden, shown } = this._columns
+    const first = order.filter((name) => all.includes(name))
+    // A field that came to the list after the user moved the columns goes to the end.
+    const names = [...new Set([...first, ...all])]
+    const out = (name) =>
+      hidden.includes(name) || (this._narrow.includes(name) && !shown.includes(name))
+    // A list with no column shows nothing: then every column shows.
+    const none = names.every(out)
+
+    return names.map((name) => ({ field: resource.fields[name], hidden: !none && out(name) }))
+  }
+
+  /**
+   * How many times the user added each filter, in the store of the browser.
    *
    * @param {((uses: Record<string, number>) => void)|null} [change]
    */
   _filterUses(change = null) {
-    const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
-    // The key of a record in the path is no part of the name: each record of a nested resource
-    // would have a count of its own.
-    const path = this._resource.url.replace(/\/(\d+|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi, "/*")
-    const key = `data-panels:filters:${name || path}`
+    const key = this._storeKey("filters")
     // A browser can refuse the store, for example in a private window.
     try {
       let uses = {}
@@ -3463,13 +3558,7 @@ export class DataPanel extends LitElement {
   // The title and the buttons of the panel. They are above the box that holds the records.
   _renderHeader(resource, actions) {
     const loaded = this._records !== null
-    const sortable = Object.values(resource.fields).filter(
-      (field) => field.sortable && resource.listFields.includes(field.name),
-    )
     const filtered = this._filtered()
-    const sorted = formatSort(this._sort)
-    // The list of a compact panel sorts by one field. An order by more fields is not in it.
-    const listed = sortable.some((field) => [field.name, `-${field.name}`].includes(sorted))
 
     return html`<div class="dp-header">
         <span class="dp-title"
@@ -3490,34 +3579,6 @@ export class DataPanel extends LitElement {
               : nothing
           }
           ${
-            loaded && sortable.length && !this._isSingular
-              ? html`<select
-                  class="dp-sort-select"
-                  aria-label=${this._t("sortBy")}
-                  @change=${(event) => {
-                    this._sort = parseSort(event.target.value)
-                    this._listChanged()
-                  }}
-                >
-                  <option value="" ?selected=${!listed} .selected=${!listed}>
-                    ${this._t("sort")}
-                  </option>
-                  ${sortable.flatMap((field) =>
-                    [field.name, `-${field.name}`].map(
-                      (value) =>
-                        html`<option
-                          value=${value}
-                          ?selected=${value === sorted}
-                          .selected=${value === sorted}
-                        >
-                          ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
-                        </option>`,
-                    ),
-                  )}
-                </select>`
-              : nothing
-          }
-          ${
             loaded && resource.filterFields.length && !this._isSingular
               ? this._button({
                   label: this._t(filtered ? "filterOn" : "filter"),
@@ -3525,6 +3586,17 @@ export class DataPanel extends LitElement {
                   action: "filter",
                   pressed: this._filtersOpen,
                   onClick: () => this._toggleFilters(),
+                })
+              : nothing
+          }
+          ${
+            loaded && resource.chooseColumns && resource.listFields.length > 1 && !this._isSingular
+              ? this._button({
+                  label: this._t("columns"),
+                  icon: "columns",
+                  action: "columns",
+                  pressed: this._view?.kind === "columns",
+                  onClick: () => this._toggleView(PANEL, "columns"),
                 })
               : nothing
           }
@@ -3617,11 +3689,102 @@ export class DataPanel extends LitElement {
           </div>`
         : nothing
     }
+    ${this._view?.kind === "columns" && !this._isSingular ? this._renderColumns(resource) : nothing}
     ${
       this._filtersOpen && this._records !== null && !this._isSingular
         ? this._renderFilters(resource, this._filtered())
         : nothing
     }`
+  }
+
+  // The view where the user hides, shows and moves the columns of the list.
+  _renderColumns(resource) {
+    const list = this._columnList(resource)
+    const names = list.map((column) => column.field.name)
+    const shown = list.filter((column) => !column.hidden).length
+    const changed = Object.values(this._columns).some((names) => names.length > 0)
+    const row = (name) =>
+      [...this.querySelectorAll(":scope > .dp-body > .dp-columns li")].find(
+        (item) => item.dataset.column === name,
+      )
+    const toggle = (name, show) => {
+      const without = (list) => list.filter((item) => item !== name)
+      // A column that the width of the panel takes away shows only when the user asks for it.
+      // Any other column shows until the user hides it.
+      const narrow = this._narrow.includes(name)
+      const hidden = without(this._columns.hidden)
+      const shown = without(this._columns.shown)
+      this._writeColumns({
+        order: this._columns.order,
+        hidden: show || narrow ? hidden : [...hidden, name],
+        shown: show && narrow ? [...shown, name] : shown,
+      })
+    }
+    const move = async (i, by) => {
+      const order = [...names]
+      const [name] = order.splice(i, 1)
+      order.splice(i + by, 0, name)
+      this._writeColumns({ ...this._columns, order })
+
+      // The browser takes the focus from a button that moves. At an end of the list the button
+      // is off, so its pair gets the focus.
+      await this.updateComplete
+      const buttons = [...(row(name)?.querySelectorAll("[data-action]") ?? [])].filter(
+        (button) => !button.disabled,
+      )
+      const same = buttons.find((button) => button.dataset.action === (by < 0 ? "up" : "down"))
+      ;(same ?? buttons[0])?.focus()
+    }
+    const reset = async () => {
+      this._writeColumns({ order: [], hidden: [], shown: [] })
+      await this.updateComplete
+      row(resource.listFields[0])?.querySelector("input")?.focus()
+    }
+
+    return html`<div class="dp-view dp-columns">
+      ${this._renderViewHead(PANEL, this._t("columns"))}
+      <ul class="dp-column-list">
+        ${repeat(
+          list,
+          (column) => column.field.name,
+          ({ field, hidden }, i) =>
+            html`<li data-column=${field.name}>
+              <label>
+                <input
+                  type="checkbox"
+                  .checked=${!hidden}
+                  ?disabled=${!hidden && shown === 1}
+                  @change=${(event) => toggle(field.name, event.target.checked)}
+                />
+                <span>${field.label}</span>
+              </label>
+              ${this._button({
+                label: this._t("moveUp", { field: field.label }),
+                icon: "up",
+                action: "up",
+                iconOnly: true,
+                disabled: i === 0,
+                onClick: () => move(i, -1),
+              })}
+              ${this._button({
+                label: this._t("moveDown", { field: field.label }),
+                icon: "down",
+                action: "down",
+                iconOnly: true,
+                disabled: i === list.length - 1,
+                onClick: () => move(i, 1),
+              })}
+            </li>`,
+        )}
+      </ul>
+      ${
+        changed
+          ? html`<button type="button" class="dp-button" data-action="reset" @click=${reset}>
+              ${this._t("resetColumns")}
+            </button>`
+          : nothing
+      }
+    </div>`
   }
 
   _renderFilters(resource, filtered) {
@@ -3996,7 +4159,9 @@ export class DataPanel extends LitElement {
   }
 
   _renderCollection(resource) {
-    const columns = resource.listFields.map((name) => resource.fields[name])
+    const columns = this._columnList(resource)
+      .filter((column) => !column.hidden)
+      .map((column) => column.field)
     const colspan = columns.length + 1 + (resource.selectable ? 1 : 0)
     const keyOf = (record, i) => this._keyOf(record, i)
     const keys = this._records.map(keyOf)
@@ -4037,14 +4202,12 @@ export class DataPanel extends LitElement {
         }
         ${this._selected.size ? this._renderBatch(resource) : nothing}
         <div class="dp-table-wrapper">
-          <!-- A compact panel shows the table as blocks. The roles keep it a table for a screen
-            reader. -->
-          <table role="table">
-            <thead role="rowgroup">
-              <tr role="row">
+          <table>
+            <thead>
+              <tr>
                 ${
                   resource.selectable
-                    ? html`<th class="dp-select" role="columnheader">
+                    ? html`<th class="dp-select">
                         <label>
                           <input
                             type="checkbox"
@@ -4061,20 +4224,18 @@ export class DataPanel extends LitElement {
                     : nothing
                 }
                 ${columns.map((field) => this._renderColumnHeader(field))}
-                <th role="columnheader"><span class="dp-sr">${this._t("actions")}</span></th>
+                <th><span class="dp-sr">${this._t("actions")}</span></th>
               </tr>
             </thead>
-            <tbody role="rowgroup">
+            <tbody>
               ${repeat(this._records, keyOf, (record, i) =>
                 this._renderRow(resource, columns, record, keys[i], i, colspan),
               )}
               ${
                 this._records.length
                   ? nothing
-                  : html`<tr role="row">
-                      <td class="dp-empty" role="cell" colspan=${colspan}>
-                        ${this._t("noRecords")}
-                      </td>
+                  : html`<tr>
+                      <td class="dp-empty" colspan=${colspan}>${this._t("noRecords")}</td>
                     </tr>`
               }
             </tbody>
@@ -4130,13 +4291,13 @@ export class DataPanel extends LitElement {
 
   _renderColumnHeader(field) {
     if (!field.sortable) {
-      return html`<th role="columnheader">${field.label}</th>`
+      return html`<th>${field.label}</th>`
     }
 
     const key = this._sort.find((item) => item.field === field.name)
     const direction = key ? (key.desc ? "descending" : "ascending") : "none"
 
-    return html`<th role="columnheader" aria-sort=${direction}>
+    return html`<th aria-sort=${direction}>
       <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
         ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>
@@ -4160,10 +4321,10 @@ export class DataPanel extends LitElement {
       ? this._t("selectRow", { number: i + 1 })
       : this._t("selectRecord", { record: resource.recordTitle, id: pk })
 
-    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" role="row" data-row=${i}>
+    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" data-row=${i}>
         ${
           resource.selectable
-            ? html`<td class="dp-select" role="cell">
+            ? html`<td class="dp-select">
                 <input
                   type="checkbox"
                   aria-label=${select}
@@ -4176,18 +4337,14 @@ export class DataPanel extends LitElement {
         }
         ${columns.map(
           (field) =>
-            html`<td role="cell" data-label=${field.label}>
-              ${renderValue(this, resource, field, record)}
-            </td>`,
+            html`<td data-label=${field.label}>${renderValue(this, resource, field, record)}</td>`,
         )}
-        <td class="dp-row-actions" role="cell">
-          ${this._renderRecordActions(resource, record, key)}
-        </td>
+        <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
       </tr>
       ${
         view
-          ? html`<tr class="dp-view-row" role="row">
-              <td role="cell" colspan=${colspan}>
+          ? html`<tr class="dp-view-row">
+              <td colspan=${colspan}>
                 <div class="dp-view dp-${view.kind}">
                   ${this._renderViewHead(
                     key,
