@@ -692,6 +692,16 @@ test("has one active record at most in the subform of a single record", async ()
   await click(panel, items(form)[1], "Remove")
   await click(panel, items(form)[0], "Undo")
   assert.equal(items(form).length, 1)
+
+  // Another user gives the record a new manager while this user writes a replacement.
+  await click(panel, items(form)[0], "Remove")
+  await click(panel, form, "Add Manager")
+  mock.api.users[1].manager_id = 5
+  await panel.refresh()
+  await settle(panel)
+  const active = items(form).filter((item) => !item.classList.contains("dp-removed"))
+  assert.equal(active.length, 1, "the replacement of this user stands")
+  assert.match(text(active[0]), /New Manager/)
 })
 
 test("shows the errors that the API gives for each record of a subform", async () => {
@@ -704,7 +714,10 @@ test("shows the errors that the API gives for each record of a subform", async (
           statusText: "Bad Request",
           text: async () =>
             JSON.stringify({
-              emails: [{}, { email: ["Enter a valid address."] }],
+              emails: [
+                { non_field_errors: ["Duplicate address."] },
+                { email: ["Enter a valid address."] },
+              ],
               emails_attributes: ["Too many emails."],
             }),
         }
@@ -719,7 +732,11 @@ test("shows the errors that the API gives for each record of a subform", async (
   await submit(panel, form)
 
   // The second record of the write is the third form: the second form did not change.
-  assert.ok(!subItems(form)[0].querySelector(".dp-invalid-text"))
+  assert.equal(
+    text(subItems(form)[0].querySelector(".dp-invalid-text")),
+    "Duplicate address.",
+    "an error of the record, not of one of its fields",
+  )
   assert.ok(!subItems(form)[1].querySelector(".dp-invalid-text"))
   assert.equal(text(subItems(form)[2].querySelector(".dp-invalid-text")), "Enter a valid address.")
   const whole = form.querySelector("[data-dp-sub=emails]").parentElement
@@ -742,6 +759,18 @@ test("does not send again the choice of a record that a refresh changed", async 
   await panel.refresh()
   await settle(panel)
   assert.deepEqual(tags(picker), ["Support", "Engineering"])
+
+  // A choice that the user takes back is no choice: the input follows the record again.
+  picker.querySelector(".dp-picker-search").click()
+  await settle(panel)
+  for (let i = 0; i < 2; i++) {
+    button(picker, "Design").click()
+    await settle(panel)
+  }
+  mock.api.users[1].team_ids = [4]
+  await panel.refresh()
+  await settle(panel)
+  assert.deepEqual(tags(picker), ["Design"])
 
   fill(form, "login", "bobby")
   await submit(panel, form)

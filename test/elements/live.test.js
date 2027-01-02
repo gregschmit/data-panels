@@ -86,6 +86,35 @@ test("lets the user pause the live updates", async () => {
   assert.equal(loads(), before + 1)
 })
 
+test("loads the records while messages come without end, and not during a pause", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  newest().onopen()
+  const before = loads()
+
+  // A message each 100 ms, for longer than the wait of a burst.
+  for (let i = 0; i < 6; i++) {
+    newest().say({ id: i })
+    await wait(100)
+  }
+  await settle(panel)
+  assert.ok(loads() > before, "the messages do not hold off the load")
+
+  // The user pauses while a load waits for its time.
+  await pause()
+  await settle(panel)
+  const paused = loads()
+  newest().say({ id: 1 })
+  button(header(panel), "Pause").click()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), paused)
+
+  button(header(panel), "Resume").click()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), paused + 1)
+})
+
 test("says that the connection is lost, and loads the records when it is back", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
   const states = []
@@ -120,9 +149,15 @@ test("closes the connection when the panel leaves the page", async () => {
   await wait(850)
   assert.equal(FakeSocket.all.length, 1, "no new connection")
 
+  // The records can have changed while the panel was away.
+  const before = loads()
   document.body.append(panel)
   await settle(panel)
   assert.equal(FakeSocket.all.length, 2)
+  newest().onopen()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
 })
 
 test("has no connection and no Pause button without the option", async () => {

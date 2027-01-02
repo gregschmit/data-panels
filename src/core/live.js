@@ -138,6 +138,8 @@ function open(live, { opened, message, ended }) {
 
 const RETRY_MS = 1000
 const RETRY_MAX_MS = 30_000
+// A connection that stays open this long is the end of the trouble.
+const STABLE_MS = 5000
 
 /**
  * Connect, and connect again each time the connection is lost. The wait doubles after each
@@ -147,25 +149,33 @@ const RETRY_MAX_MS = 30_000
  * @param {Live} live
  * @param {object} handlers
  * @param {(data: *) => void} handlers.message
- * @param {(state: "open"|"lost", again: boolean) => void} handlers.state  `again` is true for
- *   an open that follows a loss: the page may have missed messages.
+ * @param {(state: "open"|"lost", missed: boolean) => void} handlers.state  `missed` is true
+ *   for an open that follows a loss, or a failure to connect: the page may have missed messages.
  * @returns {{stop: () => void, retry: () => void}}  `retry` connects now if a wait is in
  *   progress.
  */
 export function watchLive(live, handlers) {
   let close = null
   let timer = null
+  let stable = null
   let failures = 0
-  let opens = 0
+  let missed = false
   let stopped = false
 
   const connect = () => {
     timer = null
+    if (stopped) {
+      return
+    }
+
     try {
       close = open(live, {
         opened: () => {
-          failures = 0
-          handlers.state("open", opens++ > 0)
+          // A server that closes each connection at once must not get a new one each second,
+          // so the waits start again only when the connection stays.
+          stable = setTimeout(() => (failures = 0), STABLE_MS)
+          handlers.state("open", missed)
+          missed = false
         },
         message: handlers.message,
         ended: lost,
@@ -178,11 +188,17 @@ export function watchLive(live, handlers) {
 
   function lost() {
     close = null
+    clearTimeout(stable)
     if (stopped) {
       return
     }
 
+    missed = true
     handlers.state("lost", false)
+    // The handler can stop the watcher.
+    if (stopped) {
+      return
+    }
     const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures++)
     timer = setTimeout(connect, wait * (0.8 + Math.random() * 0.4))
   }
@@ -193,6 +209,7 @@ export function watchLive(live, handlers) {
     stop() {
       stopped = true
       clearTimeout(timer)
+      clearTimeout(stable)
       close?.()
     },
     retry() {

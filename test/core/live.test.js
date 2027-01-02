@@ -118,12 +118,46 @@ test("connects again after a loss, with a longer wait after each failure", () =>
   mock.timers.tick(4000)
   assert.equal(FakeSocket.all.length, 4)
 
-  // It is back. The page may have missed messages, and the wait starts again at 1 second.
+  // It is back, and the page may have missed messages. A server that closes the connection
+  // at once is still in trouble, so the waits go on: 8 seconds now.
   newest().onopen()
   assert.deepEqual(log.at(-1), ["open", true])
   newest().onclose()
-  mock.timers.tick(1000)
+  mock.timers.tick(7999)
+  assert.equal(FakeSocket.all.length, 4)
+  mock.timers.tick(1)
   assert.equal(FakeSocket.all.length, 5)
+
+  // A connection that stays is the end of the trouble: the wait is 1 second again.
+  newest().onopen()
+  mock.timers.tick(5000)
+  newest().onclose()
+  mock.timers.tick(1000)
+  assert.equal(FakeSocket.all.length, 6)
+})
+
+test("says that messages may be lost when the first connection fails", () => {
+  const { log } = watch("ws://example.com/cable")
+  newest().onerror()
+  mock.timers.tick(1000)
+  newest().onopen()
+
+  assert.deepEqual(log, [
+    ["lost", false],
+    ["open", true],
+  ])
+})
+
+test("does not connect again when the handler of a loss stops it", () => {
+  const watcher = watchLive(normalizeLive("ws://example.com/cable"), {
+    message: () => {},
+    state: (state) => state === "lost" && watcher.stop(),
+  })
+  newest().onopen()
+  newest().onclose()
+
+  mock.timers.tick(60_000)
+  assert.equal(FakeSocket.all.length, 1)
 })
 
 test("stops, and connects at once on request", () => {

@@ -347,7 +347,8 @@ export class DataPanel extends LitElement {
       this._setup()
     } else {
       this._startTimer()
-      this._startLive()
+      // The records can have changed while the panel was away.
+      this._startLive(true)
     }
   }
 
@@ -712,7 +713,7 @@ export class DataPanel extends LitElement {
   }
 
   // Listen to the server for changes of the records (see the `live` option).
-  _startLive() {
+  _startLive(stale = false) {
     this._stopLive()
 
     const live = this._resource?.live
@@ -726,11 +727,12 @@ export class DataPanel extends LitElement {
           this._liveChange()
         }
       },
-      state: (state, again) => {
+      state: (state, missed) => {
         this._liveState = state
         this._emit("dp-live", { state })
         // The messages of the time with no connection are lost, so load the records.
-        if (again) {
+        if (state === "open" && (missed || stale)) {
+          stale = false
           this._liveChange()
         }
       },
@@ -758,12 +760,21 @@ export class DataPanel extends LitElement {
       this._liveMissed = true
       return
     }
+    // A new message does not move the time of the load: messages with no end would hold it off.
+    if (this._liveTimer) {
+      return
+    }
 
-    this._liveMissed = false
-    clearTimeout(this._liveTimer)
     this._liveTimer = setTimeout(async () => {
       const live = this._live
       this._liveTimer = null
+      // The user can pause, or hide the page, during the wait.
+      if (this._paused || document.hidden) {
+        this._liveMissed = true
+        return
+      }
+
+      this._liveMissed = false
       this._liveBusy = true
       await this.refresh({ quiet: true })
       if (live !== this._live) {
@@ -1576,20 +1587,34 @@ export class DataPanel extends LitElement {
     const chosen = picker.chosen ?? picker.base
     picker.picks.set(item.value, item.label)
     if (!field.association.many) {
-      picker.chosen = [item.value]
+      this._setChosen(picker, [item.value])
       picker.open = false
     } else if (chosen.includes(item.value)) {
-      picker.chosen = chosen.filter((value) => value !== item.value)
+      this._setChosen(
+        picker,
+        chosen.filter((value) => value !== item.value),
+      )
     } else {
-      picker.chosen = [...chosen, item.value]
+      this._setChosen(picker, [...chosen, item.value])
     }
     this.requestUpdate()
   }
 
   _unchoose(id, value) {
     const picker = this._picker(id)
-    picker.chosen = (picker.chosen ?? picker.base).filter((other) => other !== value)
+    this._setChosen(
+      picker,
+      (picker.chosen ?? picker.base).filter((other) => other !== value),
+    )
     this.requestUpdate()
+  }
+
+  // The user who goes back to the choice of the record has no choice of their own: the input
+  // follows the record again.
+  _setChosen(picker, chosen) {
+    const base = picker.base
+    const same = chosen.length === base.length && chosen.every((value) => base.includes(value))
+    picker.chosen = same ? null : chosen
   }
 
   _openPicker(id, open) {
@@ -1716,7 +1741,12 @@ export class DataPanel extends LitElement {
         item.record = current
         return item
       })
-    picker.items = [...saved, ...old.filter((item) => !item.record)]
+    const added = old.filter((item) => !item.record)
+    // One record: the record that the user added takes the place of any that a refresh brings.
+    if (!field.association.many && added.length) {
+      saved.forEach((item) => (item.removed = true))
+    }
+    picker.items = [...saved, ...added]
 
     return picker.items
   }
@@ -1804,12 +1834,29 @@ export class DataPanel extends LitElement {
           )
           // Without a way to tell the API, a record that the API has cannot go.
           const removable = !item.record || nested.destroyKey || nested.replace
+          const subFields = this._subFields(sub, field, item.record)
+          // An error of the record itself, or of a field that has no input here.
+          const shown = new Set(subFields.flatMap((one) => [one.name, one.association?.param]))
+          const others = Object.entries(itemErrors)
+            .filter(([key]) => item.removed || !shown.has(key))
+            .flatMap(([key, messages]) =>
+              messages.map((message) =>
+                sub.fields[key] ? `${sub.fields[key].label}: ${message}` : message,
+              ),
+            )
 
           return html`<fieldset
             class="dp-subform-item ${item.removed ? "dp-removed" : ""}"
             data-dp-item=${item.uid}
           >
             <legend>${name}</legend>
+            ${
+              others.length
+                ? html`<div class="dp-invalid-text">
+                    ${others.map((problem) => html`<div>${problem}</div>`)}
+                  </div>`
+                : nothing
+            }
             ${
               item.removed
                 ? html`<div class="dp-subform-note">
@@ -1830,7 +1877,7 @@ export class DataPanel extends LitElement {
                 renderFields(
                   this,
                   sub,
-                  this._subFields(sub, field, item.record).map((subField) => subField.name),
+                  subFields.map((subField) => subField.name),
                   { record: item.record, errors: itemErrors, idPrefix: `${id}-${item.uid}` },
                 )
               }
@@ -2036,9 +2083,10 @@ export class DataPanel extends LitElement {
       picker.picks.clear()
     }
     picker.picks.set(value, summarize(field, record))
-    picker.chosen = association.many
-      ? [...new Set([...(picker.chosen ?? picker.base), value])]
-      : [value]
+    this._setChosen(
+      picker,
+      association.many ? [...new Set([...(picker.chosen ?? picker.base), value])] : [value],
+    )
     this.requestUpdate()
     await this.updateComplete
 
