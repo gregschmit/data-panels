@@ -2,7 +2,7 @@
 // HTML), with a bar of buttons that put the marks in, and a preview. The text is never
 // written again by the panel: what the user did not touch stays as it is.
 
-import { html } from "../lit.js"
+import { html, ref } from "../lit.js"
 import { richContent } from "./rich.js"
 
 /**
@@ -79,12 +79,16 @@ function selectedLines({ value, start, end }) {
  * @param {Selected} state
  * @param {RegExp} mark  The mark at the start of a line that has it.
  * @param {(index: number) => string} prefix  The mark to put before the line at the index.
+ * @param {RegExp} [other]  A mark that the new mark takes the place of: the mark of the other
+ *   kind of list.
  * @returns {Edit}
  */
-export function prefixLines(state, mark, prefix) {
+export function prefixLines(state, mark, prefix, other) {
   const { from, to, lines } = selectedLines(state)
   const written = lines.filter((line) => line.trim())
-  const marked = written.length > 0 && written.every((line) => mark.test(line))
+  const every = (pattern) => written.length > 0 && written.every((line) => pattern.test(line))
+  const marked = every(mark)
+  const change = !marked && other && every(other)
   let count = 0
   const text = lines
     .map((line) => {
@@ -92,8 +96,9 @@ export function prefixLines(state, mark, prefix) {
         return line.replace(mark, "")
       }
 
+      const rest = change ? line.replace(other, "") : line
       // A blank line between two paragraphs stays blank. A line alone takes the mark.
-      return line.trim() || lines.length === 1 ? prefix(count++) + line : line
+      return line.trim() || lines.length === 1 ? prefix(count++) + rest : line
     })
     .join("\n")
 
@@ -134,13 +139,32 @@ export function continueList({ value, start, end }) {
 const escapeAttribute = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;")
 const isAddress = (text) => /^(?:https?:\/\/|mailto:|tel:)\S+$/.test(text)
 
-// Put one element around the lines of the selection.
-function wrapLines(state, open, close, each = (line) => line) {
+const ITEM = /^\s*<li>(.*)<\/li>\s*$/
+
+// Make the lines of the selection the items of a list in HTML. When they are such a list, take
+// the list away, and when they are the other kind of list, change its kind.
+function listLines(state, tag) {
   const { from, to, lines } = selectedLines(state)
-  const text = `${open}${lines.map(each).join("\n")}${close}`
+  const inner = lines.slice(1, -1)
+  const is = (name) =>
+    lines.length > 2 &&
+    lines[0].trim() === `<${name}>` &&
+    lines.at(-1).trim() === `</${name}>` &&
+    inner.every((line) => ITEM.test(line))
+  let list = lines.map((line) => `  <li>${line}</li>`)
+  if (is(tag)) {
+    list = inner.map((line) => ITEM.exec(line)[1])
+  } else if (is(tag === "ul" ? "ol" : "ul")) {
+    list = inner
+  }
+  const text = is(tag) ? list.join("\n") : `<${tag}>\n${list.join("\n")}\n</${tag}>`
 
   return { from, to, text, start: from, end: from + text.length }
 }
+
+// The mark of an item of a Markdown list.
+const BULLET = /^[-*+] /
+const NUMBER = /^\d{1,9}[.)] /
 
 /**
  * What each button of the bar does to the text, by the format of the text.
@@ -165,8 +189,8 @@ export const MARKS = {
 
       return { from: start, to: end, text, start: at, end: at + "https://".length }
     },
-    bullets: (state) => prefixLines(state, /^[-*+] /, () => "- "),
-    numbers: (state) => prefixLines(state, /^\d{1,9}[.)] /, (index) => `${index + 1}. `),
+    bullets: (state) => prefixLines(state, BULLET, () => "- ", NUMBER),
+    numbers: (state) => prefixLines(state, NUMBER, (index) => `${index + 1}. `, BULLET),
     quote: (state) => prefixLines(state, /^> ?/, () => "> "),
     code: (state) =>
       state.value.slice(state.start, state.end).includes("\n")
@@ -202,8 +226,8 @@ export const MARKS = {
         end: at + "https://".length,
       }
     },
-    bullets: (state) => wrapLines(state, "<ul>\n", "\n</ul>", (line) => `  <li>${line}</li>`),
-    numbers: (state) => wrapLines(state, "<ol>\n", "\n</ol>", (line) => `  <li>${line}</li>`),
+    bullets: (state) => listLines(state, "ul"),
+    numbers: (state) => listLines(state, "ol"),
     quote: (state) => wrapSelection(state, "<blockquote>", "</blockquote>"),
     code: (state) =>
       state.value.slice(state.start, state.end).includes("\n")
@@ -252,6 +276,26 @@ function mark(input, name) {
   applyEdit(input, MARKS[format][name]({ value, start, end }))
 }
 
+// The text that each preview shows.
+const previewed = new WeakMap()
+
+// Show the text of the text box in the preview, when the preview does not show it.
+function fillPreview(preview) {
+  const editor = preview.closest(".dp-editor")
+  const { value } = inputOf(preview)
+  if (!preview.hidden && previewed.get(preview) !== value) {
+    previewed.set(preview, value)
+    preview.replaceChildren(richContent(editor.dataset.format, value))
+  }
+}
+
+// The one button of the bar that the Tab key stops at.
+function stopAt(button) {
+  for (const other of button.closest(".dp-editor-bar").querySelectorAll("button")) {
+    other.tabIndex = other === button ? 0 : -1
+  }
+}
+
 // Show the text as the page will show it, or go back to the text box.
 function togglePreview(button) {
   const editor = button.closest(".dp-editor")
@@ -264,11 +308,17 @@ function togglePreview(button) {
   preview.style.minHeight = on ? `${input.offsetHeight}px` : ""
   input.hidden = on
   preview.hidden = !on
-  if (on) preview.replaceChildren(richContent(editor.dataset.format, input.value))
-  else preview.replaceChildren()
+  if (on) {
+    fillPreview(preview)
+  } else {
+    previewed.delete(preview)
+    preview.replaceChildren()
+  }
   for (const other of editor.querySelectorAll('.dp-editor-bar button[data-action^="mark-"]')) {
     other.disabled = on
   }
+  // The other buttons do nothing in the preview, so this one is the stop of the Tab key.
+  stopAt(button)
 }
 
 function onBarClick(event) {
@@ -281,7 +331,16 @@ function onBarClick(event) {
   if (action === "preview") {
     togglePreview(button)
   } else {
+    stopAt(button)
     mark(inputOf(button), action.replace("mark-", ""))
+  }
+}
+
+// The browser cannot show what is wrong with a text box that the preview hides.
+function onInvalid(event) {
+  const input = event.currentTarget
+  if (input.hidden) {
+    togglePreview(input.closest(".dp-editor").querySelector("[data-action=preview]"))
   }
 }
 
@@ -390,8 +449,16 @@ export function renderEditor(panel, field, id, value, extra) {
       name=${field.name}
       .defaultValue=${value}
       @keydown=${onInputKey}
+      @invalid=${onInvalid}
       ${extra}
     ></textarea>
-    <div class="dp-editor-preview dp-rich" hidden></div>
+    <div
+      class="dp-editor-preview dp-rich"
+      hidden
+      ${
+        // The record can change under a form that the user did not touch.
+        ref((preview) => preview && fillPreview(preview))
+      }
+    ></div>
   </div>`
 }

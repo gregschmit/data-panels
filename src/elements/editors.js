@@ -441,10 +441,13 @@ class MountedEditor extends AsyncDirective {
     )
   }
 
-  // An error of the field shows on the element of the editor that has the id of the field.
+  // An error of the field shows on the element of the editor that has the id of the field, or
+  // on the text box that is there when the editor did not start.
   mark() {
     const { id, attributes = {} } = this.context
-    const target = [...this.host.querySelectorAll("[id]")].find((element) => element.id === id)
+    const target = this.host.hidden
+      ? this.store
+      : [...this.host.querySelectorAll("[id]")].find((element) => element.id === id)
     for (const name of ["aria-invalid", "aria-describedby"]) {
       if (target && attributes[name]) {
         target.setAttribute(name, attributes[name])
@@ -465,10 +468,12 @@ class MountedEditor extends AsyncDirective {
   }
 
   start() {
-    const { host, store, context } = this
+    const { host, store, context, turn } = this
     const change = (value) => {
       const text = value === null || value === undefined ? "" : String(value)
-      if (!this.live || text === store.value) {
+      // An editor that the panel took away can still tell of a change. The text is of the
+      // editor that is there now.
+      if (!this.live || turn !== this.turn || text === store.value) {
         return
       }
 
@@ -491,6 +496,7 @@ class MountedEditor extends AsyncDirective {
       host.hidden = true
       store.hidden = false
       store.id = context.id
+      setAttributes(store, context.attributes)
     }
     this.mark()
     // A label gives the focus to an input. Most editors are no input, so the panel does it.

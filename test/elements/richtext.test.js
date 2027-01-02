@@ -289,6 +289,34 @@ test("puts a mark before each line of the selection, and takes it away", () => {
   ])
 })
 
+test("takes a list away with its button, and changes its kind with the other button", () => {
+  const twice = (text, first, second) => {
+    const [made, selected] = apply(text, text, first)
+
+    return apply(made, selected, second)[0]
+  }
+  const { html, markdown } = MARKS
+
+  assert.equal(twice("one\ntwo", html.bullets, html.bullets), "one\ntwo")
+  assert.equal(twice("one\ntwo", html.numbers, html.numbers), "one\ntwo")
+  assert.equal(
+    twice("one\ntwo", html.bullets, html.numbers),
+    "<ol>\n  <li>one</li>\n  <li>two</li>\n</ol>",
+  )
+  assert.equal(twice("one", html.numbers, html.bullets), "<ul>\n  <li>one</li>\n</ul>")
+  // Lines that are no items of one list get a list around them.
+  assert.equal(
+    apply("<ul>\nfree\n</ul>", "<ul>\nfree\n</ul>", html.bullets)[0],
+    "<ul>\n  <li><ul></li>\n  <li>free</li>\n  <li></ul></li>\n</ul>",
+  )
+
+  assert.equal(twice("one\ntwo", markdown.bullets, markdown.numbers), "1. one\n2. two")
+  assert.equal(twice("one\n\ntwo", markdown.numbers, markdown.bullets), "- one\n\n- two")
+  assert.equal(twice("one\ntwo", markdown.bullets, markdown.bullets), "one\ntwo")
+  // A line with no mark among the items is an item with a list in it.
+  assert.equal(apply("- one\ntwo", "- one\ntwo", markdown.numbers)[0], "1. - one\n2. two")
+})
+
 test("writes a link around the selection, with the address to type selected", () => {
   assert.deepEqual(apply("see this", "this", MARKS.markdown.link), [
     "see [this](https://)",
@@ -500,6 +528,91 @@ test("shows a preview of the text, and goes back to the text", async () => {
   assert.deepEqual(saved().body, { body: input.value })
 })
 
+test("keeps one button of the bar for the Tab key, also in the preview", async () => {
+  const panel = await mount("/api/articles", config)
+  const stops = (editor) =>
+    [...editor.querySelectorAll("[role=toolbar] button")]
+      .filter((button) => button.tabIndex === 0 && !button.disabled)
+      .map(text)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const body = editorOf(panel, "body")
+  const toggle = body.querySelector("[data-action=preview]")
+  assert.deepEqual(stops(body), ["Bold"])
+  body.querySelector("[data-action=mark-quote]").click()
+  assert.deepEqual(stops(body), ["Quote"])
+  toggle.click()
+  assert.deepEqual(stops(body), ["Preview"])
+  toggle.click()
+  assert.deepEqual(stops(body), ["Preview"])
+})
+
+test("shows the new text of the record in a preview that the user did not touch", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/articles", config)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const body = editorOf(panel, "body")
+  const preview = body.querySelector(".dp-editor-preview")
+  body.querySelector("[data-action=preview]").click()
+  assert.equal(text(preview.querySelector("h1")), "Welcome")
+  const shown = preview.firstChild
+
+  // The same text: the preview stays as it is.
+  panel.requestUpdate()
+  await settle(panel)
+  assert.ok(preview.firstChild === shown)
+
+  mock.api.articles[0].body = "# Of another user"
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(body.querySelector("textarea").value, "# Of another user")
+  assert.equal(text(preview.querySelector("h1")), "Of another user")
+})
+
+test("leaves the preview when the browser refuses the text", async () => {
+  const panel = await mount("/api/articles", {
+    ...config,
+    fieldConfig: { body: { inputOptions: { required: true } } },
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const body = editorOf(panel, "body")
+  const input = body.querySelector("textarea")
+  const toggle = body.querySelector("[data-action=preview]")
+  assert.ok(input.required)
+  toggle.click()
+  assert.ok(input.hidden)
+
+  // The browser tells a control that it is not valid before it shows why.
+  input.dispatchEvent(new Event("invalid", { cancelable: true }))
+  assert.ok(!input.hidden)
+  assert.equal(toggle.getAttribute("aria-pressed"), "false")
+  // With the text box there, the event changes nothing.
+  input.dispatchEvent(new Event("invalid", { cancelable: true }))
+  assert.ok(!input.hidden)
+})
+
+test("shows the label of a choice of rich text", async () => {
+  const panel = await mount("/api/articles", {
+    ...config,
+    fieldConfig: {
+      notes: {
+        options: [
+          { value: "<h2>Risks</h2><p>The date is <strong>not</strong> fixed.</p>", label: "Risks" },
+          { value: "", label: "None" },
+        ],
+      },
+    },
+  })
+
+  assert.equal(cells(rows(panel)[1])[2], "Risks")
+  await click(panel, rows(panel)[1], "Show")
+  // The body is the one rich text of the view.
+  assert.equal(shown(panel).querySelectorAll(".dp-rich").length, 1)
+  assert.match(text(shown(panel)), /Notes Risks/)
+})
+
 test("opens the editor of a value of the table in a dialog", async () => {
   const panel = await mount("/api/articles", { ...config, inlineEdit: true })
   const cell = (row, name) => rows(panel)[row].querySelector(`td[data-inline="${name}"]`)
@@ -675,6 +788,22 @@ test("puts the focus in the editor of the page at a click on the label", async (
   assert.equal(editor.focused, 2)
 })
 
+test("puts the focus in the input of the cell, not in an editor of another form", async () => {
+  const panel = await mount("/api/articles", { ...config, inlineEdit: true })
+  // A panel in this panel can have a form of its own, with an editor.
+  const other = document.createElement("form")
+  other.className = "dp-inline"
+  other.innerHTML = '<div class="dp-editor-host" data-for="other"></div>'
+  let stolen = 0
+  other.firstChild.focus = () => stolen++
+  panel.append(other)
+
+  rows(panel)[1].querySelector('td[data-inline="title"]').click()
+  await settle(panel)
+  assert.equal(stolen, 0)
+  assert.ok(document.activeElement === rows(panel)[1].querySelector("form.dp-inline input"))
+})
+
 test("takes the name of an editor, and the editor of one field", async () => {
   const editor = fake()
   const other = fake()
@@ -787,6 +916,61 @@ test("shows a plain text box when the editor of the page fails", async (t) => {
   store.value = "<p>Typed</p>"
   await submit(panel, form(panel))
   assert.deepEqual(saved().body, { notes: "<p>Typed</p>" })
+})
+
+test("gives the plain text box the attributes of the input, and the error of the field", async (t) => {
+  t.mock.method(console, "error", () => {})
+  mock.api = createMockApi()
+  let refuse = true
+  mock.api.handle = ((handle) => (request) =>
+    request.method === "PATCH" && refuse
+      ? new Response(JSON.stringify({ errors: { notes: ["is too long"] } }), {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        })
+      : handle(request))(mock.api.handle)
+  const panel = await mount("/api/articles", {
+    ...config,
+    editors: { html: "trix" },
+    fieldConfig: { notes: { inputOptions: { placeholder: "Write", maxlength: 500 } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const store = form(panel).querySelector('textarea[name="notes"]')
+  assert.ok(!store.hidden)
+  assert.equal(store.placeholder, "Write")
+  assert.equal(store.getAttribute("maxlength"), "500")
+  assert.equal(store.getAttribute("aria-invalid"), null)
+
+  store.value = "<p>Long</p>"
+  await submit(panel, form(panel))
+  assert.equal(store.getAttribute("aria-invalid"), "true")
+  assert.equal(text(document.getElementById(store.getAttribute("aria-describedby"))), "is too long")
+  refuse = false
+  await submit(panel, form(panel))
+  assert.deepEqual(saved().body, { notes: "<p>Long</p>" })
+})
+
+test("does not take a change of an editor that is gone for the text of the new one", async () => {
+  const editor = fake()
+  mock.api = createMockApi()
+  const panel = await mount("/api/articles", { ...config, editors: { html: editor.mount } })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const [first] = editor.contexts
+  mock.api.articles[1].notes = "<p>Of another user</p>"
+  await panel.refresh()
+  await settle(panel)
+  const store = form(panel).querySelector('textarea[name="notes"]')
+  assert.equal(editor.contexts.length, 2)
+
+  // The first editor is late with a change.
+  first.change("<p>Late</p>")
+  assert.equal(store.value, "<p>Of another user</p>")
+  editor.last().change("<p>Mine</p>")
+  first.change("<p>Late</p>")
+  await submit(panel, form(panel))
+  assert.deepEqual(saved().body, { notes: "<p>Mine</p>" })
 })
 
 test("does not read the inputs of the editor of the page as inputs of the form", async () => {

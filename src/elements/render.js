@@ -127,7 +127,8 @@ export function renderValue(panel, resource, field, record, detail = false) {
   if (field.type === "file") {
     return renderFiles(value)
   }
-  if (isRich(field) && typeof value === "string") {
+  // The label of a choice is the value to show, also for a choice of rich text.
+  if (isRich(field) && !field.options && typeof value === "string") {
     const type = /** @type {"markdown"|"html"} */ (field.type)
     // A cell of the table has the first words. The detail view has the text with its marks.
     return detail
@@ -571,7 +572,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
         .defaultValue=${value}
         hidden
       ></textarea>
-      <div class="dp-editor-host" ${mountEditor(mount, context)}></div>
+      <div class="dp-editor-host" data-for=${id} ${mountEditor(mount, context)}></div>
     </div>`
   }
 
