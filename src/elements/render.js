@@ -53,7 +53,7 @@ function renderBoolean(field, value, words) {
 
 // Name the first few associated records, then count the rest.
 function renderList(panel, field, list, record, detail) {
-  const shown = detail ? list : list.slice(0, LIST_LIMIT)
+  const shown = detail ? list : list.slice(0, field.association?.limit ?? LIST_LIMIT)
   // An API can send the associated records, or only their primary keys.
   const text = shown
     .map((item) => (isObject(item) ? summarize(field, item) : panel._optionLabel(field, item)))
@@ -63,8 +63,12 @@ function renderList(panel, field, list, record, detail) {
   // Rails REST Framework limits the list, and sends the full count beside it.
   const count = record?.[`${field.name}.count`] ?? list.length
   const more = count - shown.length
+  // With no name to show, the count alone says it.
+  if (!text) {
+    return count > 0 ? String(count) : ""
+  }
 
-  return more > 0 ? `${text}${text ? " " : ""}${panel._t("andMore", { count: more })}` : text
+  return more > 0 ? `${text} ${panel._t("andMore", { count: more })}` : text
 }
 
 // A file of a record: a link when the API gives an address for it.

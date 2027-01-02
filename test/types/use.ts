@@ -41,6 +41,7 @@ const config: Config = {
     login,
     team: { association: { kind: "belongsTo", src: "/api/teams", input: "search", create: true } },
     emails: { association: { input: "form", nested: { replace: true }, form: { recordTitle: "Email" } } },
+    notes: { association: { src: "/api/notes", foreignKey: "user_id", limit: 2, panel: { canDelete: false } } },
     manager: { association: false },
     avatar: { type: "file", inputOptions: { accept: "image/*" } },
     scans: { type: "file", multiple: true, upload: "base64" },
@@ -69,6 +70,8 @@ const config: Config = {
   live,
   words: { ...de, new: "Neu" },
   locale: "de-DE",
+  // The configuration of each resource, by its address.
+  resources: { "/api/notes": { recordTitle: "Note", listFields: ["text"], inlineEdit: true } },
 }
 panel.config = config
 panel.config = { ...panel.config, live: "/cable", pinnedFilters: true, frequentFilters: false }
@@ -87,6 +90,8 @@ panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
 panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 // @ts-expect-error  A word that the panel does not have.
 panel.config = { words: { nwe: "Neu" } }
+// @ts-expect-error  An option that a registered resource does not have.
+panel.config = { resources: { "/api/notes": { recordTitles: "Note" } } }
 
 // One request for each record, even when the schema gives a request for many.
 panel.config = { endpoints: { deleteMany: { method: false } } }
@@ -94,6 +99,7 @@ panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min",
 
 defaults.headers = { Authorization: "Bearer token" }
 defaults.words = de
+defaults.resources = { "/api/teams/{id}/users": { canCreate: false } }
 
 // The members of the element.
 const names: string[] = panel.records.map((record) => record.name)

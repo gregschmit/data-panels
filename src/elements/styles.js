@@ -387,6 +387,27 @@ const CSS = `
   data-panel .dp-nested {
     margin-top: 0.9em;
   }
+  /* Below a row, the view of a nested panel has the same class, and the heading of the view
+     is above the panel. */
+  data-panel .dp-view.dp-nested,
+  data-panel .dp-view.dp-nested > .dp-nested {
+    margin-top: 0;
+  }
+  /* The value of a cell that opens a nested panel: it looks like a link. */
+  data-panel .dp-link {
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-accent);
+    cursor: pointer;
+    font: inherit;
+    text-align: start;
+  }
+  data-panel .dp-link:hover,
+  data-panel .dp-link[aria-expanded="true"] {
+    text-decoration: underline;
+  }
   /* The input of one value. Its two buttons stay beside it, on one line: the input gets
      narrower, and the buttons do not go to a line of their own. */
   data-panel .dp-inline {

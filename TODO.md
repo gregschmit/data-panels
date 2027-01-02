@@ -30,12 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Nested panels from the table. A column of a has-many association lists the records up to
-      a limit, as a link. A click on the link opens a panel of those records below the row: it
-      asks the API of the association, with a filter for the record of the row.
-- [ ] A registry of configurations: the page gives the configuration of each resource of the
-      API once, by its address. Every panel of that resource uses it, and so does a nested panel,
-      so a resource looks the same wherever it shows.
 - [ ] Words as gettext has them: the source has the English text, in a helper (`_("No
 records.")`), and only the other languages have a table, by the English text. Today the
       source has a name for each text (`noRecords`), and the English text is in a table too.

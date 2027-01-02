@@ -114,6 +114,55 @@ defaults.headers = () => ({ Authorization: `Bearer ${token}` })
 
 The panel warns in the console about an option that it does not know.
 
+### One configuration for each resource
+
+A page with many panels can say once how each resource of the API looks. `resources` has a
+configuration for each resource, by its address:
+
+```js
+import { defaults } from "data-panels"
+
+defaults.resources = {
+  "/api/users": {
+    recordTitle: "User",
+    listFields: ["login", "name", "emails"],
+    fieldConfig: {
+      emails: { association: { src: "/api/emails", foreignKey: "user_id" } },
+    },
+  },
+  "/api/emails": { title: "Mail addresses", listFields: ["email", "is_primary"] },
+  // `{id}` stands for one part of a path.
+  "/api/users/{id}/teams": { canCreate: false },
+}
+```
+
+Then `<data-panel src="/api/emails"></data-panel>` is a full panel. Each panel that a panel
+makes for an association starts from the same configuration: a nested panel, the form of a new
+associated record, and a subform. So a resource looks the same wherever it shows. An
+application can keep the configuration of each resource in a file of its own, and put them
+together in the module that sets `defaults.resources`.
+
+The configurations go on each other in this order, and a later one wins:
+
+1. `defaults`.
+2. The entry of `resources` for the address of the panel.
+3. The `config` of the panel.
+
+A panel that an association makes starts from the options of its parent that say how the API
+works (the headers, `fetch`, the registry). Then comes the entry of `resources`, and then what
+the association says (`panel`, `create` or `form`).
+
+A set of named parts, such as `fieldConfig`, `pagination` or `words`, goes on part by part: a
+panel can give a field another label, and the field keeps its other options. The `association`
+of a field goes on part by part too.
+
+An address matches with no query, and with no slash at its end. An address of the origin of
+the page is a path (`/api/users`). For another origin, give the full URL. An address with no
+`{…}` mark goes before one with a mark.
+
+`resources` is an option of a panel too. There it adds to the registry of `defaults`, for that
+panel and for the panels that it makes.
+
 ### Options
 
 | Option                                                         | Default                         | Purpose                                                                                                                                                                                    |
@@ -129,6 +178,7 @@ The panel warns in the console about an option that it does not know.
 | `pkField`                                                      | `"id"`                          | The primary key.                                                                                                                                                                           |
 | `fields`                                                       | from the API                    | The names of the fields, in order.                                                                                                                                                         |
 | `fieldConfig`                                                  |                                 | Options by field name (see below).                                                                                                                                                         |
+| `resources`                                                    |                                 | The configuration of each resource of the API, by its address (see above).                                                                                                                 |
 | `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                                                 |
 | `renderers`                                                    |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
 | `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`                          | Set to `false` to remove an action that the API has.                                                                                                                                       |
@@ -415,7 +465,7 @@ panel.config = {
     manager: { displayFields: ["login"], association: { src: "/api/users" } },
     // Many to many, with a button that makes a new team from the form.
     teams: { association: { src: "/api/teams", many: true, create: { recordTitle: "Team" } } },
-    // Has many: a panel of the user's emails in the detail view.
+    // Has many: a panel of the user's emails, below the row and in the detail view.
     emails: { association: { src: "/api/emails", foreignKey: "user_id", panel: {} } },
   },
 }
@@ -435,9 +485,28 @@ When no schema gives the type of the field, the column of an association does no
 | `create`     | The configuration of a form for a new associated record. The form opens over the page, and the new record is chosen.                                  |
 | `foreignKey` | The field of the associated records that points back to this record.                                                                                  |
 | `nestedSrc`  | The URL of a nested resource, such as `/api/users/{id}/emails`.                                                                                       |
-| `panel`      | The configuration of a panel in the detail view, with the records of `src` filtered by `foreignKey`, or with the records of `nestedSrc`.              |
+| `panel`      | The configuration of a nested panel, with the records of `src` filtered by `foreignKey`, or with the records of `nestedSrc` (see below).              |
+| `limit`      | How many records the cell of the table names, before the count of the others. Default 3.                                                              |
 | `nested`     | For a subform: `{ param, destroyKey, replace }`.                                                                                                      |
 | `form`       | For a subform: the configuration of the associated resource.                                                                                          |
+
+A **nested panel** is a panel of the associated records of one record. An association has one
+when it has `nestedSrc`, or `src` and `foreignKey`. Set `panel: false` for none. It shows in
+two places:
+
+- In the table, the value of the field is a link: `bob@example.com, bob@work.example +2 more`.
+  A click opens the panel below the row, and a second click closes it. With `limit: 0` the
+  link is the count alone. When the API does not give the records, the link is the label of
+  the field.
+- The detail view of the record has the panel below its values.
+
+A record that the user makes in a nested panel belongs to the record of the row. The nested
+panel starts from what `resources` has for its address (see One configuration for each
+resource, above), so it looks as that resource looks in a panel of its own. `panel` goes over
+that: `panel: { listFields: ["email"] }`.
+
+A field that the API does not have, and that only opens a panel, is in the table when
+`listFields` names it.
 
 The form edits an association in one of three ways:
 

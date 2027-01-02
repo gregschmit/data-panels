@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nested panels: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Nested panels</h1>
+      <p class="demo-lead">
+        A column of the table can open a panel of the records that belong to the row: the emails of
+        a user. That panel must look as the emails look everywhere else. So the page says once how
+        each resource of the API looks, and every panel of the resource starts from that.
+      </p>
+
+      <h2>One configuration for each resource</h2>
+      <p>
+        <code>defaults.resources</code> has the configuration of each resource, by its address. Set
+        it before the panels load. An application can keep it in one file, or in one file for each
+        resource.
+      </p>
+      <script type="module" class="shown">
+        import { defaults } from "data-panels"
+
+        defaults.resources = {
+          "/api/users": {
+            recordTitle: "User",
+            listFields: ["login", "name", "emails"],
+            pagination: { pageSize: 4 },
+            fieldConfig: {
+              // An email has the key of its user in `user_id`. The cell names one email.
+              emails: { association: { src: "/api/emails", foreignKey: "user_id", limit: 1 } },
+            },
+          },
+          "/api/emails": {
+            title: "Mail addresses",
+            recordTitle: "Mail address",
+            listFields: ["email", "is_primary"],
+            pagination: { pageSize: 4 },
+            inlineEdit: true,
+          },
+        }
+      </script>
+
+      <h2>A link in the table</h2>
+      <p>
+        The Emails column has the first email of the user and the count of the others, as a link.
+        Click it: the mail addresses of that user open below the row, as the registry describes
+        them. A new mail address there belongs to that user.
+      </p>
+      <data-panel id="users"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#users").config = { src: "/api/users" }
+      </script>
+
+      <h2>The same resource by itself</h2>
+      <p>
+        This panel has the same address as the nested one, so it has the same name, columns and page
+        size, and its values change in place too.
+      </p>
+      <data-panel id="emails"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#emails").config = { src: "/api/emails" }
+      </script>
+
+      <h2>The panel's own configuration goes on top</h2>
+      <p>
+        What a panel gets in its own <code>config</code> goes over the registry. This panel of the
+        users has other columns, and its link gives the count only (<code>limit: 0</code>).
+      </p>
+      <data-panel id="own"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#own").config = {
+          src: "/api/users",
+          title: "Users and their mail",
+          listFields: ["name", "emails"],
+          fieldConfig: { emails: { label: "Mail", association: { limit: 0 } } },
+        }
+      </script>
+    </main>
+  </body>
+</html>

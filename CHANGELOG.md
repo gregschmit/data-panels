@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A nested panel opens from the table: the value of an association with a panel is a link
+  that names the first records (`limit` of the association, default 3) and counts the others.
+  A click opens the panel of those records below the row.
+- `resources` is a registry: the configuration of each resource of the API, by its address
+  (`defaults.resources = { "/api/emails": { … } }`). Each panel of that address starts from
+  it, and so does a nested panel, the form of a new associated record, and a subform.
+- The `association` of a field in `fieldConfig` goes over that of `defaults` part by part. In
+  0.1.0 it took the place of the whole association.
 - `inlineEdit` now works in the table too, and a click on a value opens its input. In 0.1.0 it
   put a pencil beside each value of the detail view. For a pencil, set `inlinePencil`: the
   pencil is dim until the pointer or the focus is on it. A drag that selects text, and a long

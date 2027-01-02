@@ -8,13 +8,13 @@ import { test } from "node:test"
 import { PAGES } from "../../dev/pages.js"
 import * as format from "../../src/core/format.js"
 import de from "../../src/words/de.js"
-import { html, mount } from "../support/panel.js"
+import { defaults, html, mount } from "../support/panel.js"
 
 const ROOT = new URL("../../", import.meta.url)
 const DEV = new URL("dev/", ROOT)
 const EXAMPLES = PAGES.map((page) => page.path).filter(Boolean)
 // What an example can import, by the name that the example gives it.
-const IMPORTS = { html, format, de }
+const IMPORTS = { html, format, de, defaults }
 
 test("has an entry of the menu for each page of examples, and a page for each entry", async () => {
   const files = (await readdir(new URL("examples/", DEV))).map((name) => `examples/${name}`)
@@ -48,6 +48,8 @@ for (const path of EXAMPLES) {
 
     const warnings = []
     t.mock.method(console, "warn", (message) => warnings.push(message))
+    // An example can say how each resource looks, for the panels after it.
+    t.after(() => delete defaults.resources)
     for (const [, script] of scripts) {
       // The page gets each import from its import map. Here the test gives them.
       const body = script.replace(/^\s*import .+ from "(.+)"$/gm, (line, name) => {

@@ -18,10 +18,13 @@ import {
   formFields,
   inheritedConfig,
   inflectionsOf,
+  layerConfig,
   memberUrl,
   mergeConfig,
   nestedConfig,
+  panelConfig,
   recordPermits,
+  registered,
 } from "../core/resource.js"
 import {
   cleanFilter,
@@ -67,7 +70,8 @@ import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
  * An open block below the header, or below a row: help, the columns, one record, or a form.
  *
  * @typedef {object} View
- * @property {"help"|"columns"|"new"|"show"|"edit"} kind
+ * @property {"help"|"columns"|"new"|"show"|"edit"|"nested"} kind
+ * @property {string} [field]  With `nested`: the field whose nested panel shows.
  * @property {boolean} [busy]  A write is in progress.
  * @property {string|null} [message]  Why the last write failed.
  * @property {string[]} [baseErrors]  Errors that belong to no field.
@@ -661,10 +665,13 @@ export class DataPanel extends LitElement {
     this._ready = false
     this._endLoad()
 
-    const config = mergeConfig(defaults, this.config, {
-      src: this.src || undefined,
-      singular: this.singular || undefined,
-    })
+    const config = panelConfig(
+      [defaults],
+      layerConfig(this.config, {
+        src: this.src || undefined,
+        singular: this.singular || undefined,
+      }),
+    )
     this._config = config
     this._schema = null
     this._sampled = false
@@ -1830,7 +1837,8 @@ export class DataPanel extends LitElement {
       this._full.delete(key)
     }
     this._rowViews = views
-    if (view && !this._full.has(key)) {
+    // A nested panel asks the API itself: it needs only the key of the row.
+    if (view && view.kind !== "nested" && !this._full.has(key)) {
       this._loadFull(key)
     }
   }
@@ -1935,7 +1943,7 @@ export class DataPanel extends LitElement {
     this._setView(key, null)
     await this.updateComplete
     if (inside && !this.contains(focused(this))) {
-      this._focusAction(key, view.kind)
+      this._focusAction(key, view.kind === "nested" ? this._nestedAction(view.field) : view.kind)
     }
   }
 
@@ -3373,12 +3381,25 @@ export class DataPanel extends LitElement {
 
   _renderCreateButton(field, id) {
     return this._button({
-      label: this._t("newRecord", {
-        record: field.association.create.recordTitle ?? field.label,
-      }),
+      label: this._t("newRecord", { record: this._createConfig(field).recordTitle }),
       icon: "plus",
       onClick: () => this._openCreate(field, id),
     })
+  }
+
+  // The configuration of the panel that makes a new associated record: what this panel hands
+  // down, then what the page registered for the resource, then what the association says.
+  _createConfig(field) {
+    const association = field.association
+    const src = association.create.src ?? association.src
+
+    return layerConfig(
+      inheritedConfig(this._resource, src),
+      { recordTitle: field.label },
+      registered(this._resource.resources, src),
+      association.create,
+      { src, mode: "create" },
+    )
   }
 
   // The description of the records that a subform edits: from the configuration, from a record
@@ -3404,6 +3425,8 @@ export class DataPanel extends LitElement {
       // The key tells the records apart: the form does not ask for it. The API at a URL of
       // the association can name the key itself.
       association.src && association.pk === "id" ? {} : { pkField: association.pk },
+      // What the page registered for the resource of the association.
+      association.src ? registered(this._resource.resources, src) : null,
       association.form || {},
       { src },
     )
@@ -3786,19 +3809,7 @@ export class DataPanel extends LitElement {
 
   // Open the form of a new associated record, over the page.
   _openCreate(field, inputId) {
-    const association = field.association
-    const src = association.create.src ?? association.src
-    this._dialog = {
-      field,
-      inputId,
-      config: {
-        ...inheritedConfig(this._resource, src),
-        recordTitle: field.label,
-        ...association.create,
-        src,
-        mode: "create",
-      },
-    }
+    this._dialog = { field, inputId, config: this._createConfig(field) }
   }
 
   // The browser gives the focus back to the button that opened the dialog.
@@ -4217,12 +4228,20 @@ export class DataPanel extends LitElement {
         untitled
           ? nothing
           : html`<div class="dp-heading">
-              <span class="dp-title">${resource.title} ${busy}</span>
+              ${
+                resource.title
+                  ? html`<span class="dp-title">${resource.title} ${busy}</span>`
+                  : nothing
+              }
               ${this._renderDescription(resource.description)}
             </div>`
       }
       <span class="dp-toolbar">
-        ${search} ${untitled ? html`<span class="dp-title dp-busy">${busy}</span>` : nothing}
+        ${search}
+        ${
+          // The sign of a load in progress is beside the title. With no title, it is here.
+          resource.title ? nothing : html`<span class="dp-title dp-busy">${busy}</span>`
+        }
         <span class="dp-buttons">
           ${
             loaded && resource.filterFields.length && !this._isSingular
@@ -4791,26 +4810,89 @@ export class DataPanel extends LitElement {
       </dl>
       ${fields
         .filter((field) => field.association?.panel)
-        .map((field) => {
-          const config = nestedConfig(resource, field, record)
-          if (!config) {
-            return nothing
-          }
-          // The panel gets a new configuration, and starts again, only when the values that the
-          // configuration takes from the record change.
-          const values = JSON.stringify([config.src, config.query, config.createValues])
+        .map((field) =>
+          this._renderNested(resource, field, nestedConfig(resource, field, record)),
+        )}`
+  }
 
-          return guard(
-            [resource, field.name, values],
-            () =>
-              html`<div class="dp-nested">
-                <data-panel
-                  .config=${config}
-                  @dp-change=${() => this.refresh({ quiet: true })}
-                ></data-panel>
-              </div>`,
-          )
-        })}`
+  /**
+   * The panel of the records of an association that belong to one record.
+   *
+   * @param {Resource} resource
+   * @param {Field} field
+   * @param {Record<string, *>|null} config  See `nestedConfig`.
+   */
+  _renderNested(resource, field, config) {
+    if (!config) {
+      return nothing
+    }
+    // The panel gets a new configuration, and starts again, only when the values that the
+    // configuration takes from the record change.
+    const values = JSON.stringify([config.src, config.query, config.createValues, config.title])
+
+    return guard(
+      [resource, field.name, values],
+      () =>
+        html`<div class="dp-nested">
+          <data-panel
+            .config=${config}
+            @dp-change=${() => this.refresh({ quiet: true })}
+          ></data-panel>
+        </div>`,
+    )
+  }
+
+  // The name of the button that opens the nested panel of a field, below a row.
+  _nestedAction(name) {
+    return `nested-${name}`
+  }
+
+  // Open the nested panel of a field below a row, or close it when it is open.
+  _toggleNested(key, name) {
+    const view = this._rowViews.get(key)
+    if (view?.kind === "nested" && view.field === name) {
+      this._closeView(key)
+    } else {
+      this._setView(key, { kind: "nested", field: name })
+    }
+  }
+
+  /**
+   * The value of an association with a nested panel, in a cell of the table: a link that opens
+   * the panel below the row.
+   *
+   * @param {Resource} resource
+   * @param {Field} field
+   * @param {Record<string, *>} record
+   * @param {*} key  The key of the row.
+   * @returns {*}  Null: the value is no link.
+   */
+  _renderNestedLink(resource, field, record, key) {
+    if (!field.association?.panel || field.render || !this._reachable(record)) {
+      return null
+    }
+    if (!nestedConfig(resource, field, record)) {
+      return null
+    }
+
+    const value = record[field.name]
+    // The names of the first records and the count of the rest. With no name to show, the
+    // count alone. An API that does not give the records has nothing to count: then the link
+    // has the name of the field.
+    const names = renderValue(this, resource, field, record)
+    const count = record[`${field.name}.count`] ?? (Array.isArray(value) ? value.length : null)
+    const text = names || (count === null ? field.label : String(count))
+    const view = this._rowViews.get(key)
+
+    return html`<button
+      type="button"
+      class="dp-link"
+      data-action=${this._nestedAction(field.name)}
+      aria-expanded=${String(view?.kind === "nested" && view.field === field.name)}
+      @click=${() => this._toggleNested(key, field.name)}
+    >
+      ${text}
+    </button>`
   }
 
   /**
@@ -4826,7 +4908,8 @@ export class DataPanel extends LitElement {
    */
   _inlinePart(resource, field, record, key, place, editable) {
     const detail = place === "detail"
-    const value = renderValue(this, resource, field, record, detail)
+    const link = detail ? null : this._renderNestedLink(resource, field, record, key)
+    const value = link ?? renderValue(this, resource, field, record, detail)
     if (!editable) {
       return { content: value }
     }
@@ -5232,12 +5315,6 @@ export class DataPanel extends LitElement {
           ? html`<tr class="dp-view-row">
               <td colspan=${colspan}>
                 <div class="dp-view dp-${view.kind}">
-                  ${this._renderViewHead(
-                    key,
-                    this._t(view.kind === "show" ? "showRecord" : "editRecord", {
-                      record: resource.recordTitle,
-                    }),
-                  )}
                   ${this._renderRowView(resource, record, key, view)}
                 </div>
               </td>
@@ -5247,22 +5324,50 @@ export class DataPanel extends LitElement {
   }
 
   _renderRowView(resource, record, key, view) {
+    if (view.kind === "nested") {
+      return this._renderNestedView(resource, record, key, view)
+    }
+
+    const title = this._t(view.kind === "show" ? "showRecord" : "editRecord", {
+      record: resource.recordTitle,
+    })
+    const head = this._renderViewHead(key, title)
     const full = this._full.get(key)
     if (full && !full.record) {
       return full.error
-        ? html`<div class="dp-alert dp-alert-error" role="alert">
-            <span>${full.error}</span>
-            <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
-              ${this._t("tryAgain")}
-            </button>
-          </div>`
-        : html`<div class="dp-loading" role="status">${this._spinner()}</div>`
+        ? html`${head}
+            <div class="dp-alert dp-alert-error" role="alert">
+              <span>${full.error}</span>
+              <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
+                ${this._t("tryAgain")}
+              </button>
+            </div>`
+        : html`${head}
+            <div class="dp-loading" role="status">${this._spinner()}</div>`
     }
 
     const whole = full ? full.record : record
-    return view.kind === "show"
-      ? this._renderDetail(resource, whole, key)
-      : this._renderForm(resource, whole, key)
+    return html`${head}
+    ${
+      view.kind === "show"
+        ? this._renderDetail(resource, whole, key)
+        : this._renderForm(resource, whole, key)
+    }`
+  }
+
+  // The nested panel of a field, below the row of its record. The heading of the view is the
+  // heading of the panel, so the panel has none of its own.
+  _renderNestedView(resource, record, key, view) {
+    const field = resource.fields[view.field]
+    const config = field ? nestedConfig(resource, field, record) : null
+    if (!config) {
+      return nothing
+    }
+
+    const title = typeof config.title === "string" && config.title ? config.title : field.label
+
+    return html`${this._renderViewHead(key, title)}
+    ${this._renderNested(resource, field, { ...config, title: false })}`
   }
 
   _renderFooter(resource) {
