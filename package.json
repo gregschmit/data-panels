@@ -26,6 +26,7 @@
   "scripts": {
     "dev": "node dev/server.js",
     "test": "node --test \"test/**/*.test.js\"",
+    "check": "prettier --check .",
     "format": "prettier --write .",
     "vendor": "node scripts/vendor-lit.js"
   },
