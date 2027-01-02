@@ -118,7 +118,11 @@ export function toFormData(body, names = "plain") {
  * @property {string} key  The name of the records in the body.
  * @property {Field[]} fields  The fields of one record.
  * @property {string} pk  The field that has the key of a record.
- * @property {object[]} records  The records that the owner has now.
+ * @property {object[]} [records]  The records that the owner has now. Default: those that the
+ *   record of the owner has under `name`.
+ * @property {string} [name]  The name of the records in the record of the owner.
+ * @property {Subform[]} [subforms]  The records in one of these records that can have files of
+ *   their own.
  */
 
 // Give each file of a set of values the form of its field. A file with no field, such as one
@@ -141,6 +145,35 @@ async function encodeFiles(values, fields, record) {
   return result
 }
 
+// The values of one record of a write, with the files of its own fields and of the records
+// of its subforms in the form of their fields.
+async function encodeRecord(values, fields, record, subforms) {
+  const result = await encodeFiles(values, fields, record)
+
+  for (const { key, fields: own, pk, records, name, subforms: inner = [] } of subforms) {
+    const list = records ?? [].concat((name && record?.[name]) ?? [])
+    const encode = (item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return item
+      }
+
+      const id = item[pk]
+      const blank = id === null || id === undefined || id === ""
+      const old = blank ? null : list.find((one) => String(one?.[pk]) === String(id))
+
+      return encodeRecord(item, own, old ?? null, inner)
+    }
+    const value = result[key]
+    if (Array.isArray(value)) {
+      result[key] = await Promise.all(value.map(encode))
+    } else if (value) {
+      result[key] = await encode(value)
+    }
+  }
+
+  return result
+}
+
 /**
  * Give each file in the body of a write the form of its field (see `upload` in `Field`). When a
  * file stays a file, the body becomes the parts of a form.
@@ -153,27 +186,7 @@ async function encodeFiles(values, fields, record) {
  * @returns {Promise<Record<string, *>|FormData>}
  */
 export async function encodeUploads(body, fields, record = null, subforms = [], names = "plain") {
-  const result = await encodeFiles(body, fields, record)
-
-  for (const { key, fields: own, pk, records } of subforms) {
-    const encode = (item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) {
-        return item
-      }
-
-      const id = item[pk]
-      const blank = id === null || id === undefined || id === ""
-      const old = blank ? null : records.find((one) => String(one?.[pk]) === String(id))
-
-      return encodeFiles(item, own, old ?? null)
-    }
-    const value = result[key]
-    if (Array.isArray(value)) {
-      result[key] = await Promise.all(value.map(encode))
-    } else if (value) {
-      result[key] = await encode(value)
-    }
-  }
+  const result = await encodeRecord(body, fields, record, subforms)
 
   // Only the names with brackets have a place for the file of a record inside the write.
   const hasFile = (value) =>

@@ -732,6 +732,27 @@ Framework gives. Rails names only the field (`emails.email`), unless the associa
 `index_errors: :nested_attributes_order`. Without a place, the error is of the record that the
 user made or changed, when that is one record. With more, it shows above the records.
 
+A record of a subform can have a subform of its own: set `input: "form"` for a field in the
+`form` of the association. The records go in the write inside their record
+(`emails_attributes: [{ id: 3, labels_attributes: [{ name: "…" }] }]`), and a record goes only
+when it, or a record inside it, changed. A form has three levels of subforms at most.
+
+```js
+panel.config = {
+  fieldConfig: {
+    emails: {
+      association: {
+        input: "form",
+        form: {
+          fields: ["id", "address", "labels"],
+          fieldConfig: { labels: { association: { kind: "hasMany", input: "form" } } },
+        },
+      },
+    },
+  },
+}
+```
+
 ### Files
 
 A field of the type `file` shows the file of a record as a link, and gets a file input in the

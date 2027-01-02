@@ -37,7 +37,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       that the page has loaded (Trix, Lexxy, TinyMCE, Quill) does this today.
 - [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
       with Action Text and direct uploads. The demo has no place for a file to go to.
-- [ ] A subform inside a subform. Today a subform has one level.
 
 ## Frameworks
 

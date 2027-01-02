@@ -583,7 +583,7 @@ function renderFileInput(panel, field, id, record, extra) {
 function renderControl(panel, field, id, value, invalid, record, options) {
   const { labelled } = options
   if (field.association?.input === "form") {
-    return panel._renderSubform(field, id, record, options.errors)
+    return panel._renderSubform(field, id, record, options.errors, options.subform)
   }
 
   const attributes = {
@@ -754,6 +754,8 @@ function renderControl(panel, field, id, value, invalid, record, options) {
  * @property {string} idPrefix
  * @property {boolean} [labelled]  Give the input its own accessible name, for a place where it
  *   has no `label` element.
+ * @property {import("./data-panel.js").SubformPlace} [subform]  For the inputs of a record of
+ *   a subform: the place of that record.
  */
 
 /**

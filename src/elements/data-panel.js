@@ -96,6 +96,15 @@ import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
  */
 
 /**
+ * Where the records of a subform are.
+ *
+ * @typedef {object} SubformPlace
+ * @property {Resource} resource  The description of those records.
+ * @property {string[]} path  The names of the fields from the record of the panel to them:
+ *   `["emails"]`, or `["emails", "labels"]` for a subform in a record of a subform.
+ */
+
+/**
  * @typedef {object} Alert
  * @property {"info"|"success"|"warning"|"error"} type
  * @property {string} message
@@ -109,6 +118,9 @@ const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"]
 
 // How long to wait for the user to stop typing before a search or a filter is applied.
 const TYPING_MS = 300
+
+// The most levels of subforms in a form: a subform, one in its records, and one in theirs.
+const SUBFORM_DEPTH = 3
 
 // With `clientSide`: how many pages to ask an API for, when it pages its list anyway.
 const MAX_PAGES = 100
@@ -2791,19 +2803,26 @@ export class DataPanel extends LitElement {
    * @returns {Promise<{body: Record<string, *>|FormData}|{error: string}>}
    */
   async _encode(body, fields, record) {
-    // The records of a subform can have files of their own.
-    const subforms = fields
-      .filter((field) => field.association?.input === "form")
-      .map((field) => ({
-        key: field.association.nested.param,
-        pk: field.association.pk,
-        fields: Object.values(this._subResource(field).fields),
-        records: [].concat(record?.[field.name] ?? []).filter(isObject),
-      }))
+    // The records of a subform can have files of their own, and subforms of their own.
+    const subformsOf = (list, place) =>
+      list
+        .filter((field) => field.association?.input === "form")
+        .map((field) => {
+          const inner = this._subPlace(field, place)
+          const own = Object.values(inner.resource.fields)
+
+          return {
+            key: field.association.nested.param,
+            name: field.name,
+            pk: field.association.pk,
+            fields: own,
+            subforms: inner.path.length < SUBFORM_DEPTH ? subformsOf(own, inner) : [],
+          }
+        })
 
     try {
       const names = this._resource.partNames
-      return { body: await encodeUploads(body, fields, record, subforms, names) }
+      return { body: await encodeUploads(body, fields, record, subformsOf(fields, null), names) }
     } catch (error) {
       return { error: String(error?.message || error) }
     }
@@ -2824,7 +2843,7 @@ export class DataPanel extends LitElement {
     const replace = Boolean(record) && endpoint.method === "PUT"
     const { words } = resource
     const { body, errors } = readForm(fields, readInputs(event.target), record, replace, words)
-    const nested = this._readSubforms(event.target, fields, key)
+    const nested = this._readSubforms(event.target, fields, this._idOf(key))
     Object.assign(body, nested.body)
     Object.assign(errors, nested.errors)
     if (Object.keys(errors).length) {
@@ -2873,7 +2892,7 @@ export class DataPanel extends LitElement {
         kind: view.kind,
         message: result.error,
         baseErrors: parsed.base,
-        errors: this._subformErrors(fields, key, parsed.fields),
+        errors: this._subformErrors(fields, this._idOf(key), parsed.fields),
       })
       return
     }
@@ -3919,23 +3938,40 @@ export class DataPanel extends LitElement {
     )
   }
 
+  /**
+   * Where the records of a subform are: the description of those records, and the names of
+   * the fields from the record of the panel to them. A subform can be in a record of another
+   * subform.
+   *
+   * @param {Field} field  The field of the subform.
+   * @param {SubformPlace|null} [owner]  The place of the records that have the field. Null:
+   *   the records of the panel.
+   * @returns {SubformPlace}
+   */
+  _subPlace(field, owner = null) {
+    const path = [...(owner?.path ?? []), field.name]
+
+    return { resource: this._subResource(field, owner?.resource ?? this._resource, path), path }
+  }
+
   // The description of the records that a subform edits: from the configuration, from a record
   // of the association, and from the API when the association has a URL.
-  _subResource(field) {
-    const cached = this._subResources.get(field.name)
+  _subResource(field, owner, path) {
+    const name = path.join("/")
+    const cached = this._subResources.get(name)
     if (cached) {
       // A record of the association can come later, with the full record of a row.
-      if (!cached.sample && (cached.sample = this._subSample(field))) {
+      if (!cached.sample && (cached.sample = this._subSample(path))) {
         cached.resource = buildResource(cached.config, cached.schema, cached.sample)
       }
       return cached.resource
     }
 
     const association = field.association
-    const src = association.src ?? this._resource.src
+    const src = association.src ?? owner.src
     const config = mergeConfig(
       defaults,
-      inheritedConfig(this._resource, src),
+      inheritedConfig(owner, src),
       { recordTitle: this._labelText(field) },
       // With no URL of its own, only the API of this record says what an associated record has.
       !association.src && association.fields ? { fields: association.fields } : {},
@@ -3943,13 +3979,13 @@ export class DataPanel extends LitElement {
       // the association can name the key itself.
       association.src && association.pk === "id" ? {} : { pkField: association.pk },
       // What the page registered for the resource of the association.
-      association.src ? registered(this._resource.resources, src) : null,
+      association.src ? registered(owner.resources, src) : null,
       association.form || {},
       { src },
     )
-    const sample = this._subSample(field)
+    const sample = this._subSample(path)
     const entry = { config, schema: null, sample, resource: buildResource(config, null, sample) }
-    this._subResources.set(field.name, entry)
+    this._subResources.set(name, entry)
 
     if (association.src && config.schema !== false) {
       const setupId = this._setupId
@@ -3966,28 +4002,35 @@ export class DataPanel extends LitElement {
   }
 
   // A record of the association, to tell the types of its fields.
-  _subSample(field) {
+  _subSample(path) {
     const full = [...this._full.values()].map((entry) => entry.record).filter(Boolean)
+    let records = [...(this._records || []), ...full]
+    for (const name of path) {
+      records = records.flatMap((record) => record[name] ?? []).filter(isObject)
+    }
 
-    return (
-      [...(this._records || []), ...full]
-        .flatMap((record) => record[field.name] ?? [])
-        .find(isObject) ?? null
-    )
+    return records[0] ?? null
   }
 
-  // The inputs of one record of a subform.
-  _subFields(sub, field, record) {
+  /**
+   * The inputs of one record of a subform.
+   *
+   * @param {SubformPlace} place  Where the records of the subform are.
+   * @param {Field} field  The field of the subform.
+   * @param {object|null} record
+   */
+  _subFields(place, field, record) {
     const { foreignKey } = field.association
+    const sub = place.resource
 
     return formFields(sub, record ? sub.updateFields : sub.createFields).filter(
       (item) =>
         item.name !== sub.pkField &&
         // The record that holds the subform is the owner, so the subform does not ask for it.
-        item.name !== foreignKey &&
-        item.association?.param !== foreignKey &&
-        // One level of subforms keeps the form readable.
-        item.association?.input !== "form" &&
+        (!foreignKey || (item.name !== foreignKey && item.association?.param !== foreignKey)) &&
+        // A form stays readable with a few levels of subforms, and a resource that has a
+        // subform for its own records must end.
+        (item.association?.input !== "form" || place.path.length < SUBFORM_DEPTH) &&
         // A record inside a write has a place for a file as a value of JSON (see `upload`).
         // A form of parts has a name for it only with brackets (see `partNames`).
         (item.type !== "file" ||
@@ -4035,10 +4078,13 @@ export class DataPanel extends LitElement {
    * @param {string} id
    * @param {object|null} record  The record under edit.
    * @param {Record<string, string[]>} errors  The errors of the form.
+   * @param {SubformPlace|null} [owner]  For a subform in a record of another subform: the
+   *   place of that record.
    */
-  _renderSubform(field, id, record, errors) {
+  _renderSubform(field, id, record, errors, owner = null) {
     const { nested, many } = field.association
-    const sub = this._subResource(field)
+    const place = this._subPlace(field, owner)
+    const sub = place.resource
     const picker = this._picker(id)
     const items = this._subItems(field, id, record)
     const title = sub.recordTitle
@@ -4114,10 +4160,15 @@ export class DataPanel extends LitElement {
           )
           // Without a way to tell the API, a record that the API has cannot go.
           const removable = !item.record || nested.destroyKey || nested.replace
-          const subFields = this._subFields(sub, field, item.record)
-          // An error of the record itself, or of a field that has no input here.
+          const subFields = this._subFields(place, field, item.record)
+          // An error of the record itself, or of a field that has no input here. A subform of
+          // the record shows the errors of its own records.
           const shown = new Set(subFields.flatMap((one) => [one.name, one.association?.param]))
+          const inner = subFields
+            .filter((one) => one.association?.input === "form")
+            .map((one) => `${one.name}.`)
           const others = Object.entries(itemErrors)
+            .filter(([key]) => !inner.some((prefix) => key.startsWith(prefix)) || item.removed)
             .filter(([key]) => item.removed || !shown.has(key))
             .flatMap(([key, messages]) =>
               messages.map((message) =>
@@ -4161,7 +4212,12 @@ export class DataPanel extends LitElement {
                   this,
                   sub,
                   subFields.map((subField) => subField.name),
-                  { record: item.record, errors: itemErrors, idPrefix: `${id}-${item.uid}` },
+                  {
+                    record: item.record,
+                    errors: itemErrors,
+                    idPrefix: `${id}-${item.uid}`,
+                    subform: place,
+                  },
                 )
               }
             </fieldset>
@@ -4181,7 +4237,7 @@ export class DataPanel extends LitElement {
       )}
       ${
         // A record with no input would go to the API empty.
-        (many || !active) && this._subFields(sub, field, null).length
+        (many || !active) && this._subFields(place, field, null).length
           ? html`<span class="dp-subform-add">
               ${this._button({
                 label: this._t("Add {record}", { record: title }),
@@ -4197,18 +4253,19 @@ export class DataPanel extends LitElement {
   /**
    * The part of a write that comes from the subforms of a form.
    *
-   * @param {HTMLFormElement} form
-   * @param {Field[]} fields  The fields of the form.
-   * @param {*} key  The key of the form's view.
+   * @param {Element} form  The form, or the record of a subform that has subforms of its own.
+   * @param {Field[]} fields  The fields of the form, or of that record.
+   * @param {string} idPrefix  The start of the ids of the inputs of those fields.
+   * @param {SubformPlace|null} [owner]  The place of that record. Null: the form of the panel.
    * @returns {{body: object, errors: Record<string, string[]>}}
    */
-  _readSubforms(form, fields, key) {
+  _readSubforms(form, fields, idPrefix, owner = null) {
     const body = {}
     const errors = {}
 
     for (const field of fields) {
       const association = field.association
-      const id = `${this._idOf(key)}-${field.name}`
+      const id = `${idPrefix}-${field.name}`
       const root = [...form.querySelectorAll("[data-dp-sub]")].find((item) => item.id === id)
       const items = this._pickers.get(id)?.items
       if (association?.input !== "form" || !root || !items) {
@@ -4216,7 +4273,8 @@ export class DataPanel extends LitElement {
       }
 
       const { param, destroyKey, replace } = association.nested
-      const sub = this._subResource(field)
+      const place = this._subPlace(field, owner)
+      const sub = place.resource
       // The records of the write, each with the number of its form.
       const list = []
       const add = (item, data) => list.push({ uid: item.uid, data })
@@ -4235,10 +4293,14 @@ export class DataPanel extends LitElement {
           continue
         }
 
-        const inputs = readInputs(root.querySelector(`:scope > [data-dp-item="${item.uid}"]`))
-        const subFields = this._subFields(sub, field, item.record)
+        const itemRoot = root.querySelector(`:scope > [data-dp-item="${item.uid}"]`)
+        const inputs = readInputs(itemRoot)
+        const subFields = this._subFields(place, field, item.record)
         const delta = readForm(subFields, inputs, item.record, false, sub.words)
-        for (const [name, messages] of Object.entries(delta.errors)) {
+        // The subforms of this record: their records are a part of the record.
+        const inner = this._readSubforms(itemRoot, subFields, `${id}-${item.uid}`, place)
+        Object.assign(delta.body, inner.body)
+        for (const [name, messages] of Object.entries({ ...delta.errors, ...inner.errors })) {
           errors[`${field.name}.#${item.uid}.${name}`] = messages
         }
 
@@ -4253,6 +4315,7 @@ export class DataPanel extends LitElement {
           add(item, {
             [association.pk]: pk,
             ...readForm(subFields, inputs, item.record, true, sub.words).body,
+            ...inner.body,
           })
         } else if (touched) {
           add(item, { [association.pk]: pk, ...delta.body })
@@ -4286,16 +4349,21 @@ export class DataPanel extends LitElement {
    * `index_errors`. Such an error is of the record that the user made or changed, when that is
    * one record. With more, it stays above the records.
    *
-   * @param {Field[]} fields  The fields of the form.
-   * @param {*} key  The key of the form's view.
+   * A record of a subform can have subforms of its own: `emails.0.labels.1.name` becomes
+   * `emails.#3.labels.#2.name`.
+   *
+   * @param {Field[]} fields  The fields of the form, or of a record of a subform.
+   * @param {string} idPrefix  The start of the ids of the inputs of those fields.
    * @param {Record<string, string[]>} errors
+   * @param {SubformPlace|null} [owner]  The place of that record. Null: the form of the panel.
    */
-  _subformErrors(fields, key, errors) {
+  _subformErrors(fields, idPrefix, errors, owner = null) {
     const result = { ...errors }
 
     for (const field of fields) {
       const association = field.association
-      const picker = this._pickers.get(`${this._idOf(key)}-${field.name}`)
+      const id = `${idPrefix}-${field.name}`
+      const picker = this._pickers.get(id)
       if (association?.input !== "form" || !picker) {
         continue
       }
@@ -4322,6 +4390,27 @@ export class DataPanel extends LitElement {
 
         delete result[name]
         result[target] = [...(result[target] || []), ...messages]
+      }
+
+      // The errors of each record, for the subforms of that record.
+      const place = this._subPlace(field, owner)
+      for (const item of picker.items || []) {
+        const prefix = `${field.name}.#${item.uid}.`
+        const own = Object.entries(result).filter(([name]) => name.startsWith(prefix))
+        if (!own.length) {
+          continue
+        }
+
+        const inner = this._subformErrors(
+          this._subFields(place, field, item.record),
+          `${id}-${item.uid}`,
+          Object.fromEntries(own.map(([name, messages]) => [name.slice(prefix.length), messages])),
+          place,
+        )
+        own.forEach(([name]) => delete result[name])
+        for (const [name, messages] of Object.entries(inner)) {
+          result[prefix + name] = messages
+        }
       }
     }
 

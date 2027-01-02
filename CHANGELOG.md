@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A record of a subform can have a subform of its own, to three levels. The records go in one
+  write, each inside its record, and the errors of the API show at the record that they name.
 - `partNames: "brackets"` gives the parts of a write that has a file the names that Rails and
   PHP read: `tags[]`, `emails_attributes[0][address]`. A record of a subform can then have a
   file that goes as a part of the form.

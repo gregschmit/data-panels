@@ -1342,3 +1342,213 @@ test("gives a subform with no configuration when the API takes only nested recor
   await click(bare, rows(bare)[0], "Edit")
   assert.equal(bare.querySelector(".dp-edit [data-dp-sub=profile]"), null)
 })
+
+// A user whose emails have labels, whose labels have notes, whose notes have marks. No API of
+// the mock has such records, so the list gives them to the second user.
+const MARKS = { recordTitle: "Mark", fields: ["id", "sign"] }
+const NOTES = {
+  recordTitle: "Note",
+  fields: ["id", "text", "marks"],
+  fieldConfig: { marks: { association: { kind: "hasMany", input: "form", form: MARKS } } },
+}
+const LABELS = {
+  recordTitle: "Label",
+  fields: ["id", "name", "notes"],
+  fieldConfig: { notes: { association: { kind: "hasMany", input: "form", form: NOTES } } },
+}
+const DEEP = {
+  ...SUBFORM,
+  fieldConfig: {
+    emails: {
+      association: {
+        ...SUBFORM.fieldConfig.emails.association,
+        form: {
+          recordTitle: "Email",
+          fields: ["id", "email", "labels"],
+          fieldConfig: {
+            labels: { association: { kind: "hasMany", input: "form", form: LABELS } },
+          },
+        },
+      },
+    },
+  },
+}
+const deepItems = (root, name) => [
+  ...root.querySelectorAll(`:scope [data-dp-sub=${name}] > [data-dp-item]`),
+]
+function deepFetch(answer = null) {
+  return async (url, init) => {
+    if (init.method !== "GET" && init.method !== "OPTIONS" && answer) {
+      return answer(url, init)
+    }
+
+    const response = await fetch(url, init)
+    if (init.method !== "GET" || !String(url).includes("/api/users")) {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    const [first, second] = body.results[1].emails
+    first.labels = [
+      { id: 7, name: "Home", notes: [{ id: 70, text: "Old", marks: [{ id: 700, sign: "x" }] }] },
+      { id: 8, name: "Work", notes: [] },
+    ]
+    second.labels = []
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+}
+
+test("edits the records of a subform in a record of a subform, with one write", async () => {
+  const panel = await mount("/api/users", { ...DEEP, fetch: deepFetch() })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const emails = () => subItems(form)
+  const labels = (email) => deepItems(email, "labels")
+  assert.equal(emails().length, 2)
+  assert.deepEqual(
+    labels(emails()[0]).map((item) => item.querySelector("[name=name]").value),
+    ["Home", "Work"],
+  )
+  assert.equal(labels(emails()[1]).length, 0)
+  // A third level, and no more: a form stays readable.
+  const notes = deepItems(labels(emails()[0])[0], "notes")
+  assert.deepEqual(
+    notes.map((item) => item.querySelector("[name=text]").value),
+    ["Old"],
+  )
+  assert.equal(notes[0].querySelector("[data-dp-sub]"), null)
+  assert.equal(notes[0].querySelector("[name=sign]"), null)
+  // Each input has an id of its own, and the label of its own record.
+  const ids = [...form.querySelectorAll("[id]")].map((element) => element.id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.deepEqual(
+    [...form.querySelectorAll("[data-dp-sub]")].map((group) => group.getAttribute("aria-label")),
+    ["Emails", "Labels", "Notes", "Notes", "Labels"],
+  )
+
+  // Nothing changed: nothing goes.
+  fill(form, "login", "bobby")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { login: "bobby" })
+
+  // A change two levels down is a change of each record above it, and of no other.
+  await click(panel, rows(panel)[1], "Edit")
+  const again = panel.querySelector(".dp-edit form")
+  const first = () => subItems(again)[0]
+  fill(deepItems(labels(first())[0], "notes")[0], "text", "New")
+  await click(panel, labels(first())[1], "Remove")
+  await click(panel, labels(first())[0], "Add Note")
+  const added = deepItems(labels(first())[0], "notes")[1]
+  assert.equal(document.activeElement, added.querySelector("[name=text]"))
+  fill(added, "text", "More")
+  await click(panel, subItems(again)[1], "Add Label")
+  fill(labels(subItems(again)[1])[0], "name", "Spare")
+  await submit(panel, again)
+
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails_attributes: [
+      {
+        id: 3,
+        labels_attributes: [
+          { id: 7, notes_attributes: [{ id: 70, text: "New" }, { text: "More" }] },
+          { id: 8, _destroy: true },
+        ],
+      },
+      { id: 4, labels_attributes: [{ name: "Spare" }] },
+    ],
+  })
+})
+
+test("shows the errors of a record of a subform in a record of a subform", async () => {
+  // The API names each record by its place in the write.
+  const refuse = () => ({
+    ok: false,
+    status: 422,
+    statusText: "Unprocessable Content",
+    text: async () =>
+      JSON.stringify({
+        errors: {
+          "emails_attributes.0.labels_attributes.1.name": ["is too short"],
+          "emails[0].labels[0].notes[0].text": ["can't be blank"],
+          "emails.0.labels": ["has too many"],
+          "emails.0.labels.1.color": ["is not a color"],
+        },
+      }),
+  })
+  const panel = await mount("/api/users", { ...DEEP, fetch: deepFetch(refuse) })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const labels = () => deepItems(subItems(form)[0], "labels")
+  fill(labels()[0], "name", "House")
+  await click(panel, labels()[0], "Add Note")
+  await click(panel, subItems(form)[0], "Add Label")
+  fill(labels()[2], "name", "X")
+  await submit(panel, form)
+
+  // The second label of the write is the third form: the second form did not change. The
+  // first note of the write is the second form, for the same reason.
+  // The errors of a record, without those of the records inside it.
+  const problems = (item) =>
+    [...item.querySelectorAll(".dp-invalid-text")]
+      .filter((node) => node.closest("[data-dp-item]") === item)
+      .map(text)
+  assert.deepEqual(problems(labels()[2]), ["is not a color", "is too short"])
+  assert.deepEqual(problems(labels()[1]), [])
+  const notes = deepItems(labels()[0], "notes")
+  assert.deepEqual(problems(notes[1]), ["can't be blank"])
+  assert.deepEqual(problems(notes[0]), [])
+  // An error of the list of the labels is below the list, in the record of the email.
+  const list = subItems(form)[0].querySelector("[data-dp-sub=labels]").parentElement
+  assert.equal(text(list.querySelector(":scope > .dp-invalid-text")), "has too many")
+  // No error shows twice, and none is left at the top of the form.
+  assert.equal(form.querySelectorAll(".dp-invalid-text").length, 4)
+})
+
+test("sends the file of a record two levels down in the form of its field", async () => {
+  const seen = []
+  const upload = async (chosen, { record }) => {
+    seen.push([chosen.name, record?.text ?? null])
+    return `stored-${chosen.name}`
+  }
+  const config = structuredClone(DEEP)
+  const labels = config.fieldConfig.emails.association.form.fieldConfig.labels.association.form
+  labels.fieldConfig.notes.association.form.fields = ["id", "text", "scan"]
+  labels.fieldConfig.notes.association.form.fieldConfig = { scan: { type: "file", upload } }
+  const panel = await mount("/api/users", { ...config, fetch: deepFetch() })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const home = () => deepItems(subItems(form)[0], "labels")[0]
+  const [note] = deepItems(home(), "notes")
+  note.querySelector("input[type=file]").files.push(new File(["A."], "a.txt"))
+  await click(panel, home(), "Add Note")
+  const added = deepItems(home(), "notes")[1]
+  fill(added, "text", "More")
+  added.querySelector("input[type=file]").files.push(new File(["B."], "b.txt"))
+  await submit(panel, form)
+
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails_attributes: [
+      {
+        id: 3,
+        labels_attributes: [
+          {
+            id: 7,
+            notes_attributes: [
+              { id: 70, scan: "stored-a.txt" },
+              { text: "More", scan: "stored-b.txt" },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  // The function of the page gets the record that has the file.
+  assert.deepEqual(seen, [
+    ["a.txt", "Old"],
+    ["b.txt", null],
+  ])
+})
