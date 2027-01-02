@@ -58,8 +58,19 @@ import { adoptStyles } from "./styles.js"
 import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
 
 /** @typedef {import("../core/resource.js").Resource} Resource */
+/** @typedef {import("../core/resource.js").Merged} Merged */
 /** @typedef {import("../core/resource.js").Field} Field */
+/** @typedef {import("../core/resource.js").Association} Association */
+/** @typedef {import("../core/resource.js").NestedWrite} NestedWrite */
 /** @typedef {import("../core/resource.js").Action} Action */
+/** @typedef {import("../core/openapi.js").ResourceSchema} ResourceSchema */
+
+/**
+ * What a request gave (see `Result` in `http.js`). One that failed has its reason.
+ *
+ * @typedef {import("../core/http.js").Result &
+ *   ({ok: true, error: null}|{ok: false, error: string})} Answer
+ */
 
 /**
  * An open block below the header, or below a row: help, the columns, one record, or a form.
@@ -91,7 +102,10 @@ import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
  * `payload`: the response of the list, as the API gave it (that of the first page, for a list
  * of more than one request).
  *
- * @typedef {import("../core/list.js").ListResult & {partial?: boolean, changed?: boolean,
+ * The type tells a list of records from the rest, which `ListResult` of `list.js` does not.
+ *
+ * @typedef {({records: object[]}|{record?: object, error?: string}) & {
+ *   page?: import("../core/list.js").PageInfo|null, partial?: boolean, changed?: boolean,
  *   payload?: *}} Listed
  */
 
@@ -173,6 +187,7 @@ function hasErrors(errors) {
 }
 
 // The token that a Rails or Django page expects with a write. Other origins never get it.
+/** @returns {Record<string, string>} */
 function csrfHeaders(url) {
   // An address such as `data:` has no origin, and that is not the origin of the page.
   if (url.origin === "null" || url.origin !== location.origin) {
@@ -410,7 +425,9 @@ export class DataPanel extends LitElement {
     this.config = {}
 
     this._uid = `dp${nextId++}`
+    /** @type {Merged|null} */
     this._config = null
+    /** @type {ResourceSchema|null} */
     this._schema = null
     this._sampled = false
     /** @type {Resource|null} */
@@ -419,19 +436,23 @@ export class DataPanel extends LitElement {
     this._records = null
     /** @type {object[]|null} With `clientSide`: every record. */
     this._all = null
-    /** What the scopes asked of the API for the list of `_all` (see `_allFresh`). */
+    /** @type {string|null} What the scopes asked of the API for the list of `_all` (see
+     * `_allFresh`). */
     this._allScopes = null
     this._isSingular = false
     /** @type {import("../core/list.js").PageInfo|null} */
     this._page = null
-    /** The response of the list, as the API gave it. A summary row can read its keys. */
+    /** @type {*} The response of the list, as the API gave it. A summary row can read its
+     * keys. */
     this._payload = null
-    /** With `clientSide`, for a summary row of the whole list: the records of every page. */
+    /** @type {object[]|null} With `clientSide`, for a summary row of the whole list: the
+     * records of every page. */
     this._listRecords = null
     /** @type {Map<number, {data?: *, error?: string}>} What the `src` of each summary row
      * answered, by the place of the row. */
     this._summaryData = new Map()
-    /** The query of those answers, and the number of the last request for them. */
+    /** @type {string|null} The query of those answers, and the number of the last request
+     * for them. */
     this._summaryQuery = null
     this._summaryId = 0
     /** A request for those answers is on its way. */
@@ -439,8 +460,10 @@ export class DataPanel extends LitElement {
     /** @type {Map<string, number|null>} With `scopeCounts: true`: the count of the records of
      * a list, by the query that says which records are in it (see `_scopeKey`). */
     this._scopeCounts = new Map()
-    /** With an endpoint for the counts of the scopes: its answer, and the query of it. */
+    /** @type {*} With an endpoint for the counts of the scopes: its answer, and the query of
+     * it. */
     this._scopeCountData = null
+    /** @type {string|null} */
     this._scopeCountQuery = null
     /** The number of the last request for the counts of the scopes. */
     this._scopeCountId = 0
@@ -461,19 +484,24 @@ export class DataPanel extends LitElement {
     this._addedFilters = []
     /** The filters that the user adds often (see the `frequentFilters` option). */
     this._frequentFilters = []
-    /** The columns as the user arranged them: their order, those that the user hid, and those
-     * that the user shows at every width (see the `hideBelow` option). */
+    /** @type {{order: string[], hidden: string[], shown: string[]}} The columns as the user
+     * arranged them: their order, those that the user hid, and those that the user shows at
+     * every width (see the `hideBelow` option). */
     this._columns = { order: [], hidden: [], shown: [] }
     /** The columns that the panel is too narrow for now (see the `hideBelow` option). */
     this._narrow = []
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
+    /** @type {number|null} */
     this._wantPage = null
+    /** @type {number|null} */
     this._wantPageSize = null
+    /** @type {number|null} */
     this._seenPageSize = null
     /** For an API that pages by a cursor: the cursor of each page that the panel knows, by the
      * number of the page, and the list (its order, search and filters) that they belong to. */
     this._cursors = new Map()
+    /** @type {string|null} */
     this._cursorList = null
     /** @type {Set<*>} The keys of the selected rows. */
     this._selected = new Set()
@@ -487,9 +515,12 @@ export class DataPanel extends LitElement {
     /** @type {Map<*, View>} By row key. */
     this._rowViews = new Map()
     this._paused = false
-    /** The form of a new associated record, over the page. */
+    /** @type {{field: Field, inputId: string, config: import("../core/resource.js").Config}|null}
+     * The form of a new associated record, over the page. */
     this._dialog = null
-    /** What the panel asks the user now: `{ message, label, danger, resolve }`. */
+    /** @type {{message: string, label: string, danger: boolean, inside: boolean,
+     *   resolve: (yes: boolean) => void}|null} What the panel asks the user now:
+     * `{ message, label, danger, resolve }`. */
     this._question = null
 
     /** What the API said of the records that the inputs of associations offer, by URL. */
@@ -516,11 +547,16 @@ export class DataPanel extends LitElement {
     this._rowCount = 0
     this._requestId = 0
     this._formKey = 0
+    /** @type {ReturnType<typeof setTimeout>|null} */
     this._timer = null
+    /** @type {ReturnType<typeof setTimeout>|null} */
     this._typingTimer = null
-    /** The connection of the `live` option, and whether it is `open` or `lost`. */
+    /** @type {ReturnType<typeof watchLive>|null} The connection of the `live` option, and
+     * whether it is `open` or `lost`. */
     this._live = null
+    /** @type {"open"|"lost"|null} */
     this._liveState = null
+    /** @type {ReturnType<typeof setTimeout>|null} */
     this._liveTimer = null
     /** A change came while the panel could not load: paused, hidden, or in a load. */
     this._liveMissed = false
@@ -532,28 +568,34 @@ export class DataPanel extends LitElement {
     this._liveStarts = 0
     /** The connection came back a moment ago. */
     this._liveBack = false
+    /** @type {ReturnType<typeof setTimeout>|null} */
     this._liveBackTimer = null
     /** A load of the list is in progress, and those that wait for its end. */
     this._loading = false
     this._loadWaiters = []
-    /** With `clientSide`: what the load said of the records that the panel keeps. */
+    /** @type {{changed: boolean, partial: boolean}|null} With `clientSide`: what the load said
+     * of the records that the panel keeps. */
     this._allState = null
     /** The number of the last question. */
     this._askId = 0
     this._onOnline = () => this._live?.retry()
     this._onVisible = () => !document.hidden && this._liveMissed && this._liveChange()
-    /** The id of the input that gets the focus after the next render. */
+    /** @type {string|null} The id of the input that gets the focus after the next render. */
     this._focusId = null
+    /** @type {ResizeObserver|null} */
     this._observer = null
+    /** @type {(() => void)|null} */
     this._stopLongPress = null
-    /** The field of the column that the user drags in the Columns view. */
+    /** @type {string|null} The field of the column that the user drags in the Columns view. */
     this._dragged = null
+    /** @type {(() => void)|null} */
     this._stopDrag = null
     /** @type {Inline|null} */
     this._inline = null
     /** The user changed something in the input of `_inline`. */
     this._inlineDirty = false
-    /** Where the pointer went down on a value that a click can edit. */
+    /** @type {{holder: EventTarget|null, x: number, y: number, time: number}|null} Where the
+     * pointer went down on a value that a click can edit. */
     this._press = null
   }
 
@@ -873,13 +915,20 @@ export class DataPanel extends LitElement {
       return describeDRF(doc)
     }
 
-    return describeOpenAPI(doc, config.src, inflectionsOf(config))
+    // A word can have a null. The type of `describeOpenAPI` does not say so.
+    return describeOpenAPI(
+      doc,
+      config.src,
+      /** @type {Record<string, string>} */ (inflectionsOf(config)),
+    )
   }
 
+  /** @returns {Promise<Answer>} */
   _request(url, options = {}) {
-    const config = this._config
+    const config = /** @type {Merged} */ (this._config)
     const method = (options.method || "GET").toUpperCase()
     // An option of the page failed: no request goes, and each caller shows the reason.
+    /** @returns {Promise<Answer>} */
     const failed = (error) =>
       Promise.resolve({ ok: false, status: 0, data: null, error: reasonOf(error) })
 
@@ -894,6 +943,7 @@ export class DataPanel extends LitElement {
     }
 
     // The headers can hold a secret, so only the API of this panel gets them.
+    /** @type {Record<string, string>|null} */
     let extra = null
     if (own) {
       try {
@@ -907,13 +957,15 @@ export class DataPanel extends LitElement {
     }
     const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(target) : {}
 
-    return request(url, {
-      ...options,
-      method,
-      headers: { ...csrf, ...extra },
-      fetch: config.fetch || undefined,
-      words: config.words,
-    })
+    return /** @type {Promise<Answer>} */ (
+      request(url, {
+        ...options,
+        method,
+        headers: { ...csrf, ...extra },
+        fetch: config.fetch || undefined,
+        words: config.words,
+      })
+    )
   }
 
   // The load of the list ended. A new one can start at once, so those that wait look again.
@@ -962,7 +1014,7 @@ export class DataPanel extends LitElement {
 
   // A record with no primary key has only its place in the list to tell it from the others.
   _keyOf(record, i) {
-    const pk = record[this._resource.pkField]
+    const pk = record[/** @type {Resource} */ (this._resource).pkField]
 
     return isBlank(pk) ? `row-${i}` : pk
   }
@@ -1004,7 +1056,7 @@ export class DataPanel extends LitElement {
       this._busy = true
     }
     // This load has every change that the server told of until now.
-    clearTimeout(this._liveTimer)
+    clearTimeout(this._liveTimer ?? undefined)
     this._liveTimer = null
     this._liveMissed = false
     this._liveWhole = false
@@ -1119,7 +1171,7 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const query = summaryQuery(resource, this._listState())
+    const query = summaryQuery(/** @type {Resource} */ (resource), this._listState())
     const text = JSON.stringify(query)
     if (!again && text === this._summaryQuery) {
       return
@@ -1158,11 +1210,13 @@ export class DataPanel extends LitElement {
   _readsList() {
     const reads = (cell) =>
       cell.key !== null || cell.content || cell.render || typeof cell.calc === "function"
-    const counts = this._resource.scopeCounts
+    const counts = /** @type {Resource} */ (this._resource).scopeCounts
 
     return (
       Boolean(counts && !counts.each && !counts.src) ||
-      this._resource.summary.some((row) => !row.src && Object.values(row.cells).some(reads))
+      /** @type {Resource} */ (this._resource).summary.some(
+        (row) => !row.src && Object.values(row.cells).some(reads),
+      )
     )
   }
 
@@ -1270,7 +1324,8 @@ export class DataPanel extends LitElement {
       // The panel counts the records that it has. A scope that the API must read is of
       // another list, which the panel does not have.
       return this._scopeQuery(resource, list) === this._allScopes
-        ? localList(this._all, resource, { ...list, pageSize: null }).records.length
+        ? localList(/** @type {object[]} */ (this._all), resource, { ...list, pageSize: null })
+            .records.length
         : null
     }
 
@@ -1284,7 +1339,7 @@ export class DataPanel extends LitElement {
     }
     const result = await this._request(collectionUrl(resource), { query })
     const asked = { sort: [], page: 1, pageSize: 1 }
-    const page = result.ok ? parseList(result.data, resource, asked) : null
+    const page = result.ok ? /** @type {Listed} */ (parseList(result.data, resource, asked)) : null
     if (!page || !("records" in page)) {
       return null
     }
@@ -1314,7 +1369,7 @@ export class DataPanel extends LitElement {
       // The list that shows can be the one of another scope: the list of a scope that the
       // user pressed is still on its way, or did not come.
       if (key === this._shownKey) {
-        return this._page ? this._page.count : this._records.length
+        return this._page ? this._page.count : /** @type {object[]} */ (this._records).length
       }
 
       return this._scopeCounts.get(key) ?? null
@@ -1337,8 +1392,8 @@ export class DataPanel extends LitElement {
 
   // The prefix of this panel's parameters in the address of the page. Null: not in the address.
   _urlPrefix() {
-    const given = this._config.urlState
-    if (!given || this._config.mode === "create") {
+    const given = /** @type {Merged} */ (this._config).urlState
+    if (!given || /** @type {Merged} */ (this._config).mode === "create") {
       return null
     }
 
@@ -1350,14 +1405,17 @@ export class DataPanel extends LitElement {
   _readUrl() {
     const prefix = this._urlPrefix()
     // The address describes the first source of the panel, not one that it gets later.
-    const first = this._urlSrc === undefined || this._urlSrc === this._config.src
-    this._urlSrc = this._config.src
+    const first =
+      this._urlSrc === undefined || this._urlSrc === /** @type {Merged} */ (this._config).src
+    this._urlSrc = /** @type {Merged} */ (this._config).src
     if (prefix === null || !first) {
       return
     }
 
-    const resource = this._resource
-    const state = readUrlState(location.search, prefix)
+    const resource = /** @type {Resource} */ (this._resource)
+    const state = /** @type {Required<import("../core/urlstate.js").UrlState>} */ (
+      readUrlState(location.search, prefix)
+    )
     // With no schema, the first record can make a field known (see `_sample`).
     const waits = !this._described()
     if (state.sort !== null) {
@@ -1371,7 +1429,8 @@ export class DataPanel extends LitElement {
       this._wantPage = state.page
     }
     // Only a size that the panel offers: the address must not ask for a page with no end.
-    if (resource.pagination.pageSize.includes(state.pageSize)) {
+    // A null is no size of the list.
+    if (resource.pagination.pageSize.includes(/** @type {number} */ (state.pageSize))) {
       this._wantPageSize = state.pageSize
     }
     if (state.search !== null && resource.searchable) {
@@ -1391,7 +1450,7 @@ export class DataPanel extends LitElement {
       this._filters = Object.fromEntries(now)
       this._filtersOpen = true
     }
-    const configured = waits ? this._config.filterFields || [] : []
+    const configured = waits ? /** @type {Merged} */ (this._config).filterFields || [] : []
     this._heldFilters = Object.fromEntries(
       filters.filter(([name]) => configured.includes(name) && this._untyped(name)),
     )
@@ -1400,8 +1459,8 @@ export class DataPanel extends LitElement {
   // With no schema, the first record tells the type of a field that the page gave no type. A
   // filter of the address waits for it: the type decides what the filter sends.
   _untyped(name) {
-    const field = this._resource.fields[name]
-    const typed = Boolean(this._config.fieldConfig?.[name]?.type)
+    const field = /** @type {Resource} */ (this._resource).fields[name]
+    const typed = Boolean(/** @type {Merged} */ (this._config).fieldConfig?.[name]?.type)
 
     return !field || (field.filter === "range" && !typed && !this._described() && !this._sampled)
   }
@@ -1414,11 +1473,11 @@ export class DataPanel extends LitElement {
    *   not as the panel keeps them.
    */
   _cleanFilters(filters, fromUrl = false) {
-    const local = this._resource.clientSide
+    const local = /** @type {Resource} */ (this._resource).clientSide
 
     return filters
       .map(([name, raw]) => {
-        const field = this._resource.fields[name]
+        const field = /** @type {Resource} */ (this._resource).fields[name]
 
         return [name, cleanFilter(field, fromUrl ? filterFromUrl(field, raw, local) : raw)]
       })
@@ -1429,7 +1488,7 @@ export class DataPanel extends LitElement {
   _takeHeld() {
     const held = this._cleanFilters(
       Object.entries(this._heldFilters).filter(([name]) =>
-        this._resource.filterFields.includes(name),
+        /** @type {Resource} */ (this._resource).filterFields.includes(name),
       ),
       true,
     )
@@ -1450,13 +1509,14 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const config = this._config
+    const config = /** @type {Merged} */ (this._config)
     const sort = formatSort(this._sort)
     const filters = Object.entries(this._filters)
       .filter(([, raw]) => !isBlank(raw))
       .map(([name, raw]) => {
         // A filter can wait for a field that the first record will tell of.
-        const field = this._resource.fields[name] ?? /** @type {Field} */ ({})
+        const field =
+          /** @type {Resource} */ (this._resource).fields[name] ?? /** @type {Field} */ ({})
 
         return [name, filterToUrl(field, raw)]
       })
@@ -1464,7 +1524,9 @@ export class DataPanel extends LitElement {
     // A list with cursors has no page that an address can name.
     const search = writeUrlState(location.search, prefix, {
       page:
-        this._page && this._page.page !== firstPage && !this._resource.pagination.params.cursor
+        this._page &&
+        this._page.page !== firstPage &&
+        !(/** @type {Resource} */ (this._resource).pagination.params.cursor)
           ? this._page.page
           : null,
       pageSize:
@@ -1477,7 +1539,7 @@ export class DataPanel extends LitElement {
       filters: { ...this._heldFilters, ...Object.fromEntries(filters) },
       // Only a choice that is not the one that the group starts with.
       scopes: Object.fromEntries(
-        this._resource.scopes.map((group) => {
+        /** @type {Resource} */ (this._resource).scopes.map((group) => {
           const names = scopeNames(group, this._scopes[group.key])
 
           return [group.key, String(names) === String(group.initial) ? null : names]
@@ -1599,13 +1661,17 @@ export class DataPanel extends LitElement {
     const keys = new Set()
     const records = []
     // The pages of the server start at 1. The first of them shows their size, and the count.
+    /** @type {number|null} */
     let size = null
+    /** @type {number|null} */
     let count = null
     let received = 0
     let changed = false
+    /** @type {string|null} */
     let before = null
     const cursorParam = resource.pagination.params.cursor
     const cursors = new Set()
+    /** @type {string|null} */
     let cursor = null
     // The response of the first page: a summary row can read its keys.
     let payload = null
@@ -1629,12 +1695,14 @@ export class DataPanel extends LitElement {
         return { error: result.error }
       }
 
-      const list = parseList(result.data, resource, {
-        sort: [],
-        page: number,
-        pageSize: null,
-        seenPageSize: size,
-      })
+      const list = /** @type {Listed} */ (
+        parseList(result.data, resource, {
+          sort: [],
+          page: number,
+          pageSize: null,
+          seenPageSize: size,
+        })
+      )
       if (!("records" in list)) {
         // A later page that is no list would give a file with a part of the records.
         return number === 1 ? list : { error: list.error ?? this._t("Expected a list of records") }
@@ -1644,6 +1712,7 @@ export class DataPanel extends LitElement {
       }
 
       // Only the cursor of the next page leads to it.
+      /** @type {string|null} */
       let next = null
       if (cursorParam) {
         try {
@@ -1713,7 +1782,7 @@ export class DataPanel extends LitElement {
    * @param {() => boolean} stale
    */
   _loadAll(stale) {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const state = { ...this._listState(), page: 1 }
     if (resource.clientSide) {
       const local = (records) => localList(records, resource, { ...state, pageSize: null }).records
@@ -1758,7 +1827,7 @@ export class DataPanel extends LitElement {
         return
       }
 
-      const resource = this._resource
+      const resource = /** @type {Resource} */ (this._resource)
       const list = await this._loadAll(stale)
       if (stale()) {
         return
@@ -1818,7 +1887,7 @@ export class DataPanel extends LitElement {
   }
 
   // What the scopes of the list ask of the API, as a text to compare.
-  _scopeQuery(resource = this._resource, state = this._listState()) {
+  _scopeQuery(resource = /** @type {Resource} */ (this._resource), state = this._listState()) {
     return JSON.stringify(scopeParts(resource, state).query)
   }
 
@@ -1831,12 +1900,16 @@ export class DataPanel extends LitElement {
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
   // request.
   _showLocal() {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const state = this._listState()
-    const list = localList(this._all, resource, state)
+    const list = localList(/** @type {object[]} */ (this._all), resource, state)
     // A summary row of the whole list needs the records of every page.
     this._listRecords = resource.summary.some((row) => row.all)
-      ? localList(this._all, resource, { ...state, page: 1, pageSize: null }).records
+      ? localList(/** @type {object[]} */ (this._all), resource, {
+          ...state,
+          page: 1,
+          pageSize: null,
+        }).records
       : null
     this._show(list.records, list.page)
     this._shownKey = this._scopeKey(this._resource, state)
@@ -1858,11 +1931,13 @@ export class DataPanel extends LitElement {
     }
 
     this._sampled = true
-    this._resource = buildResource(this._config, this._schema, records[0])
+    this._resource = buildResource(/** @type {Merged} */ (this._config), this._schema, records[0])
     // The record can make the filter of a field a range: the value must be one of a range then.
     this._filters = Object.fromEntries(
       this._cleanFilters(
-        Object.entries(this._filters).filter(([name]) => name in this._resource.fields),
+        Object.entries(this._filters).filter(
+          ([name]) => name in /** @type {Resource} */ (this._resource).fields,
+        ),
       ),
     )
     this._openPinned()
@@ -1891,7 +1966,7 @@ export class DataPanel extends LitElement {
     const kept = new Set()
     records.forEach((record, i) => {
       const key = this._keyOf(record, i)
-      const placed = isBlank(record[this._resource.pkField])
+      const placed = isBlank(record[/** @type {Resource} */ (this._resource).pkField])
       if (!placed || JSON.stringify(before[i]) === JSON.stringify(record)) {
         kept.add(key)
       }
@@ -1923,7 +1998,11 @@ export class DataPanel extends LitElement {
     this._stopTimer()
 
     const seconds = this._resource?.autoRefreshSeconds
-    if (!seconds || !this.isConnected || this._resource.mode === "create") {
+    if (
+      !seconds ||
+      !this.isConnected ||
+      /** @type {Resource} */ (this._resource).mode === "create"
+    ) {
       return
     }
 
@@ -1945,7 +2024,7 @@ export class DataPanel extends LitElement {
     this._stopLive()
 
     const live = this._resource?.live
-    if (!live || !this.isConnected || this._resource.mode === "create") {
+    if (!live || !this.isConnected || /** @type {Resource} */ (this._resource).mode === "create") {
       return
     }
 
@@ -1973,7 +2052,7 @@ export class DataPanel extends LitElement {
         this._liveChange()
         if (back) {
           this._liveBack = true
-          clearTimeout(this._liveBackTimer)
+          clearTimeout(this._liveBackTimer ?? undefined)
           this._liveBackTimer = setTimeout(() => (this._liveBack = false), LIVE_BACK_MS)
         }
       },
@@ -1997,8 +2076,8 @@ export class DataPanel extends LitElement {
     this._liveOnes = new Map()
     this._liveLoads = new Map()
     this._liveBack = false
-    clearTimeout(this._liveBackTimer)
-    clearTimeout(this._liveTimer)
+    clearTimeout(this._liveBackTimer ?? undefined)
+    clearTimeout(this._liveTimer ?? undefined)
     this._liveTimer = null
     window.removeEventListener("online", this._onOnline)
     document.removeEventListener("visibilitychange", this._onVisible)
@@ -2084,7 +2163,7 @@ export class DataPanel extends LitElement {
    * @param {object|null} given  The record, or the part of it that changed, from the message.
    */
   async _liveOne(id, given) {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const pk = resource.pkField
     // With `clientSide`, the panel has the records of every page.
     const list = () => (resource.clientSide ? this._all : this._records) || []
@@ -2158,7 +2237,7 @@ export class DataPanel extends LitElement {
   }
 
   _stopTimer() {
-    clearTimeout(this._timer)
+    clearTimeout(this._timer ?? undefined)
     this._timer = null
   }
 
@@ -2208,6 +2287,7 @@ export class DataPanel extends LitElement {
     apply(at(this.getBoundingClientRect().width))
     // What the next frame applies: the last width counts, also when it is the width that the
     // panel shows now.
+    /** @type {ReturnType<typeof at>|null} */
     let next = null
     const observer = new ResizeObserver(([entry]) => {
       const state = at(entry.contentRect.width)
@@ -2238,6 +2318,7 @@ export class DataPanel extends LitElement {
     return key === PANEL ? this._view : this._rowViews.get(key) || null
   }
 
+  /** @param {NonNullable<unknown>} key  The key of the row, or `PANEL`. */
   _setView(key, view) {
     // What the user did in the inputs of a form goes away with the form.
     const old = this._getView(key)
@@ -2281,13 +2362,14 @@ export class DataPanel extends LitElement {
    * @param {boolean} [quiet]  Keep the record that is there until the new one comes.
    */
   async _loadFull(key, quiet = false) {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
     if (!resource.fetchRecord || this._isSingular || !listed || !this._reachable(listed)) {
       return
     }
 
     const old = quiet ? this._full.get(key)?.record : null
+    /** @type {{record: *, error: string|null, pending: boolean, again: boolean}} */
     const entry = { record: old || null, error: null, pending: true, again: false }
     this._full.set(key, entry)
     this.requestUpdate()
@@ -2326,7 +2408,10 @@ export class DataPanel extends LitElement {
     return view?.kind === "show" && !this._inlineAt(key, "detail")
   }
 
-  /** @returns {Inline|null}  The input of one field, when it is open at this place. */
+  /**
+   * @param {NonNullable<unknown>} key  The key of the row, or `PANEL`.
+   * @returns {Inline|null}  The input of one field, when it is open at this place.
+   */
   _inlineAt(key, place) {
     const inline = this._inline
 
@@ -2380,7 +2465,7 @@ export class DataPanel extends LitElement {
 
   // The form of a panel that shows only that form is never closed.
   _cancelForm(key) {
-    if (this._resource.mode === "create") {
+    if (/** @type {Resource} */ (this._resource).mode === "create") {
       this._emit("dp-cancel", {})
       return
     }
@@ -2443,7 +2528,7 @@ export class DataPanel extends LitElement {
   }
 
   _stopTyping() {
-    clearTimeout(this._typingTimer)
+    clearTimeout(this._typingTimer ?? undefined)
     this._typingTimer = null
     for (const picker of this._pickers.values()) {
       clearTimeout(picker.timer)
@@ -2459,7 +2544,7 @@ export class DataPanel extends LitElement {
    */
   _queryChanged(changed, typing) {
     if (typing && changed) {
-      clearTimeout(this._typingTimer)
+      clearTimeout(this._typingTimer ?? undefined)
       this._typingTimer = setTimeout(() => this._listChanged(), TYPING_MS)
     } else if (!typing && (changed || this._typingTimer !== null)) {
       this._listChanged()
@@ -2467,14 +2552,14 @@ export class DataPanel extends LitElement {
   }
 
   _listChanged({ keepPage = false } = {}) {
-    clearTimeout(this._typingTimer)
+    clearTimeout(this._typingTimer ?? undefined)
     this._typingTimer = null
-    if (!keepPage && (this._wantPage || this._resource.clientSide)) {
+    if (!keepPage && (this._wantPage || /** @type {Resource} */ (this._resource).clientSide)) {
       this._wantPage = 1
     }
 
     // With `clientSide`, the records load again only for a scope that the API must read.
-    if (this._resource.clientSide && this._allFresh()) {
+    if (/** @type {Resource} */ (this._resource).clientSide && this._allFresh()) {
       this._showLocal()
       // The search and the filters are of the browser here, but the endpoint of a summary row
       // can read them too.
@@ -2576,10 +2661,16 @@ export class DataPanel extends LitElement {
    * @param {"filters"|"columns"} kind
    */
   _storeKey(kind) {
-    const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
+    const name =
+      typeof (/** @type {Merged} */ (this._config).urlState) === "string"
+        ? /** @type {Merged} */ (this._config).urlState
+        : this.id
     // The key of a record in the path is no part of the name: each record of a nested resource
     // would have a store of its own.
-    const path = this._resource.url.replace(/\/(\d+|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi, "/*")
+    const path = /** @type {Resource} */ (this._resource).url.replace(
+      /\/(\d+|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi,
+      "/*",
+    )
 
     return `data-panels:${kind}:${name || path}`
   }
@@ -2587,14 +2678,14 @@ export class DataPanel extends LitElement {
   // The columns as the user arranged them, from the store of the browser.
   _readColumns() {
     this._columns = { order: [], hidden: [], shown: [] }
-    if (!this._resource.chooseColumns) {
+    if (!(/** @type {Resource} */ (this._resource).chooseColumns)) {
       return
     }
 
     const names = (list) =>
       Array.isArray(list) ? list.filter((name) => typeof name === "string") : []
     try {
-      const stored = JSON.parse(localStorage.getItem(this._storeKey("columns")))
+      const stored = JSON.parse(localStorage.getItem(this._storeKey("columns")) ?? "null")
       if (isObject(stored)) {
         this._columns = {
           order: names(stored.order),
@@ -2650,10 +2741,13 @@ export class DataPanel extends LitElement {
     // Each cell of the table asks, and the text of a template is work.
     if (!labelTexts.has(field)) {
       const text = labelText(field.label).trim().replace(/\s+/g, " ")
-      labelTexts.set(field, text || humanize(field.name, this._resource.inflections))
+      labelTexts.set(
+        field,
+        text || humanize(field.name, /** @type {Resource} */ (this._resource).inflections),
+      )
     }
 
-    return labelTexts.get(field)
+    return /** @type {string} */ (labelTexts.get(field))
   }
 
   /**
@@ -2667,7 +2761,7 @@ export class DataPanel extends LitElement {
     try {
       let uses = {}
       try {
-        const stored = JSON.parse(localStorage.getItem(key))
+        const stored = JSON.parse(localStorage.getItem(key) ?? "null")
         uses = isObject(stored) ? stored : {}
       } catch {
         // Text that is no JSON: the next count writes over it.
@@ -2684,7 +2778,7 @@ export class DataPanel extends LitElement {
 
   // The filters that the user adds often show from the start, as the pinned ones do.
   _readFrequent() {
-    const limit = Number(this._resource.frequentFilters)
+    const limit = Number(/** @type {Resource} */ (this._resource).frequentFilters)
     this._frequentFilters =
       limit > 0
         ? Object.entries(this._filterUses())
@@ -2712,7 +2806,7 @@ export class DataPanel extends LitElement {
 
   // The input of a filter. With no name: the box that adds a filter. The two kinds of id
   // cannot be the same for any name of a field.
-  _filterNode(name = null) {
+  _filterNode(/** @type {string|null} */ name = null) {
     const id = name === null ? `${this._uid}-addfilter` : `${this._uid}-filter-${name}`
 
     // The panel can be in a shadow tree, which the document does not search.
@@ -2724,7 +2818,7 @@ export class DataPanel extends LitElement {
   async _addFilter(name) {
     this._addedFilters = [...this._addedFilters.filter((item) => item !== name), name]
     this._filterAdd = { text: "", open: false }
-    if (Number(this._resource.frequentFilters) > 0) {
+    if (Number(/** @type {Resource} */ (this._resource).frequentFilters) > 0) {
       this._filterUses((uses) => (uses[name] = Number.isInteger(uses[name]) ? uses[name] + 1 : 1))
     }
     await this.updateComplete
@@ -2742,7 +2836,11 @@ export class DataPanel extends LitElement {
     if (this._frequentFilters.includes(name)) {
       this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
       this._filterUses((uses) => delete uses[name])
-    } else if (added && !valued && Number(this._resource.frequentFilters) > 0) {
+    } else if (
+      added &&
+      !valued &&
+      Number(/** @type {Resource} */ (this._resource).frequentFilters) > 0
+    ) {
       // A filter that the user added and gave no value was of no use: that add does not count.
       this._filterUses((uses) => {
         if (uses[name] > 1) {
@@ -2787,14 +2885,14 @@ export class DataPanel extends LitElement {
 
   // A record of a list with no primary key has no URL of its own, so the API cannot change it.
   _reachable(record) {
-    const pk = record[this._resource.pkField]
+    const pk = record[/** @type {Resource} */ (this._resource).pkField]
 
     return this._isSingular || (!isBlank(pk) && !DOTS.includes(String(pk)))
   }
 
   // The URL of a record, or of an action on it. A singular resource has one URL for everything.
   _recordUrl(record, action = "") {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     if (this._isSingular || !record) {
       return collectionUrl(resource, action)
     }
@@ -2827,7 +2925,7 @@ export class DataPanel extends LitElement {
         })
 
     try {
-      const names = this._resource.partNames
+      const names = /** @type {Resource} */ (this._resource).partNames
       return { body: await encodeUploads(body, fields, record, subformsOf(fields, null), names) }
     } catch (error) {
       return { error: reasonOf(error) }
@@ -2838,7 +2936,7 @@ export class DataPanel extends LitElement {
     event.preventDefault()
 
     const setupId = this._setupId
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const view = this._getView(key)
     if (!view || view.busy) {
       return
@@ -3017,7 +3115,8 @@ export class DataPanel extends LitElement {
     const own = press?.holder === holder
     const moved = own && Math.hypot(event.clientX - press.x, event.clientY - press.y)
     // A long press of a finger selects text, and some browsers send a click after it.
-    if (moved > DRAG || (own && event.timeStamp - press.time >= HOLD_MS)) {
+    // A false is no move: it compares as zero.
+    if (/** @type {number} */ (moved) > DRAG || (own && event.timeStamp - press.time >= HOLD_MS)) {
       return
     }
     const selection = this.ownerDocument.getSelection?.()
@@ -3034,7 +3133,7 @@ export class DataPanel extends LitElement {
     event.preventDefault()
 
     const setupId = this._setupId
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const open = this._inline
     if (!open || open.busy || open.field !== field.name) {
       return
@@ -3134,7 +3233,7 @@ export class DataPanel extends LitElement {
   // Show the new value at once, when the answer of the write is the record. The record comes
   // again after the list does.
   _takeWritten(key, field, data) {
-    const pk = this._resource.pkField
+    const pk = /** @type {Resource} */ (this._resource).pkField
     if (!isObject(data) || !(field.name in data)) {
       return
     }
@@ -3193,7 +3292,7 @@ export class DataPanel extends LitElement {
    */
   async _ask(message, { label, danger = false, action, records, permit = null, reach = true }) {
     const setupId = this._setupId
-    const custom = this._resource.confirm
+    const custom = /** @type {Resource} */ (this._resource).confirm
     // One question at a time: a new question is a "no" to the old one.
     this._answer(false)
     const id = ++this._askId
@@ -3235,7 +3334,7 @@ export class DataPanel extends LitElement {
 
   // The records as the list has them now, or null when one of them is gone.
   _current(records) {
-    const pk = this._resource.pkField
+    const pk = /** @type {Resource} */ (this._resource).pkField
     const same = (record) => (item) =>
       isBlank(record[pk])
         ? JSON.stringify(item) === JSON.stringify(record)
@@ -3278,7 +3377,7 @@ export class DataPanel extends LitElement {
     }
 
     record = sure[0]
-    const endpoint = this._resource.endpoints.delete
+    const endpoint = /** @type {Resource} */ (this._resource).endpoints.delete
     this._busy = true
     const result = await this._request(this._recordUrl(record, endpoint.path), {
       method: endpoint.method,
@@ -3332,13 +3431,14 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const { delete: endpoint, deleteMany } = this._resource.endpoints
+    const { delete: endpoint, deleteMany } = /** @type {Resource} */ (this._resource).endpoints
     this._busy = true
     if (deleteMany) {
       return this._deleteMany(deleteMany, records, setupId, leaves, inside)
     }
 
     let done = 0
+    /** @type {string|null} */
     let failure = null
     for (const record of records) {
       const result = await this._request(this._recordUrl(record, endpoint.path), {
@@ -3391,7 +3491,7 @@ export class DataPanel extends LitElement {
    * @param {boolean} inside  The focus was in the panel.
    */
   async _deleteMany(endpoint, records, setupId, leaves, inside) {
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const pk = resource.pkField
     const keys = records.map((record) => record[pk])
     let body = keys
@@ -3499,7 +3599,9 @@ export class DataPanel extends LitElement {
     const leaves = this._leaves
     if (action.confirm) {
       const sure = await this._ask(action.confirm, {
-        label: action.label ?? humanize(action.name, this._resource.inflections),
+        label:
+          action.label ??
+          humanize(action.name, /** @type {Resource} */ (this._resource).inflections),
         danger: action.danger,
         action: action.name,
         records: records || [],
@@ -3560,7 +3662,7 @@ export class DataPanel extends LitElement {
           this._alert = { type: "error", message }
           // The records that the action did change are no longer right on screen.
           if (i && changes) {
-            await changed(records.slice(0, i))
+            await changed(/** @type {object[]} */ (records).slice(0, i))
           }
           return
         }
@@ -3612,7 +3714,7 @@ export class DataPanel extends LitElement {
     }
 
     const setupId = this._setupId
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const state = { sort: [], page: null, pageSize: null }
     this._request(src, { query: { [resource.searchParam]: search } }).then((result) => {
       if (setupId !== this._setupId) {
@@ -3648,7 +3750,7 @@ export class DataPanel extends LitElement {
     }
 
     await this.updateComplete
-    if (!active.isConnected) {
+    if (!(/** @type {HTMLElement} */ (active).isConnected)) {
       this._filterNode(filter.dataset.filter)?.focus()
     }
   }
@@ -3683,7 +3785,10 @@ export class DataPanel extends LitElement {
       return
     }
     search.focus()
-    this._openPicker(search.getAttribute("aria-controls").replace(/-list$/, ""), true)
+    this._openPicker(
+      /** @type {string} */ (search.getAttribute("aria-controls")).replace(/-list$/, ""),
+      true,
+    )
   }
 
   /**
@@ -3782,7 +3887,7 @@ export class DataPanel extends LitElement {
    * @param {object|null} record  The record under edit.
    */
   _pickerState(field, id, record) {
-    const association = field.association
+    const association = /** @type {Association} */ (field.association)
     const picker = this._picker(id)
     const selectable = Boolean(association.src && association.select)
 
@@ -3941,9 +4046,9 @@ export class DataPanel extends LitElement {
     const src = association.create.src ?? association.src
 
     return layerConfig(
-      inheritedConfig(this._resource, src),
+      inheritedConfig(/** @type {Resource} */ (this._resource), src),
       { recordTitle: this._labelText(field) },
-      registered(this._resource.resources, src),
+      registered(/** @type {Resource} */ (this._resource).resources, src),
       association.create,
       { src, mode: "create" },
     )
@@ -3995,7 +4100,12 @@ export class DataPanel extends LitElement {
       { src },
     )
     const sample = this._subSample(path)
-    const entry = { config, schema: null, sample, resource: buildResource(config, null, sample) }
+    const entry = {
+      config,
+      schema: /** @type {ResourceSchema|null} */ (null),
+      sample,
+      resource: buildResource(config, null, sample),
+    }
     this._subResources.set(name, entry)
 
     if (association.src && config.schema !== false) {
@@ -4031,7 +4141,7 @@ export class DataPanel extends LitElement {
    * @param {object|null} record
    */
   _subFields(place, field, record) {
-    const { foreignKey } = field.association
+    const { foreignKey } = /** @type {Association} */ (field.association)
     const sub = place.resource
 
     return formFields(sub, record ? sub.updateFields : sub.createFields).filter(
@@ -4046,7 +4156,7 @@ export class DataPanel extends LitElement {
         // A form of parts has a name for it only with brackets (see `partNames`).
         (item.type !== "file" ||
           item.upload !== "multipart" ||
-          this._resource.partNames === "brackets"),
+          /** @type {Resource} */ (this._resource).partNames === "brackets"),
     )
   }
 
@@ -4093,7 +4203,7 @@ export class DataPanel extends LitElement {
    *   place of that record.
    */
   _renderSubform(field, id, record, errors, owner = null) {
-    const { nested, many } = field.association
+    const { nested, many } = /** @type {Association & {nested: NestedWrite}} */ (field.association)
     const place = this._subPlace(field, owner)
     const sub = place.resource
     const picker = this._picker(id)
@@ -4328,7 +4438,7 @@ export class DataPanel extends LitElement {
         continue
       }
 
-      const { param, destroyKey, replace } = association.nested
+      const { param, destroyKey, replace } = /** @type {NestedWrite} */ (association.nested)
       const place = this._subPlace(field, owner)
       const sub = place.resource
       // The records of the write, each with the number of its form.
@@ -4349,7 +4459,9 @@ export class DataPanel extends LitElement {
           continue
         }
 
-        const itemRoot = root.querySelector(`:scope > [data-dp-item="${item.uid}"]`)
+        const itemRoot = /** @type {Element} */ (
+          root.querySelector(`:scope > [data-dp-item="${item.uid}"]`)
+        )
         const inputs = readInputs(itemRoot)
         const subFields = this._subFields(place, field, item.record)
         const delta = readForm(subFields, inputs, item.record, false, sub.words)
@@ -4426,12 +4538,12 @@ export class DataPanel extends LitElement {
       }
 
       const sent = picker.sent || []
-      const names = [field.name, association.nested.param]
+      const names = [field.name, /** @type {NestedWrite} */ (association.nested).param]
       for (const [name, messages] of Object.entries(errors)) {
         const prefix = names.find(
           (item) => name.startsWith(`${item}.`) || name.startsWith(`${item}[`),
         )
-        if (name !== association.nested.param && !prefix) {
+        if (name !== /** @type {NestedWrite} */ (association.nested).param && !prefix) {
           continue
         }
 
@@ -4495,7 +4607,7 @@ export class DataPanel extends LitElement {
     }
 
     const { field, inputId } = this._dialog
-    const association = field.association
+    const association = /** @type {Association} */ (field.association)
     const record = event.detail.record
     const pk = isObject(record) ? record[association.pk] : null
     this._closeDialog()
@@ -4706,6 +4818,9 @@ export class DataPanel extends LitElement {
   /**
    * A button that shows a word. With an icon, a narrow panel shows the icon in place of the
    * word, and a long press shows the word.
+   *
+   * @param {{label: string, onClick?: ((event: MouseEvent) => *)|null, icon?: string|null,
+   *   action?: string|null, [more: string]: *}} options
    */
   _button({ label, onClick = null, icon: iconName = null, action = null, ...more }) {
     const classes = [
@@ -4781,7 +4896,7 @@ export class DataPanel extends LitElement {
               data-action=${item.name}
               @click=${(event) => choose(event, item)}
             >
-              ${icon(item.icon)}<span>${item.label}</span>
+              ${icon(/** @type {string} */ (item.icon))}<span>${item.label}</span>
             </button>`,
         )}
       </div>
@@ -4793,7 +4908,8 @@ export class DataPanel extends LitElement {
     const inline = []
     const items = []
     for (const action of actions) {
-      const label = action.label ?? humanize(action.name, this._resource.inflections)
+      const label =
+        action.label ?? humanize(action.name, /** @type {Resource} */ (this._resource).inflections)
       const onClick = () => this._runAction(action, records)
       if (action.inline) {
         inline.push(
@@ -5026,7 +5142,7 @@ export class DataPanel extends LitElement {
           count === null
             ? nothing
             : html`<span class="dp-scope-count"
-                >(${formatNumber(count, null, resource.locale)})</span
+                >(${formatNumber(count, /** @type {*} */ (null), resource.locale)})</span
               >`
         }
       </button>`
@@ -5099,7 +5215,9 @@ export class DataPanel extends LitElement {
       return box.top + box.height / 2
     }
     const move = (moved) => {
-      const rows = /** @type {HTMLElement[]} */ ([...list.children])
+      const rows = /** @type {HTMLElement[]} */ ([
+        .../** @type {HTMLUListElement} */ (list).children,
+      ])
       const from = rows.findIndex((row) => row.dataset.column === name)
       let to = from
       while (to < rows.length - 1 && moved.clientY > middle(rows[to + 1])) to++
@@ -5108,7 +5226,7 @@ export class DataPanel extends LitElement {
         return
       }
 
-      const order = rows.map((row) => row.dataset.column)
+      const order = rows.map((row) => /** @type {string} */ (row.dataset.column))
       order.splice(from, 1)
       order.splice(to, 0, name)
       this._writeColumns({ ...this._columns, order })
@@ -5707,14 +5825,14 @@ export class DataPanel extends LitElement {
   // The input of one field in a dialog over the page (see `inlineModal`).
   _renderInlineDialog() {
     const open = this._inline
-    const resource = this._resource
+    const resource = /** @type {Resource} */ (this._resource)
     const field = open ? resource.fields[open.field] : null
     const record = open ? this._inlineRecord(open) : null
     if (!field?.inlineModal || !record) {
       return nothing
     }
 
-    const id = `${this._idOf(open.key)}-inline`
+    const id = `${this._idOf(open?.key)}-inline`
     const message = this._renderInlineMessage(field, record, `${id}-message`)
     const title = this._t("Edit {field}", { field: this._labelText(field) })
 
@@ -5731,9 +5849,9 @@ export class DataPanel extends LitElement {
         @change=${() => (this._inlineDirty = true)}
       >
         <div class="dp-view-title">${title}</div>
-        ${message} ${renderField(this, field, { record, errors: open.errors || {}, idPrefix: id })}
+        ${message} ${renderField(this, field, { record, errors: open?.errors || {}, idPrefix: id })}
         <div class="dp-confirm-actions">
-          <button type="submit" class="dp-button dp-button-primary" ?disabled=${open.busy}>
+          <button type="submit" class="dp-button dp-button-primary" ?disabled=${open?.busy}>
             ${this._t("Save")}
           </button>
           <button type="button" class="dp-button" @click=${() => this._stopInline()}>
@@ -5820,8 +5938,10 @@ export class DataPanel extends LitElement {
       .map((column) => column.field)
     const colspan = columns.length + 1 + (resource.selectable ? 1 : 0)
     const keyOf = (record, i) => this._keyOf(record, i)
-    const keys = this._records.map(keyOf)
-    const choosable = keys.filter((key, i) => this._reachable(this._records[i]))
+    const keys = /** @type {object[]} */ (this._records).map(keyOf)
+    const choosable = keys.filter((key, i) =>
+      this._reachable(/** @type {object[]} */ (this._records)[i]),
+    )
     const chosen = choosable.filter((key) => this._selected.has(key)).length
     const extra = this._actionParts(resource.collectionActions, null)
     // A write that replaces the record needs all of it, and with `fetchRecord` the list has
@@ -5902,11 +6022,11 @@ export class DataPanel extends LitElement {
               </tr>
             </thead>
             <tbody>
-              ${repeat(this._records, keyOf, (record, i) =>
+              ${repeat(/** @type {object[]} */ (this._records), keyOf, (record, i) =>
                 this._renderRow(resource, columns, record, keys[i], i, colspan, inline),
               )}
               ${
-                this._records.length
+                /** @type {object[]} */ (this._records).length
                   ? nothing
                   : html`<tr>
                       <td class="dp-empty" colspan=${colspan}>${this._t("No records.")}</td>
@@ -5927,7 +6047,7 @@ export class DataPanel extends LitElement {
     const rows = [...resource.summary.entries()].filter(([, row]) =>
       columns.some((field) => Object.hasOwn(row.cells, field.name)),
     )
-    if (!rows.length || !this._records.length) {
+    if (!rows.length || !(/** @type {object[]} */ (this._records).length)) {
       return nothing
     }
 
@@ -6033,7 +6153,9 @@ export class DataPanel extends LitElement {
       <span>${this._t("{count} selected", { count: records.length })}</span>
       ${actions.map((action) =>
         this._button({
-          label: action.label ?? humanize(action.name, this._resource.inflections),
+          label:
+            action.label ??
+            humanize(action.name, /** @type {Resource} */ (this._resource).inflections),
           icon: action.icon || "bolt",
           action: action.name,
           danger: action.danger,
@@ -6221,10 +6343,10 @@ export class DataPanel extends LitElement {
         ${
           page?.count != null
             ? this._t("{shown} of {count} total", {
-                shown: this._records.length,
+                shown: /** @type {object[]} */ (this._records).length,
                 count: page.count,
               })
-            : this._t("{shown} total", { shown: this._records.length })
+            : this._t("{shown} total", { shown: /** @type {object[]} */ (this._records).length })
         }
       </span>
       <span class="dp-pages">
@@ -6326,7 +6448,7 @@ export class DataPanel extends LitElement {
   }
 
   _renderSingular(resource) {
-    const record = this._records[0]
+    const record = /** @type {object[]} */ (this._records)[0]
     const editing = this._view?.kind === "edit"
 
     return html`
