@@ -309,3 +309,38 @@ test("opens a nested panel from a field that the records do not have", async () 
   assert.equal(count(nested), "10 of 56 Total")
   assert.equal(button(header(nested), "New"), undefined)
 })
+
+test("starts a nested panel again when the values of its configuration change", async () => {
+  const panel = await mount("/api/drf/users/", {
+    fieldConfig: {
+      // The emails of the manager of this user.
+      inbox: {
+        label: "Inbox",
+        type: "virtual",
+        association: {
+          kind: "hasMany",
+          src: "/api/emails",
+          foreignKey: "user_id",
+          panel: { query: { user_id: "{manager}" }, canCreate: false },
+        },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  const nested = panel.querySelector(".dp-nested > data-panel")
+  assert.equal(sent(), "GET /api/emails?user_id=1")
+  assert.equal(cells(rows(nested)[0])[2], "alice1@example.com")
+
+  // The same values: the nested panel stays as it is.
+  const requests = mock.calls.length
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(mock.calls.length, requests + 1)
+
+  mock.api.users[1].manager_id = 3
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(sent(), "GET /api/emails?user_id=3")
+  assert.equal(cells(rows(nested)[0])[2], "carol3@example.com")
+})

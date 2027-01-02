@@ -182,6 +182,26 @@ test("turns on the sorting, the search and the filters that the schema declares"
   assert.equal(any.searchable, true)
 })
 
+test("gives each form the fields that its write takes", () => {
+  const schema = {
+    fields: { id: { type: "integer" }, name: { type: "string" }, invite: { type: "string" } },
+    updateMethod: "PUT",
+    writable: { POST: ["name", "invite"], PATCH: null, PUT: ["name"] },
+  }
+  const fieldConfig = { note: { type: "virtual" } }
+  const resource = buildResource(mergeConfig({ src: "/a", fieldConfig }), schema)
+
+  assert.deepEqual(resource.createFields, ["name", "invite", "note"])
+  assert.deepEqual(resource.updateFields, ["name", "note"])
+
+  // The configuration can name the fields itself, and the method in any case.
+  const config = { src: "/a", updateFields: ["invite"], endpoints: { update: { method: "patch" } } }
+  const other = buildResource(mergeConfig(config), schema)
+  assert.deepEqual(other.updateFields, ["invite"])
+  assert.equal(other.endpoints.update.method, "PATCH")
+  assert.deepEqual(other.endpoints.delete, { method: "DELETE", path: "" })
+})
+
 test("adds the actions that the schema lists, unless the configuration hides them", () => {
   const schema = {
     fields: {},

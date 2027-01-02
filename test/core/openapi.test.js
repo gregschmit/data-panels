@@ -194,6 +194,34 @@ test("does not take a record with a list in it for a page of records", () => {
   assert.deepEqual(Object.keys(describeOpenAPI(doc, "/orders").fields), ["id", "items"])
 })
 
+test("reads a page only from the answer of a list request", () => {
+  // The other properties of this order look like those of a page.
+  const Order = {
+    type: "object",
+    properties: {
+      total: { type: "number" },
+      items: { type: "array", items: { type: "object", properties: { sku: {} } } },
+    },
+  }
+  const Page = {
+    type: "object",
+    properties: { total: { type: "integer" }, items: { type: "array", items: Order } },
+  }
+  const doc = document(
+    {
+      "/orders": { get: ok("Page"), post: { ...ok("Order"), requestBody: body("Order") } },
+      "/orders/{id}": { get: ok("Order") },
+    },
+    { Order, Page },
+  )
+  assert.deepEqual(Object.keys(describeOpenAPI(doc, "/orders").fields), ["total", "items"])
+
+  // With no path for one record, the page of the list gives the fields.
+  delete doc.paths["/orders/{id}"]
+  delete doc.paths["/orders"].post
+  assert.deepEqual(Object.keys(describeOpenAPI(doc, "/orders").fields), ["total", "items"])
+})
+
 test("takes the fields of a write from the schema of its body", () => {
   const doc = document(
     {
@@ -225,6 +253,28 @@ test("takes the fields of a write from the schema of its body", () => {
   assert.equal(fields.name.required, true)
   assert.equal(fields.name.readonly, undefined)
   assert.equal(fields.password.writeOnly, true, "the API does not return it")
+})
+
+test("names the fields that each write takes", () => {
+  const properties = (...names) => ({
+    type: "object",
+    properties: Object.fromEntries(names.map((name) => [name, { type: "string" }])),
+  })
+  const doc = document(
+    {
+      "/users": { get: ok("User"), post: { ...ok("User"), requestBody: body("NewUser") } },
+      "/users/{id}": { get: ok("User"), put: { ...ok("User"), requestBody: body("Rename") } },
+    },
+    {
+      User: properties("id", "name", "invite"),
+      NewUser: properties("name", "invite"),
+      Rename: properties("name"),
+    },
+  )
+  const schema = describeOpenAPI(doc, "/users")
+
+  assert.deepEqual(schema.writable, { POST: ["name", "invite"], PATCH: null, PUT: ["name"] })
+  assert.equal(schema.fields.invite.readonly, undefined, "one of the writes takes it")
 })
 
 test("reads the declared query parameters, and a list of options", () => {

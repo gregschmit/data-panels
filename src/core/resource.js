@@ -192,6 +192,10 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
+function upper(method) {
+  return String(method).toUpperCase()
+}
+
 // Options that hold a set of named parts. A later configuration changes parts, not the whole set.
 const MERGED = {
   pagination: 2,
@@ -458,6 +462,25 @@ export function buildResource(config, schema = null, sample = null) {
     }
   }
 
+  const endpoints = {
+    create: { ...config.endpoints.create, method: upper(config.endpoints.create.method || "POST") },
+    update: {
+      ...config.endpoints.update,
+      method: upper(config.endpoints.update.method || schema?.updateMethod || "PATCH"),
+    },
+    delete: {
+      ...config.endpoints.delete,
+      method: upper(config.endpoints.delete.method || "DELETE"),
+    },
+  }
+
+  // A write can take fewer fields than the others do. A field that the schema does not have
+  // comes from the configuration, and stays.
+  const takenBy = (method) => {
+    const taken = schema?.writable?.[method]
+    return taken ? names.filter((name) => !(name in schemaFields) || taken.includes(name)) : names
+  }
+
   const readable = names.filter((name) => !fields[name].writeOnly)
   // A field that exists only to open a nested panel has nothing to show in a table cell.
   const listable = readable.filter((name) => {
@@ -479,8 +502,8 @@ export function buildResource(config, schema = null, sample = null) {
     fields,
     listFields: lists.listFields || listable,
     showFields: lists.showFields || readable,
-    createFields: lists.createFields || names,
-    updateFields: lists.updateFields || names,
+    createFields: lists.createFields || takenBy(endpoints.create.method),
+    updateFields: lists.updateFields || takenBy(endpoints.update.method),
     filterFields: filterFields.filter((name) => name in fields),
     sortable: canSort,
     searchable:
@@ -495,13 +518,7 @@ export function buildResource(config, schema = null, sample = null) {
       delete: config.canDelete && (can?.delete ?? true),
       refresh: config.canRefresh,
     },
-    endpoints: {
-      ...config.endpoints,
-      update: {
-        ...config.endpoints.update,
-        method: config.endpoints.update.method || schema?.updateMethod || "PATCH",
-      },
-    },
+    endpoints,
     collectionActions: mergeActions(
       config.collectionActions,
       discovered.filter((action) => !action.member),

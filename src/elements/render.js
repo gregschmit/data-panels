@@ -424,10 +424,11 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {Field} field
  * @param {string} id
  * @param {string} raw  What the input holds now.
- * @param {(raw: string) => void} onChange
+ * @param {(raw: string, typing: boolean) => void} onChange  `typing` is true while the user
+ *   types, and false when the value is complete.
  */
 export function renderFilter(field, id, raw, onChange) {
-  const changed = (event) => onChange(event.target.value)
+  const changed = (event) => onChange(event.target.value, false)
 
   let choices = null
   if (field.options) {
@@ -454,7 +455,8 @@ export function renderFilter(field, id, raw, onChange) {
         class="dp-control"
         id=${id}
         .value=${raw}
-        @input=${changed}
+        @input=${(event) => onChange(event.target.value, true)}
+        @change=${changed}
       />`
 
   return html`<div class="dp-filter"><label for=${id}>${field.label}</label>${control}</div>`

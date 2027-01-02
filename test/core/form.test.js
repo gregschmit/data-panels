@@ -143,6 +143,47 @@ test("sends an untouched value back whole, for an API that replaces the record",
   })
 })
 
+test("sends an untouched list back as it came, for an API that replaces the record", () => {
+  const listed = buildResource(
+    mergeConfig({
+      src: "/a",
+      fieldConfig: {
+        name: {},
+        tags: {
+          type: "array",
+          multiple: true,
+          options: [
+            { value: "a", label: "A" },
+            { value: "b", label: "B" },
+          ],
+        },
+        teams: { type: "array", association: { src: "/teams", param: "team_ids" } },
+        owner: { type: "object", association: { src: "/users", param: "owner_id" } },
+      },
+    }),
+  )
+  // The form cannot show a choice that is gone, nor the order of the lists.
+  const record = {
+    name: "x",
+    tags: ["b", "retired", "a"],
+    teams: [{ id: 10 }, { id: 2 }],
+    owner: { id: 7, login: "g" },
+  }
+  const editable = formFields(listed, ["name", "tags", "teams", "owner"])
+  const inputs = Object.fromEntries(
+    editable.map((field) => [field.name, toInput(field, record[field.name])]),
+  )
+  inputs.name = "y"
+
+  assert.deepEqual(readForm(editable, inputs, record, true).body, {
+    name: "y",
+    tags: ["b", "retired", "a"],
+    team_ids: [10, 2],
+    owner_id: 7,
+  })
+  assert.deepEqual(readForm(editable, inputs, record).body, { name: "y" })
+})
+
 test("sends a default that only the configuration knows", () => {
   const schema = {
     fields: {

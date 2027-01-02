@@ -192,18 +192,22 @@ export function readForm(fields, inputs, record, all = false) {
     // form shows first.
     const before = record ? record[field.name] : field.serverDefault
     const changed = raw !== toInput(field, before)
-    // An input can hold less than the value (a time with no seconds), so a value that the user
-    // left alone goes back as it came.
-    const lossless = Boolean(field.association) || field.multiple
 
-    if (!changed && record && all && !lossless) {
-      body[key] = before
+    // An input can hold less than the value (a time with no seconds, a list with no order), so
+    // a value that the user left alone goes back as it came.
+    if (!changed && record && all) {
+      if (field.association) {
+        const ids = associationIds(field, before)
+        body[key] = field.association.many ? ids : (ids[0] ?? null)
+      } else {
+        body[key] = before
+      }
       continue
     }
 
     // With no known default, send what the checkbox shows.
     const shown = !record && field.type === "boolean" && field.serverDefault === undefined
-    if (!changed && !shown && !(record && all)) {
+    if (!changed && !shown) {
       continue
     }
 

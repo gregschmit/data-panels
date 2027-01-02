@@ -55,6 +55,8 @@
  * @property {Record<string, SchemaField>} fields  In the order of the document.
  * @property {{list: boolean, create: boolean, show: boolean, update: boolean, delete: boolean}} can
  * @property {"PATCH"|"PUT"} updateMethod
+ * @property {{POST: string[]|null, PATCH: string[]|null, PUT: string[]|null}} [writable]  The
+ *   fields that each write takes, when the document has a body for it.
  * @property {ExtraAction[]} extraActions
  * @property {string[]|null} queryParams  The query parameters of the list, when the document
  *   names them.
@@ -155,15 +157,18 @@ const PAGE_KEYS = new Set([
   "pagination",
 ])
 
-// Find the schema of one record. The input can be the record, a list of them, or a page of them.
-function recordSchema(doc, schema, depth = 0) {
+// Find the schema of one record. The input can be the record or a list of them. With `paged`
+// (the answer of a list request), it can also be a page of them.
+function recordSchema(doc, schema, paged = false, depth = 0) {
   schema = deref(doc, schema)
   if (!schema || depth > 5) {
     return null
   }
 
   if (Array.isArray(schema.allOf)) {
-    const parts = schema.allOf.map((part) => recordSchema(doc, part, depth + 1)).filter(Boolean)
+    const parts = schema.allOf
+      .map((part) => recordSchema(doc, part, paged, depth + 1))
+      .filter(Boolean)
     return {
       properties: Object.assign({}, ...parts.map((part) => part.properties)),
       required: parts.flatMap((part) => part.required || []),
@@ -171,7 +176,7 @@ function recordSchema(doc, schema, depth = 0) {
   }
 
   if (schema.type === "array") {
-    return recordSchema(doc, schema.items, depth + 1)
+    return recordSchema(doc, schema.items, false, depth + 1)
   }
 
   if (!schema.properties) {
@@ -180,11 +185,11 @@ function recordSchema(doc, schema, depth = 0) {
 
   // A page of records holds them in one array property. A record can have such a property too
   // (an order has `items`), so the other properties must all be about paging.
-  for (const key of ["results", "data", "items"]) {
+  for (const key of paged ? ["results", "data", "items"] : []) {
     const list = deref(doc, schema.properties[key])
     const others = Object.keys(schema.properties).filter((name) => name !== key)
     if (list?.type === "array" && others.every((name) => PAGE_KEYS.has(name))) {
-      const item = recordSchema(doc, list.items, depth + 1)
+      const item = recordSchema(doc, list.items, false, depth + 1)
       if (item) {
         return item
       }
@@ -303,14 +308,18 @@ export function describeOpenAPI(doc, src) {
   // A singular resource does everything on one path.
   const record = member || collection
 
-  // What the API accepts for a record can differ from what it returns for one.
+  // What the API accepts for a record can differ from what it returns for one, and each write
+  // can accept other fields.
   const bodySchema = (operation) => recordSchema(doc, contentSchema(doc, operation?.requestBody))
   const create = bodySchema(collection.post)
-  const writes = [create, bodySchema(record.patch), bodySchema(record.put)].filter(Boolean)
+  const patch = bodySchema(record.patch)
+  const put = bodySchema(record.put)
+  const writes = [create, patch, put].filter(Boolean)
   const read =
-    recordSchema(doc, successSchema(doc, record.get)) ||
-    recordSchema(doc, successSchema(doc, collection.get)) ||
+    (member && recordSchema(doc, successSchema(doc, member.get))) ||
+    recordSchema(doc, successSchema(doc, collection.get), true) ||
     writes[0]
+  const names = (body) => (body ? Object.keys(body.properties || {}) : null)
 
   const required = (create || read)?.required || []
   const fields = {}
@@ -349,6 +358,7 @@ export function describeOpenAPI(doc, src) {
       delete: Boolean(record.delete),
     },
     updateMethod: record.patch || !record.put ? "PATCH" : "PUT",
+    writable: { POST: names(create), PATCH: names(patch), PUT: names(put) },
     extraActions: extraActions(doc, found.base, memberKey),
     queryParams: queryParams(doc, collection),
     anyQuery: Object.keys(doc).some((key) => key.startsWith("x-rrf-")),

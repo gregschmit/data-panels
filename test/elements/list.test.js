@@ -196,3 +196,92 @@ test("gives a compact panel a list to sort with", async () => {
   assert.equal(sent(), "GET /api/users?ordering=login")
   assert.equal(cells(rows(panel)[0])[1], "alice1")
 })
+
+test("loads every page of an API that pages its list, to work in the browser", async () => {
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    clientSide: true,
+    fields: ["id", "login"],
+  })
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    [
+      "/api/drf/users/",
+      "/api/drf/users/?page=2",
+      "/api/drf/users/?page=3",
+      "/api/drf/users/?page=4",
+      "/api/drf/users/?page=5",
+      "/api/drf/users/?page=6",
+    ],
+  )
+  assert.equal(rows(panel).length, 57)
+  assert.equal(count(panel), "57 Total")
+
+  await change(panel, panel.querySelector(".dp-search"), "ivan57")
+  assert.equal(rows(panel).length, 0)
+  await change(panel, panel.querySelector(".dp-search"), "carol57")
+  assert.equal(rows(panel).length, 1, "the search reaches the last page")
+})
+
+test("sorts the first load in the browser by a field that only the records name", async () => {
+  const panel = await mount("/api/plain/users?limit=5", {
+    schema: false,
+    clientSide: true,
+    initialSort: "-age",
+  })
+
+  assert.deepEqual(
+    rows(panel).map((row) => row.querySelector("td[data-label=age]").textContent.trim()),
+    ["48", "41", "34", "27", "20"],
+  )
+})
+
+test("applies two filters that the user types one after the other", async () => {
+  const panel = await mount("/api/users", { filterFields: ["login", "name"] })
+  await click(panel, header(panel), "Filter")
+  const [login, name] = panel.querySelectorAll(".dp-filters input")
+  const requests = mock.calls.length
+
+  login.value = "a"
+  login.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(50)
+  name.value = "Alice Kim"
+  name.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+
+  assert.equal(mock.calls.length, requests + 1)
+  assert.equal(sent(), "GET /api/users?login=a&name=Alice+Kim")
+})
+
+test("loads at once when the user completes what they type", async () => {
+  const panel = await mount("/api/users")
+  const search = panel.querySelector(".dp-search")
+  const requests = mock.calls.length
+
+  search.value = "dave"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  search.dispatchEvent(new Event("change", { bubbles: true }))
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?search=dave")
+
+  await wait(350)
+  await settle(panel)
+  assert.equal(mock.calls.length, requests + 1, "and not again after the pause")
+})
+
+test("forgets what the user typed for another source", async () => {
+  const panel = await mount("/api/users")
+  const search = panel.querySelector(".dp-search")
+
+  search.value = "dave"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  panel.src = "/api/teams"
+  await wait(350)
+  await settle(panel)
+
+  assert.equal(sent(), "GET /api/teams")
+  assert.equal(panel.querySelector(".dp-search").value, "")
+  assert.equal(rows(panel).length, 4)
+})

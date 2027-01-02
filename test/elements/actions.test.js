@@ -7,6 +7,7 @@ import {
   change,
   click,
   count,
+  createMockApi,
   header,
   mock,
   mount,
@@ -295,4 +296,62 @@ test("shows what a button does after a long press, and does not do it", async (t
   await settle(panel)
   assert.ok(panel.querySelector(".dp-view-row .dp-show"), "a short press does the action")
   assert.equal(cells(rows(panel)[0])[1], "alice1")
+})
+
+test("offers no write for a record that has no key", async () => {
+  const panel = await mount("/api/plain/users?limit=3", {
+    schema: false,
+    // The records do not have this field.
+    pkField: "uuid",
+    selectable: true,
+    inlineEdit: true,
+    memberActions: [
+      { name: "promote", label: "Promote" },
+      { name: "local", label: "Local", run: ({ record }) => `This is ${record.login}.` },
+    ],
+  })
+  const row = rows(panel)[1]
+
+  assert.equal(button(row, "Edit"), undefined)
+  assert.equal(button(row, "Delete"), undefined)
+  assert.equal(button(row, "Promote"), undefined)
+  assert.ok(row.querySelector("td.dp-select input").disabled)
+  assert.ok(panel.querySelector("th.dp-select input").disabled)
+
+  // What needs no request still works.
+  const requests = mock.calls.length
+  await click(panel, row, "Local")
+  assert.equal(alertText(panel, "success"), "This is bob2.")
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(shown(panel.querySelector(".dp-show dd:nth-of-type(2)")), "bob2")
+  assert.equal(panel.querySelector(".dp-show [data-action^=edit-]"), null)
+  assert.equal(
+    mock.calls.slice(requests).some((call) => call.method !== "GET"),
+    false,
+  )
+})
+
+test("does nothing to a selection that holds a record which refuses", async () => {
+  mock.api = createMockApi()
+  mock.api.users[1]["can_delete?"] = false
+  mock.api.users[2]["can_promote?"] = false
+  const panel = await mount("/api/users", {
+    selectable: true,
+    memberActions: [{ name: "promote", batch: true }],
+  })
+  const batch = () => panel.querySelector(".dp-batch")
+  const requests = mock.calls.length
+
+  await change(panel, panel.querySelector("th.dp-select input"), true)
+  for (const label of ["Delete", "Promote"]) {
+    assert.ok(button(batch(), label).disabled)
+    assert.match(button(batch(), label).title, /do not permit/)
+  }
+  await panel._deleteSelected()
+  await panel._runAction(panel.resource.memberActions[0], panel.selected)
+  assert.equal(mock.calls.length, requests, "not for the other records either")
+
+  await change(panel, rows(panel)[1].querySelector("td.dp-select input"), false)
+  assert.equal(button(batch(), "Delete").disabled, false)
+  assert.ok(button(batch(), "Promote").disabled)
 })

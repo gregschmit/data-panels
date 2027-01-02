@@ -194,7 +194,8 @@ const GENERIC = {
   searchParam: "q",
   errorsKey: "fields",
   endpoints: {
-    update: { method: "PUT" },
+    // The name of a method can be in any case.
+    update: { method: "put" },
     delete: { method: "POST", path: "remove" },
   },
   pagination: {

@@ -60,6 +60,9 @@ const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"]
 // How long to wait for the user to stop typing before a search or a filter is applied.
 const TYPING_MS = 300
 
+// With `clientSide`: how many pages to ask an API for, when it pages its list anyway.
+const MAX_PAGES = 100
+
 let nextId = 1
 
 const SPINNER = html`<svg class="dp-spinner" viewBox="25 25 50 50" role="img" aria-label="Loading">
@@ -237,6 +240,7 @@ export class DataPanel extends LitElement {
     this._formKey = 0
     this._timer = null
     this._typingTimer = null
+    this._pickerTimer = null
     /** The id of the input that gets the focus after the next render. */
     this._focusId = null
     this._observer = null
@@ -280,7 +284,7 @@ export class DataPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback()
     this._stopTimer()
-    clearTimeout(this._typingTimer)
+    this._stopTyping()
     this._observer?.disconnect()
     this._observer = null
     this._stopLongPress?.()
@@ -316,6 +320,7 @@ export class DataPanel extends LitElement {
   async _setup() {
     const setupId = ++this._setupId
     this._stopTimer()
+    this._stopTyping()
     this._ready = false
 
     const config = mergeConfig(defaults, this.config, {
@@ -457,22 +462,19 @@ export class DataPanel extends LitElement {
 
     const setupId = this._setupId
     const requestId = ++this._requestId
+    // A newer request, or a new configuration, makes this response stale.
+    const stale = () => requestId !== this._requestId || setupId !== this._setupId
     if (!quiet) {
       this._busy = true
     }
 
     const state = this._listState()
-    const result = await this._request(collectionUrl(resource), {
-      query: listQuery(resource, state),
-    })
-
-    // A newer request, or a new configuration, makes this response stale.
-    if (requestId !== this._requestId || setupId !== this._setupId) {
+    let list = await this._loadList(resource, state, stale)
+    if (stale()) {
       return
     }
     this._busy = false
 
-    let list = result.ok ? parseList(result.data, resource, state) : { error: result.error }
     if (resource.singular === true && "records" in list) {
       list = { error: "Expected one record, but got a list" }
     } else if (resource.singular === false && "record" in list) {
@@ -495,6 +497,12 @@ export class DataPanel extends LitElement {
     } else if (resource.clientSide) {
       this._isSingular = false
       this._all = list.records
+      if (list.partial) {
+        const message = `Too many records: only the first ${list.records.length} are here.`
+        this._alert = { type: "warning", message }
+      }
+      // The sort order can name a field that only the records make known.
+      this._sample(list.records)
       this._showLocal()
     } else {
       // The last record of the last page is gone: step back, once.
@@ -513,6 +521,49 @@ export class DataPanel extends LitElement {
     this._emit("dp-load", { records: this._records, page: this._page })
   }
 
+  /**
+   * Ask the API for the list. With `clientSide`, an API that pages its list anyway gives the
+   * other pages in more requests.
+   *
+   * @returns {Promise<import("../core/list.js").ListResult & {partial?: boolean}>}
+   */
+  async _loadList(resource, state, stale) {
+    const url = collectionUrl(resource)
+    const query = listQuery(resource, state)
+    const result = await this._request(url, { query })
+    if (!result.ok) {
+      return { error: result.error }
+    }
+
+    const list = parseList(result.data, resource, state)
+    if (!resource.clientSide || !("records" in list)) {
+      return list
+    }
+
+    let { records, page } = list
+    while (page?.hasNext && !stale()) {
+      const number = page.page + 1
+      if (number > MAX_PAGES) {
+        return { records, page: null, partial: true }
+      }
+
+      const more = await this._request(url, {
+        query: [...query, [resource.pagination.params.page, number]],
+      })
+      if (!more.ok) {
+        return { error: more.error }
+      }
+      const next = parseList(more.data, resource, { ...state, page: number })
+      if (!("records" in next) || !next.records.length) {
+        break
+      }
+      records = records.concat(next.records)
+      page = next.page
+    }
+
+    return { records, page: null }
+  }
+
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
   // request.
   _showLocal() {
@@ -520,15 +571,18 @@ export class DataPanel extends LitElement {
     this._show(list.records, list.page)
   }
 
-  _show(records, page) {
-    const before = this._records || []
-
-    // With no schema, the first record gives the types (and the fields, if nothing names them).
+  // With no schema, the first record gives the types (and the fields, if nothing names them).
+  _sample(records) {
     const described = Object.keys(this._schema?.fields || {}).length > 0
     if (!described && !this._sampled && records[0]) {
       this._sampled = true
       this._resource = buildResource(this._config, this._schema, records[0])
     }
+  }
+
+  _show(records, page) {
+    const before = this._records || []
+    this._sample(records)
 
     this._records = records
     this._page = page
@@ -669,17 +723,32 @@ export class DataPanel extends LitElement {
     ;(button || this.querySelector(":scope > .dp-header button"))?.focus()
   }
 
-  // Wait for the user to stop typing, then load the list again from its first page.
-  _whenTypingStops(apply) {
+  _stopTyping() {
     clearTimeout(this._typingTimer)
-    this._typingTimer = setTimeout(() => {
-      apply()
+    clearTimeout(this._pickerTimer)
+    this._typingTimer = null
+    this._pickerTimer = null
+  }
+
+  /**
+   * The search, or a filter, has a new value. While the user types, the list waits for a pause.
+   * A `change` event (the Enter key, or the focus going away) loads it at once.
+   *
+   * @param {boolean} changed  The value is not the one that the panel had.
+   * @param {boolean} typing
+   */
+  _queryChanged(changed, typing) {
+    if (typing && changed) {
+      clearTimeout(this._typingTimer)
+      this._typingTimer = setTimeout(() => this._listChanged(), TYPING_MS)
+    } else if (!typing && (changed || this._typingTimer !== null)) {
       this._listChanged()
-    }, TYPING_MS)
+    }
   }
 
   _listChanged({ keepPage = false } = {}) {
     clearTimeout(this._typingTimer)
+    this._typingTimer = null
     if (!keepPage && (this._wantPage || this._resource.clientSide)) {
       this._wantPage = 1
     }
@@ -715,16 +784,21 @@ export class DataPanel extends LitElement {
     this._listChanged({ keepPage: true })
   }
 
-  _setSearch(text) {
-    if (text === this._search) {
-      return
-    }
+  _setSearch(text, typing = false) {
+    const changed = text !== this._search
     this._search = text
-    this._listChanged()
+    this._queryChanged(changed, typing)
   }
 
-  _setFilter(name, raw) {
+  _setFilter(name, raw, typing = false) {
+    const changed = raw !== (this._filters[name] ?? "")
     this._filters = { ...this._filters, [name]: raw }
+    this._queryChanged(changed, typing)
+  }
+
+  // A record of a list with no primary key has no URL of its own, so the API cannot change it.
+  _reachable(record) {
+    return this._isSingular || !isBlank(record[this._resource.pkField])
   }
 
   // The URL of a record, or of an action on it. A singular resource has one URL for everything.
@@ -907,9 +981,18 @@ export class DataPanel extends LitElement {
     }
   }
 
+  _permitsAll(records, action) {
+    return records.every(
+      (record) => this._reachable(record) && recordPermits(this._resource, record, action),
+    )
+  }
+
   async _deleteSelected() {
     const records = this.selected
-    if (!records.length || !confirm(`Are you sure you want to delete ${records.length} records?`)) {
+    if (!records.length || !this._permitsAll(records, "delete")) {
+      return
+    }
+    if (!confirm(`Are you sure you want to delete ${records.length} records?`)) {
       return
     }
 
@@ -945,6 +1028,10 @@ export class DataPanel extends LitElement {
    * @param {object[]|null} records  The records to act on. Null for an action on the collection.
    */
   async _runAction(action, records = null) {
+    const byRequest = records && !action.run
+    if (byRequest && !this._permitsAll(records, action.name)) {
+      return
+    }
     if (action.confirm && !confirm(action.confirm)) {
       return
     }
@@ -1095,8 +1182,8 @@ export class DataPanel extends LitElement {
   }
 
   searchPicker(field, text) {
-    clearTimeout(this._typingTimer)
-    this._typingTimer = setTimeout(() => {
+    clearTimeout(this._pickerTimer)
+    this._pickerTimer = setTimeout(() => {
       this._loadOptions(field, text.trim())
       this.requestUpdate()
     }, TYPING_MS)
@@ -1293,7 +1380,7 @@ export class DataPanel extends LitElement {
       class=${classes.filter(Boolean).join(" ")}
       data-action=${action ?? nothing}
       data-tip=${iconName ? label : nothing}
-      title=${iconName ? label : nothing}
+      title=${more.title ?? (iconName ? label : nothing)}
       aria-label=${more.ariaLabel ?? nothing}
       aria-pressed=${more.pressed === undefined ? nothing : String(more.pressed)}
       ?disabled=${more.disabled}
@@ -1385,9 +1472,11 @@ export class DataPanel extends LitElement {
 
   // The buttons for a record: the builtin ones that it permits, and the extra ones between them.
   _renderRecordActions(resource, record, key, { show = true } = {}) {
+    const reachable = this._reachable(record)
     const permits = (action) => recordPermits(resource, record, action)
     const extra = this._actionParts(
-      resource.memberActions.filter((action) => permits(action.name)),
+      // An action with code of its own needs no URL.
+      resource.memberActions.filter((action) => permits(action.name) && (reachable || action.run)),
       [record],
     )
     const scope = key === PANEL ? "record" : String(key)
@@ -1404,7 +1493,7 @@ export class DataPanel extends LitElement {
           : nothing
       }
       ${
-        resource.can.update && permits("update")
+        resource.can.update && reachable && permits("update")
           ? this._button({
               label: "Edit",
               icon: "pencil",
@@ -1415,7 +1504,7 @@ export class DataPanel extends LitElement {
       }
       ${extra.inline}
       ${
-        resource.can.delete && permits("delete")
+        resource.can.delete && reachable && permits("delete")
           ? this._button({
               label: "Delete",
               icon: "trash",
@@ -1448,10 +1537,7 @@ export class DataPanel extends LitElement {
                   placeholder="Search"
                   aria-label="Search"
                   .value=${this._search}
-                  @input=${(event) => {
-                    const text = event.target.value
-                    this._whenTypingStops(() => (this._search = text))
-                  }}
+                  @input=${(event) => this._setSearch(event.target.value, true)}
                   @change=${(event) => this._setSearch(event.target.value)}
                 />`
               : nothing
@@ -1543,16 +1629,10 @@ export class DataPanel extends LitElement {
       ${resource.filterFields.map((name) => {
         const field = resource.fields[name]
         const raw = this._filters[name] ?? ""
-        const isText = !field.options && field.type !== "boolean"
 
-        return renderFilter(field, `${this._uid}-filter-${name}`, raw, (value) => {
-          if (isText) {
-            this._whenTypingStops(() => this._setFilter(name, value))
-          } else {
-            this._setFilter(name, value)
-            this._listChanged()
-          }
-        })
+        return renderFilter(field, `${this._uid}-filter-${name}`, raw, (value, typing) =>
+          this._setFilter(name, value, typing),
+        )
       })}
       ${
         filtered
@@ -1586,7 +1666,10 @@ export class DataPanel extends LitElement {
     const view = this._getView(key) || {}
     const fields = resource.showFields.map((name) => resource.fields[name])
     const editable =
-      resource.inlineEdit && resource.can.update && recordPermits(resource, record, "update")
+      resource.inlineEdit &&
+      resource.can.update &&
+      this._reachable(record) &&
+      recordPermits(resource, record, "update")
         ? new Set(formFields(resource, resource.updateFields).map((field) => field.name))
         : new Set()
 
@@ -1622,19 +1705,23 @@ export class DataPanel extends LitElement {
       </dl>
       ${fields
         .filter((field) => field.association?.panel)
-        .map((field) =>
-          // The same configuration object each time, or the nested panel would start again.
-          guard(
-            [resource, record[resource.pkField], field.name],
+        .map((field) => {
+          const config = nestedConfig(resource, field, record)
+          // The panel gets a new configuration, and starts again, only when the values that the
+          // configuration takes from the record change.
+          const values = JSON.stringify([config.src, config.query, config.createValues])
+
+          return guard(
+            [resource, field.name, values],
             () =>
               html`<div class="dp-nested">
                 <data-panel
-                  .config=${nestedConfig(resource, field, record)}
+                  .config=${config}
                   @dp-change=${() => this.refresh({ quiet: true })}
                 ></data-panel>
               </div>`,
-          ),
-        )}`
+          )
+        })}`
   }
 
   _renderInlineForm(resource, record, key, field, view) {
@@ -1699,6 +1786,7 @@ export class DataPanel extends LitElement {
     const colspan = columns.length + 1 + (resource.selectable ? 1 : 0)
     const keyOf = (record, i) => this._keyOf(record, i)
     const keys = this._records.map(keyOf)
+    const choosable = keys.filter((key, i) => this._reachable(this._records[i]))
     const extra = this._actionParts(resource.collectionActions, null)
 
     return html`
@@ -1736,9 +1824,12 @@ export class DataPanel extends LitElement {
                       <input
                         type="checkbox"
                         aria-label="Select all records"
-                        .checked=${keys.length > 0 && keys.every((key) => this._selected.has(key))}
+                        .checked=${
+                          choosable.length > 0 && choosable.every((key) => this._selected.has(key))
+                        }
+                        ?disabled=${!choosable.length}
                         @change=${(event) => {
-                          this._selected = new Set(event.target.checked ? keys : [])
+                          this._selected = new Set(event.target.checked ? choosable : [])
                         }}
                       />
                     </th>`
@@ -1769,6 +1860,11 @@ export class DataPanel extends LitElement {
   _renderBatch(resource) {
     const records = this.selected
     const actions = resource.memberActions.filter((action) => action.batch)
+    // An action is for all of the selected records, or for none.
+    const refused = (name) =>
+      this._permitsAll(records, name)
+        ? {}
+        : { disabled: true, title: "Some of the selected records do not permit this." }
 
     return html`<div class="dp-batch" role="group" aria-label="Selected records">
       <span>${records.length} selected</span>
@@ -1779,6 +1875,7 @@ export class DataPanel extends LitElement {
           action: action.name,
           danger: action.danger,
           onClick: () => this._runAction(action, records),
+          ...refused(action.name),
         }),
       )}
       ${
@@ -1789,6 +1886,7 @@ export class DataPanel extends LitElement {
               action: "delete",
               danger: true,
               onClick: () => this._deleteSelected(),
+              ...refused("delete"),
             })
           : nothing
       }
@@ -1836,6 +1934,7 @@ export class DataPanel extends LitElement {
                   type="checkbox"
                   aria-label="Select record"
                   .checked=${this._selected.has(key)}
+                  ?disabled=${!this._reachable(record)}
                   @change=${toggle}
                 />
               </td>`
