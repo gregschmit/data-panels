@@ -18,7 +18,7 @@ function pad(number) {
  * @returns {Array<string|number>}
  */
 export function associationIds(field, value) {
-  const { pk, many } = field.association
+  const { pk, many } = /** @type {import("./resource.js").Association} */ (field.association)
   const list = many ? (Array.isArray(value) ? value : []) : [value]
 
   return list
@@ -117,8 +117,9 @@ export function fromInput(field, raw, words) {
     return { value: raw === "" ? null : JSON.parse(String(raw)) }
   }
 
-  if (field.options && field.multiple) {
-    return { value: JSON.parse(String(raw || "[]")).map((index) => field.options[index]?.value) }
+  const { options } = field
+  if (options && field.multiple) {
+    return { value: JSON.parse(String(raw || "[]")).map((index) => options[index]?.value) }
   }
 
   if (field.options) {
@@ -325,6 +326,7 @@ function collect(key, value, found) {
  * @returns {FormErrors}
  */
 export function parseErrors(data, baseKeys = [], errorsKey = "errors") {
+  /** @type {FormErrors} */
   const result = { base: [], fields: {} }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return result

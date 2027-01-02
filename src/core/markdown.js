@@ -668,6 +668,7 @@ function unmarked(line) {
  * and not with a block of code.
  */
 function follower() {
+  /** @type {RegExp|null} */
   let closes = null
   // The marks that the line which opened the block of code had.
   let open = { quotes: 0, items: 0 }
@@ -746,7 +747,8 @@ function readTable(lines, start) {
 }
 
 function readList(lines, start, depth) {
-  const first = ITEM.exec(lines[start])
+  // The caller saw that the line starts an item.
+  const first = /** @type {RegExpExecArray} */ (ITEM.exec(lines[start]))
   const kind = listKind(first[2])
   const ordered = /\d/.test(first[2])
   const items = []
@@ -787,7 +789,7 @@ function readList(lines, start, depth) {
     }
     const next = i < lines.length ? ITEM.exec(lines[i]) : null
     // A blank line between two items makes the items paragraphs.
-    loose ||= gap && Boolean(next) && listKind(next[2]) === kind
+    loose ||= gap && next !== null && listKind(next[2]) === kind
 
     const task = TASK.exec(body[0])
     if (task) {

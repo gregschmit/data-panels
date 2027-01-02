@@ -735,6 +735,10 @@ export const DEFAULTS = {
  */
 export const defaults = {}
 
+/**
+ * @param {*} value
+ * @returns {value is Record<string, *>}
+ */
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
@@ -938,7 +942,7 @@ export function mergeConfig(...configs) {
     unknown.forEach((key) => console.warn(`data-panels: unknown option "${key}"`))
 
     return Object.fromEntries(
-      Object.entries(config).filter(([key]) => Object.hasOwn(DEFAULTS, key)),
+      Object.entries(config ?? {}).filter(([key]) => Object.hasOwn(DEFAULTS, key)),
     )
   })
   const merged = { ...DEFAULTS, ...layerConfig(DEFAULTS, ...known) }
@@ -947,7 +951,7 @@ export function mergeConfig(...configs) {
     ...merged.pagination,
     params: { ...merged.pagination.params },
     keys: { ...merged.pagination.keys },
-    pageSize: [].concat(merged.pagination.pageSize ?? []).filter(Boolean),
+    pageSize: /** @type {number[]} */ ([]).concat(merged.pagination.pageSize ?? []).filter(Boolean),
   }
 
   return /** @type {Merged} */ (merged)
@@ -1069,6 +1073,7 @@ function buildAssociation(name, type, found, given, sample) {
   } else if (onlyNested) {
     input = "form"
   }
+  /** @type {NestedWrite|null} */
   let nested = null
   if (input === "form") {
     const own = isObject(given.nested) ? given.nested : {}
@@ -1302,7 +1307,7 @@ export function buildResource(config, schema = null, sample = null) {
     // The API sorts by a value of its own, not by a record of another resource. A key is such
     // a value, when the schema says that the field holds one: a first record can have null
     // where the others have a record, or a list.
-    const keyed = Boolean(association) && !association.many && Boolean(fromSchema.type)
+    const keyed = association !== null && !association.many && Boolean(fromSchema.type)
     const byValue = !nested && (!association || keyed)
     const editable = association
       ? Boolean(
@@ -1381,7 +1386,7 @@ export function buildResource(config, schema = null, sample = null) {
       ...config.endpoints.delete,
       method: upper(config.endpoints.delete.method || "DELETE"),
     },
-    deleteMany: null,
+    deleteMany: /** @type {Resource["endpoints"]["deleteMany"]} */ (null),
   }
   const many = config.endpoints.deleteMany
   const manyMethod = many.method ?? schema?.deleteManyMethod
@@ -1399,7 +1404,7 @@ export function buildResource(config, schema = null, sample = null) {
       .filter((field) => !field.readonly && field.association?.input !== "form")
       .filter((field) => field.association?.param !== field.name)
       .map((field) => field.association?.param)
-      .filter((param) => param in fields),
+      .filter((param) => typeof param === "string" && param in fields),
   )
   // A write can take fewer fields than the others do. A field that the schema does not have
   // comes from the configuration, and stays.
@@ -1415,7 +1420,9 @@ export function buildResource(config, schema = null, sample = null) {
       const association = fields[name].association
       const param = association?.param
       const pair = association && association.input !== "form" && param !== name
-      return taken.includes(pair && Object.hasOwn(schemaFields, param) ? param : name)
+      const keyed = pair && typeof param === "string" && Object.hasOwn(schemaFields, param)
+
+      return taken.includes(keyed ? param : name)
     }
 
     return names.filter((name) => !keys.has(name) && inBody(name))
@@ -1801,7 +1808,7 @@ export function nestedConfig(resource, field, record) {
     inheritedConfig(resource, src),
     { title: field.label },
     registered(resource.resources, src),
-    base,
+    /** @type {Config} */ (base),
     given,
     {
       src,

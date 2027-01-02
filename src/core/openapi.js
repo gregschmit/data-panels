@@ -446,7 +446,7 @@ function resourcesOf(doc) {
       continue
     }
 
-    const param = memberKey.match(memberPattern(base))[1]
+    const param = /** @type {RegExpMatchArray} */ (memberKey.match(memberPattern(base)))[1]
     // The answer for one record can leave out the key that the list gives.
     const schemas = [
       recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get)),
@@ -485,7 +485,9 @@ const pluralsOf = (stem) => [
  * @returns {{key: string, pk: string, many: boolean}|null}
  */
 function keyTarget(doc, name, property, resources) {
-  const many = [].concat(property?.type ?? []).includes("array")
+  /** @type {string[]} */
+  const types = [].concat(property?.type ?? [])
+  const many = types.includes("array")
   const key = many ? unwrap(doc, property.items) : property
   const kind = keyKind(key)
   // A number with a limit is a count or a place in a list, not a key. drf-spectacular gives the
@@ -556,7 +558,7 @@ function collectionPath(paths, src) {
     const tail = segments.slice(i).join("/")
     const candidate = tail ? `/${tail}` : ""
     if (normalized.has(candidate)) {
-      return { key: normalized.get(candidate), base: candidate }
+      return { key: /** @type {string} */ (normalized.get(candidate)), base: candidate }
     }
   }
 
@@ -584,7 +586,9 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   const collection = deref(doc, doc.paths[found.key]) || {}
   const memberKey = Object.keys(doc.paths).find((key) => memberPattern(found.base).test(key))
   const member = memberKey ? deref(doc, doc.paths[memberKey]) || {} : null
-  const memberParam = memberKey ? memberKey.match(memberPattern(found.base))[1] : null
+  const memberParam = memberKey
+    ? /** @type {RegExpMatchArray} */ (memberKey.match(memberPattern(found.base)))[1]
+    : null
 
   // A singular resource does everything on one path.
   const record = member || collection
@@ -693,7 +697,11 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
     const target = keyTarget(doc, name, unwrap(doc, property), resources)
     const stem = target ? stemOf(name, target.many) : name
     // A key with no mark in its name has no other field for its record.
-    const holders = stem === name ? [] : target.many ? pluralsOf(stem) : [stem]
+    if (!target || stem === name) {
+      continue
+    }
+
+    const holders = target.many ? pluralsOf(stem) : [stem]
     const schemaOf = (other) =>
       [read, ...writes].map((body) => body?.properties?.[other]).find(Boolean)
     const holder = holders
@@ -735,7 +743,7 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   const own = Object.keys(doc.paths).every(
     (key) => key.replace(/\/+$/, "") === found.base || key.startsWith(`${found.base}/`),
   )
-  const title = own ? doc.info?.title : humanize(found.base.split("/").at(-1), inflections)
+  const title = own ? doc.info?.title : humanize(found.base.split("/").at(-1) ?? "", inflections)
 
   return {
     title: title || null,
@@ -802,7 +810,7 @@ function extraActions(doc, base, memberKey, inflections) {
     const match = prefixes.find(({ prefix }) => key.startsWith(prefix))
     const name = match ? key.slice(match.prefix.length).replace(/\/+$/, "") : ""
     // One more literal segment only: deeper paths belong to nested resources.
-    if (!name || name.includes("/") || name.includes("{")) {
+    if (!match || !name || name.includes("/") || name.includes("{")) {
       continue
     }
 

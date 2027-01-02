@@ -430,6 +430,7 @@ export function listQuery(resource, state) {
   // can give smaller pages than the panel asks for, so the size that it used counts first.
   const size = state.seenPageSize ?? state.pageSize
   const offset = state.offset ?? (size ? ((state.page || 1) - 1) * size : 0)
+  /** @type {Array<string|number|null|undefined>} */
   let place = [params.page, state.page]
   if (params.cursor) {
     place = [params.cursor, state.cursor]

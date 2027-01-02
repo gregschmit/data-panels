@@ -63,7 +63,7 @@ export function normalizeLive(config) {
     return null
   }
 
-  const messages = [].concat(given.subscribe ?? [])
+  const messages = /** @type {any[]} */ ([]).concat(given.subscribe ?? [])
   const subscribe =
     typeof given.subscribe === "function"
       ? given.subscribe
@@ -75,9 +75,9 @@ export function normalizeLive(config) {
   return {
     url: given.url,
     type: given.type === "sse" ? "sse" : "websocket",
-    protocols: [].concat(given.protocols ?? []),
+    protocols: /** @type {string[]} */ ([]).concat(given.protocols ?? []),
     subscribe,
-    events: [].concat(given.events ?? []),
+    events: /** @type {string[]} */ ([]).concat(given.events ?? []),
     withCredentials: Boolean(given.withCredentials),
     changed: typeof given.changed === "function" ? given.changed : isNews,
   }
@@ -185,15 +185,19 @@ const STABLE_MS = 5000
  *   progress.
  */
 export function watchLive(live, handlers) {
+  /** @type {(() => void)|null} */
   let close = null
-  let timer = null
-  let stable = null
+  // The wait for the next connection, when one is in progress.
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let timer
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let stable
   let failures = 0
   let missed = false
   let stopped = false
 
   const connect = () => {
-    timer = null
+    timer = undefined
     if (stopped) {
       return
     }
@@ -245,7 +249,7 @@ export function watchLive(live, handlers) {
       close?.()
     },
     retry() {
-      if (timer !== null && !stopped) {
+      if (timer !== undefined && !stopped) {
         clearTimeout(timer)
         failures = 0
         connect()

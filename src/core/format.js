@@ -229,7 +229,7 @@ export const INFLECTIONS = {
  * "Last Reviewed On", and `user_id` becomes "User ID".
  *
  * @param {string} name
- * @param {Record<string, string>} [inflections]  The words with a form of their own.
+ * @param {Record<string, string|null>} [inflections]  The words with a form of their own.
  */
 export function humanize(name, inflections = INFLECTIONS) {
   // The form of a word that the table knows, also with a number after it: `oauth2`.
@@ -371,31 +371,36 @@ export function linkUrl(url) {
  * @returns {FileRef[]}
  */
 export function fileRefs(value) {
-  return [].concat(value ?? []).flatMap((item) => {
-    if (typeof item === "string" && item) {
-      return [{ name: lastPart(item), url: item, id: null, type: null }]
-    }
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      return []
-    }
+  /** @type {any[]} */
+  const items = [].concat(value ?? [])
 
-    // A blank text says nothing, as a null does.
-    const said = (value) => (value === "" || value === undefined ? null : value)
-    const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : null)
-    const key = (value) => (typeof value === "number" ? value : text(value))
-    const url = typeof item.url === "string" && item.url ? item.url : null
-    const id = key(item.signed_id) ?? key(item.id)
-    const name = said(item.filename) ?? said(item.name) ?? (url ? lastPart(url) : null)
-    // An object with none of these is no file: an API can give `{}` for no file.
-    if (name === null && url === null && id === null) {
-      return []
-    }
+  return items.flatMap(
+    /** @returns {FileRef[]} */ (item) => {
+      if (typeof item === "string" && item) {
+        return [{ name: lastPart(item), url: item, id: null, type: null }]
+      }
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return []
+      }
 
-    // A file with only a key has the key for its name.
-    const type = text(item.content_type) ?? text(item.contentType)
+      // A blank text says nothing, as a null does.
+      const said = (value) => (value === "" || value === undefined ? null : value)
+      const text = (value) => (typeof value === "string" && value.trim() ? value.trim() : null)
+      const key = (value) => (typeof value === "number" ? value : text(value))
+      const url = typeof item.url === "string" && item.url ? item.url : null
+      const id = key(item.signed_id) ?? key(item.id)
+      const name = said(item.filename) ?? said(item.name) ?? (url ? lastPart(url) : null)
+      // An object with none of these is no file: an API can give `{}` for no file.
+      if (name === null && url === null && id === null) {
+        return []
+      }
 
-    return [{ name: String(name ?? id), url, id, type }]
-  })
+      // A file with only a key has the key for its name.
+      const type = text(item.content_type) ?? text(item.contentType)
+
+      return [{ name: String(name ?? id), url, id, type }]
+    },
+  )
 }
 
 // The ends of the names of the images that a browser shows.
