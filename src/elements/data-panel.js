@@ -1511,10 +1511,14 @@ export class DataPanel extends LitElement {
       state.wide === this.classList.contains("dp-wide") &&
       state.narrow.join() === this._narrow.join()
     const apply = (state) => {
+      const turned = state.compact !== this.classList.contains("dp-compact")
       this.classList.toggle("dp-compact", state.compact)
       this.classList.toggle("dp-wide", state.wide)
       if (state.narrow.join() !== this._narrow.join()) {
         this._narrow = state.narrow
+      }
+      if (turned) {
+        this._moveSearch()
       }
     }
 
@@ -1553,6 +1557,19 @@ export class DataPanel extends LitElement {
     })
     this._observer = observer
     observer.observe(this)
+  }
+
+  // The search box of a narrow panel shows below the buttons, so it is after them in the
+  // document too: the Tab key and a screen reader go in the order that shows. The move makes
+  // a new input, which gets the focus of the old one.
+  _moveSearch() {
+    const box = () => this.querySelector(":scope > .dp-header .dp-search")
+    const old = box()
+    const had = Boolean(old) && focused(this) === old
+    this.requestUpdate()
+    if (had) {
+      this.updateComplete.then(() => box()?.focus())
+    }
   }
 
   _getView(key) {
@@ -3658,29 +3675,31 @@ export class DataPanel extends LitElement {
   _renderHeader(resource, actions) {
     const loaded = this._records !== null
     const filtered = this._filtered()
+    // See `_moveSearch`.
+    const compact = this.classList.contains("dp-compact")
+    const search =
+      loaded && resource.searchable && !this._isSingular
+        ? html`<input
+            type="search"
+            class="dp-search"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="search"
+            placeholder=${this._t("search")}
+            aria-label=${this._t("search")}
+            .value=${this._search}
+            @input=${(event) => this._setSearch(event.target.value, true)}
+            @change=${(event) => this._setSearch(event.target.value)}
+          />`
+        : nothing
 
     return html`<div class="dp-header">
         <span class="dp-title"
           >${resource.title} ${this._busy || this._exporting ? this._spinner() : nothing}</span
         >
         <span class="dp-toolbar">
-          ${
-            loaded && resource.searchable && !this._isSingular
-              ? html`<input
-                  type="search"
-                  class="dp-search"
-                  autocapitalize="off"
-                  autocorrect="off"
-                  spellcheck="false"
-                  enterkeyhint="search"
-                  placeholder=${this._t("search")}
-                  aria-label=${this._t("search")}
-                  .value=${this._search}
-                  @input=${(event) => this._setSearch(event.target.value, true)}
-                  @change=${(event) => this._setSearch(event.target.value)}
-                />`
-              : nothing
-          }
+          ${compact ? nothing : search}
           <span class="dp-buttons">
             ${
               loaded && resource.filterFields.length && !this._isSingular
@@ -3764,6 +3783,7 @@ export class DataPanel extends LitElement {
             }
             ${actions}
           </span>
+          ${compact ? search : nothing}
         </span>
       </div>
       ${this._renderDescription(resource.description)}`

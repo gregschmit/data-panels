@@ -958,7 +958,8 @@ const CSS = `
       white-space: nowrap;
     }
     /* The buttons stay beside the title when they have room there. The search box has a row
-       as wide as the panel, below them. */
+       as wide as the panel, below them. It is after them in the document too; the order is
+       for the moment before the panel moves it there. */
     :scope .dp-toolbar {
       display: contents;
     }

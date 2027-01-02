@@ -1464,6 +1464,28 @@ async function sized(t, width, config) {
   return { panel, resize, observers }
 }
 
+test("has the search box after the buttons of a narrow panel, where it shows", async (t) => {
+  const { panel, resize } = await sized(t, 1200, {})
+  const order = () =>
+    [...header(panel).querySelectorAll(".dp-search, .dp-buttons")].map((node) => node.className)
+  assert.deepEqual(order(), ["dp-search", "dp-buttons"])
+
+  // The user is in the search box when the panel gets narrow.
+  const search = header(panel).querySelector(".dp-search")
+  await change(panel, search, "bob", "input")
+  search.focus()
+  await resize(400)
+  assert.ok(panel.classList.contains("dp-compact"))
+  assert.deepEqual(order(), ["dp-buttons", "dp-search"])
+  const moved = header(panel).querySelector(".dp-search")
+  assert.equal(moved.value, "bob")
+  assert.ok(panel.ownerDocument.activeElement === moved)
+
+  await resize(1200)
+  assert.deepEqual(order(), ["dp-search", "dp-buttons"])
+  assert.equal(header(panel).querySelector(".dp-search").value, "bob")
+})
+
 test("leaves out the columns that the page names when the panel is too narrow for them", async (t) => {
   const config = {
     fields: ["id", "login", "name", "age"],
