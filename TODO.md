@@ -30,10 +30,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Scopes: pills above the table, as Active Admin has them. A scope sets the `scope`
-      parameter of the request, or one or more filters, and the panel then hides those
-      filters. Scopes come in groups: the scopes of one group exclude each other, or the user
-      can choose more than one of them, and the groups go together in one request.
+- [ ] A count of the records in each scope, as Active Admin shows: from a key of the
+      response, or from a request for each scope.
 - [ ] A summary row at the bottom of the table: sums, counts, averages and the like, for any
       column, as the developer defines them. A value comes from the records of the page, or
       from all the records: a key of the paged response, or an endpoint of its own. With

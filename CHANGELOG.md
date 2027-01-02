@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `scopes` gives the list a bar of buttons above the records, as Active Admin has them. A
+  scope sends its name in the `scope` parameter (`scopeParam`), or it sets filters, and the
+  user then gets no filter of those fields. Scopes come in groups: the user chooses one scope
+  of a group, or with `multiple` any number, and the groups go together in one request. The
+  address of the page keeps the scopes with `urlState`.
 - The keys of `words` are the English texts, as gettext has them: `{ "No records.": "…" }`, not
   `{ noRecords: "…" }`. An entry with a key of 0.1.0 changes nothing, so give each entry its
   English text: the tables of `data-panels/words` have them all. A message with a count has

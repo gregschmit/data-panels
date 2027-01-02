@@ -4,6 +4,8 @@ import { formatValue, isBlank, optionIndex } from "./format.js"
 import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
+/** @typedef {import("./resource.js").Resource} Resource */
+/** @typedef {import("./resource.js").ScopeGroup} ScopeGroup */
 
 /**
  * One column of the sort order.
@@ -62,6 +64,8 @@ export function cycleSort(keys, field) {
  * @property {string} [search]
  * @property {Record<string, string>} [filters]  What the user put into each filter input, by
  *   field name.
+ * @property {Record<string, string[]>} [scopes]  The names of the scopes that the user chose,
+ *   by the key of their group. A group with no entry has the scopes that it starts with.
  * @property {number|null} [seenPageSize]  The size of a full page in an earlier response.
  * @property {number} [offset]  For an API that pages by an offset: the place of the first
  *   record, when the sizes of the pages before do not give it.
@@ -250,6 +254,95 @@ function rangeEnds(field, raw) {
   })
 }
 
+/**
+ * The scopes of a group that are on, in the order of the group.
+ *
+ * @param {ScopeGroup} group
+ * @param {string[]|null|undefined} names  What the state of the list, or the address of the
+ *   page, has for the group.
+ * @returns {string[]}
+ */
+export function scopeNames(group, names) {
+  if (!Array.isArray(names)) {
+    return group.initial
+  }
+
+  const on = group.scopes.map((scope) => scope.name).filter((name) => names.includes(name))
+  if (group.multiple) {
+    return on
+  }
+
+  // One scope at a time. A group with no choice for all the records always has one on.
+  return on.length || group.all !== null ? on.slice(0, 1) : group.initial
+}
+
+// The value of a scope's filter, as the panel keeps the value of a filter input. Null: the
+// field has no such choice.
+function scopeRaw(field, value) {
+  if (field.filter === "range") {
+    const [from, to] = Array.isArray(value) ? value : splitRange(value)
+
+    return joinRange(String(from ?? ""), String(to ?? ""))
+  }
+  if (field.options) {
+    const index = field.options.findIndex((option) => String(option.value) === String(value))
+
+    return index < 0 ? null : String(index)
+  }
+
+  return String(value)
+}
+
+/**
+ * What the scopes that are on ask for.
+ *
+ * @param {Resource} resource
+ * @param {ListState} state
+ * @returns {{filters: Record<string, string>, query: Array<[string, *]>}}  The filters by
+ *   field, as the panel keeps the value of a filter input. And the parameters that only the
+ *   API can read: the names of the scopes, and the filters that are of no field.
+ */
+export function scopeParts(resource, state) {
+  /** @type {Record<string, string>} */
+  const filters = {}
+  /** @type {Map<string, string[]>} */
+  const named = new Map()
+  const plain = new Map()
+  for (const group of resource.scopes) {
+    const names = scopeNames(group, state.scopes?.[group.key])
+    for (const scope of group.scopes.filter((scope) => names.includes(scope.name))) {
+      if (!scope.filters) {
+        // The scopes of one parameter go together, as `staff,enabled`.
+        named.set(group.param, [...(named.get(group.param) ?? []), scope.name])
+        continue
+      }
+
+      for (const [name, value] of Object.entries(scope.filters)) {
+        const field = resource.fields[name]
+        const raw = field && !isBlank(value) ? scopeRaw(field, value) : null
+        if (raw === null) {
+          plain.set(field?.filterParam ?? name, value)
+        } else {
+          filters[name] = raw
+        }
+      }
+    }
+  }
+
+  /** @type {Array<[string, *]>} */
+  const query = [...named].map(([param, names]) => [param, names.join(",")])
+
+  return { filters, query: [...query, ...plain] }
+}
+
+// The filters that count: those of the user, then those of the scopes that are on.
+function activeFilters(resource, state, scoped) {
+  return [
+    ...resource.filterFields.map((name) => [name, state.filters?.[name]]),
+    ...Object.entries(scoped),
+  ].filter(([, raw]) => !isBlank(raw))
+}
+
 // Put lists of query parameters together. A later list replaces the keys that it sets.
 function mergePairs(...lists) {
   let result = []
@@ -264,28 +357,27 @@ function mergePairs(...lists) {
 
 /**
  * The query parameters of a list request: those of `src`, then those of the panel's state, then
- * the `query` option. With `clientSide` the state stays in the browser.
+ * the `query` option. With `clientSide` the state stays in the browser, but for the scopes that
+ * only the API can read.
  *
- * @param {import("./resource.js").Resource} resource
+ * @param {Resource} resource
  * @param {ListState} state
  * @returns {Array<[string, *]>}
  */
 export function listQuery(resource, state) {
   const { params } = resource.pagination
-  const filters = resource.filterFields
-    .filter((name) => !isBlank(state.filters?.[name]))
-    .flatMap((name) => {
-      const field = resource.fields[name]
-      const raw = state.filters[name]
-      if (field.filter === "range") {
-        const ends = rangeEnds(field, raw)
-        // A range has a parameter for each of its ends.
-        const params = /** @type {string[]} */ (field.filterParam)
-        return params.map((param, i) => [param, ends[i]])
-      }
+  const scoped = scopeParts(resource, state)
+  const filters = activeFilters(resource, state, scoped.filters).flatMap(([name, raw]) => {
+    const field = resource.fields[name]
+    if (field.filter === "range") {
+      const ends = rangeEnds(field, raw)
+      // A range has a parameter for each of its ends.
+      const params = /** @type {string[]} */ (field.filterParam)
+      return params.map((param, i) => [param, ends[i]])
+    }
 
-      return [[field.filterParam ?? name, filterValue(field, raw)]]
-    })
+    return [[field.filterParam ?? name, filterValue(field, raw)]]
+  })
 
   // An API can take the sort order in a form of its own.
   const sort =
@@ -305,11 +397,12 @@ export function listQuery(resource, state) {
   }
 
   const own = resource.clientSide
-    ? []
+    ? scoped.query
     : [
         ...sort,
         [resource.searchParam, resource.searchable ? state.search : ""],
         ...filters,
+        ...scoped.query,
         place,
         [params.pageSize, state.pageSize],
       ]
@@ -407,7 +500,7 @@ function dig(object, path) {
  * resource) one record.
  *
  * @param {*} payload
- * @param {import("./resource.js").Resource} resource
+ * @param {Resource} resource
  * @param {ListState} state  What was requested.
  * @returns {ListResult}
  */
@@ -549,7 +642,7 @@ function matchesFilter(field, value, raw, resource) {
  * Do in the browser what a server does for a list request: search, filter, sort and page.
  *
  * @param {object[]} all  Every record of the resource.
- * @param {import("./resource.js").Resource} resource
+ * @param {Resource} resource
  * @param {ListState} state
  * @returns {{records: object[], page: PageInfo|null}}
  */
@@ -566,13 +659,10 @@ export function localList(all, resource, state) {
     )
   }
 
-  for (const name of resource.filterFields) {
-    const raw = state.filters?.[name]
-    if (!isBlank(raw)) {
-      records = records.filter((record) =>
-        matchesFilter(resource.fields[name], record[name], raw, resource),
-      )
-    }
+  for (const [name, raw] of activeFilters(resource, state, scopeParts(resource, state).filters)) {
+    records = records.filter((record) =>
+      matchesFilter(resource.fields[name], record[name], raw, resource),
+    )
   }
 
   const sort = state.sort.filter((key) => resource.fields[key.field])

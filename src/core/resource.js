@@ -225,6 +225,54 @@ import { phrase } from "./words.js"
  */
 
 /**
+ * A part of the records that the user can choose with one press, such as "Staff".
+ *
+ * @typedef {object} ScopeConfig
+ * @property {string} name  What the scope parameter gets, and the name of the scope in the
+ *   address of the page.
+ * @property {string} [label]  Default: made from the name.
+ * @property {Record<string, *>} [filters]  The filters that the scope sets, by field, with
+ *   values as the API takes them. A range takes `[from, to]`. A name that is no field is a
+ *   query parameter. A scope with filters sends no scope parameter, and the user gets no
+ *   filter of these fields.
+ */
+
+/**
+ * Scopes that go together. The user chooses one of them, or with `multiple` any number.
+ *
+ * @typedef {object} ScopeGroupConfig
+ * @property {Array<string|ScopeConfig>} scopes  A text is the name of a scope.
+ * @property {string} [name]  The name of the group in the address of the page.
+ * @property {string} [label]  Shows before the scopes.
+ * @property {boolean} [multiple]  The user can choose more than one scope.
+ * @property {boolean|string} [all]  The choice that takes every scope off. A text gives its
+ *   words. False: the group has no such choice, and without `multiple` one scope is always on.
+ *   Default: true without `multiple`.
+ * @property {string} [param]  The query parameter of the scopes that have no filters.
+ *   Default: the `scopeParam` option.
+ * @property {string|string[]} [default]  The scopes that are on at the start.
+ */
+
+/**
+ * @typedef {object} Scope
+ * @property {string} name
+ * @property {string} label
+ * @property {Record<string, *>|null} filters  As the page gave them. Null: the scope sends
+ *   its name.
+ */
+
+/**
+ * @typedef {object} ScopeGroup
+ * @property {string} key  Names the group in the state of the list, and in the address.
+ * @property {string} label
+ * @property {boolean} multiple
+ * @property {string|null} all  The words of the choice that takes every scope off.
+ * @property {string} param
+ * @property {string[]} initial  The names of the scopes that are on at the start.
+ * @property {Scope[]} scopes
+ */
+
+/**
  * Everything the developer can set. Unknown keys are reported with a console warning.
  */
 export const DEFAULTS = {
@@ -524,6 +572,15 @@ export const DEFAULTS = {
    * @type {number|false}
    */
   frequentFilters: 3,
+  /**
+   * Parts of the records that the user chooses with one press each: a list of scopes (one
+   * group), or a list of groups. See `ScopeConfig` and `ScopeGroupConfig`.
+   *
+   * @type {Array<string|ScopeConfig|ScopeGroupConfig>|null}
+   */
+  scopes: null,
+  /** The parameter that takes the names of the scopes: `staff`, or `staff,enabled`. */
+  scopeParam: "scope",
 
   pagination: {
     /**
@@ -1007,12 +1064,69 @@ function mergeActions(configured, discovered) {
   ].filter((action) => !action.hidden)
 }
 
+// The groups of scopes. A list with no group in it is one group. In a list that has a group,
+// the scopes that are in no group make one, at the place of the first of them.
+function buildScopes(config, inflections) {
+  const given = Array.isArray(config.scopes) ? config.scopes : []
+  const isGroup = (entry) => isObject(entry) && Array.isArray(entry.scopes)
+  const loose = given.filter((entry) => !isGroup(entry))
+  const groups = given
+    .filter((entry, i) => isGroup(entry) || i === given.indexOf(loose[0]))
+    .map((entry) => (isGroup(entry) ? entry : { scopes: loose }))
+
+  const keys = new Set()
+  return groups.flatMap((group, i) => {
+    const names = new Set()
+    const scopes = group.scopes
+      .map((scope) => (isObject(scope) ? scope : { name: scope }))
+      // A name is what tells the scopes of a group apart.
+      .filter(({ name }) => {
+        const fresh = typeof name === "string" && name !== "" && !names.has(name)
+        names.add(name)
+        return fresh
+      })
+      .map((scope) => ({
+        name: scope.name,
+        label: String(scope.label ?? humanize(scope.name, inflections)),
+        filters: isObject(scope.filters) ? scope.filters : null,
+      }))
+    if (!scopes.length) {
+      return []
+    }
+
+    // A group with no name goes by its place. The first is `scope` in the address of the page.
+    let key = typeof group.name === "string" ? group.name : i ? String(i) : ""
+    while (keys.has(key)) {
+      key += "_"
+    }
+    keys.add(key)
+
+    const multiple = Boolean(group.multiple)
+    const everything = group.all ?? !multiple
+    const all = everything === true ? phrase(config.words, "All") : everything || null
+    const wanted = [].concat(group.default ?? [])
+    const initial = scopes.map((scope) => scope.name).filter((name) => wanted.includes(name))
+    // With no choice for all the records, one scope is on.
+    const one = initial.length || all !== null ? initial.slice(0, 1) : [scopes[0].name]
+
+    return {
+      key,
+      label: String(group.label ?? ""),
+      multiple,
+      all: all === null ? null : String(all),
+      param: String(group.param ?? config.scopeParam),
+      initial: multiple ? initial : one,
+      scopes,
+    }
+  })
+}
+
 /**
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
- *   |"createFields"|"updateFields"|"filterFields"|"sortable"|"searchable"|"live"|"locale"
- *   |"endpoints"> & {
+ *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"sortable"|"searchable"|"live"
+ *   |"locale"|"endpoints"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -1028,6 +1142,7 @@ function mergeActions(configured, discovered) {
  *   createFields: FieldList,
  *   updateFields: FieldList,
  *   filterFields: string[],
+ *   scopes: ScopeGroup[],
  *   sortable: boolean,
  *   searchable: boolean,
  *   live: import("./live.js").Live|null,
@@ -1236,6 +1351,11 @@ export function buildResource(config, schema = null, sample = null) {
         // The two ends of a range are of no use to a field that takes one value.
         (fields[name].filter === "range" && rangeParams(name, params)),
     )
+  const scopes = buildScopes(config, inflections)
+  // A scope sets the filters that it names: a filter of the user would go against it.
+  const scoped = new Set(
+    scopes.flatMap((group) => group.scopes.flatMap((scope) => Object.keys(scope.filters ?? {}))),
+  )
 
   return {
     ...config,
@@ -1264,7 +1384,8 @@ export function buildResource(config, schema = null, sample = null) {
     showFields: lists.showFields || readable,
     createFields: lists.createFields || takenBy(endpoints.create.method),
     updateFields: lists.updateFields || takenBy(endpoints.update.method),
-    filterFields: filterFields.filter((name) => name in fields),
+    filterFields: filterFields.filter((name) => name in fields && !scoped.has(name)),
+    scopes,
     sortable: canSort,
     searchable:
       config.searchable ??
@@ -1540,6 +1661,7 @@ export function inheritedConfig(resource, src) {
     actionPermissionField: resource.actionPermissionField,
     sortParam: resource.sortParam,
     searchParam: resource.searchParam,
+    scopeParam: resource.scopeParam,
     pagination: {
       params: resource.givenPageParams ?? resource.pagination.params,
       keys: resource.pagination.keys,

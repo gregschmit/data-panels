@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scopes: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Scopes</h1>
+
+      <p class="demo-lead">
+        A scope is a part of the records that the user chooses with one press. The scopes show as a
+        bar of buttons above the records. A scope sends its name to the API, or it sets filters.
+      </p>
+
+      <h2>Scopes that the API knows by name</h2>
+      <p>
+        A scope with no filters sends its name in the <code>scope</code> parameter:
+        <code>?scope=admins</code>. <code>scopeParam</code> gives the parameter another name.
+      </p>
+      <data-panel id="named"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#named").config = {
+          src: "/api/users",
+          scopes: ["admins", "online", { name: "seniors", label: "50 and over" }],
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Scopes that set filters</h2>
+      <p>
+        A scope with <code>filters</code> sets them, and sends no name. The user gets no filter of
+        these fields: the Filters button of this panel offers only the manager. A range takes
+        <code>[from, to]</code>.
+      </p>
+      <data-panel id="filters"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#filters").config = {
+          src: "/api/users",
+          scopes: [
+            { name: "admins", filters: { is_admin: true } },
+            { name: "busy", filters: { status: "busy" } },
+            { name: "thirties", label: "In their thirties", filters: { age: [30, 39] } },
+            { name: "busy_admins", filters: { is_admin: true, status: "busy" } },
+          ],
+          filterFields: ["status", "is_admin", "age", "manager"],
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Groups of scopes</h2>
+      <p>
+        An entry with a list of <code>scopes</code> is a group. The user chooses one scope of a
+        group, or with <code>multiple</code> any number of them. The scopes of all the groups go
+        into one request: <code>?scope=admins,online,seniors</code>.
+      </p>
+      <data-panel id="groups"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#groups").config = {
+          src: "/api/users",
+          scopes: [
+            { name: "role", label: "Role", scopes: ["admins"], all: "Everyone" },
+            {
+              name: "more",
+              label: "Only",
+              multiple: true,
+              scopes: ["online", { name: "seniors", label: "50 and over" }, "rich"],
+            },
+          ],
+          listFields: ["login", "name", "age", "balance", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>A scope at the start, and a group with no "All"</h2>
+      <p>
+        <code>default</code> names the scopes that are on at the start. With
+        <code>all: false</code> the group has no choice for all the records, and one scope is always
+        on. A group can have a parameter of its own.
+      </p>
+      <data-panel id="start"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#start").config = {
+          src: "/api/users",
+          scopes: [
+            { name: "list", scopes: ["admins", "rich", "seniors"], default: "seniors" },
+            {
+              name: "status",
+              all: false,
+              default: "offline",
+              scopes: [
+                { name: "online", filters: { status: "online" } },
+                { name: "offline", filters: { status: "offline" } },
+                { name: "busy", filters: { status: "busy" } },
+              ],
+            },
+          ],
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>In the browser</h2>
+      <p>
+        With <code>clientSide</code>, the filters of a scope work in the browser, with no request. A
+        scope that only the API knows (here <code>rich</code>) loads the list again.
+      </p>
+      <data-panel id="browser"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#browser").config = {
+          src: "/api/plain/users",
+          schema: false,
+          clientSide: true,
+          fields: ["id", "login", "name", "is_admin", "age", "balance", "status"],
+          scopes: [
+            {
+              multiple: true,
+              scopes: [
+                { name: "admins", filters: { is_admin: true } },
+                { name: "twenties", label: "In their twenties", filters: { age: [20, 29] } },
+                "rich",
+              ],
+            },
+          ],
+          pagination: { pageSize: [5, 10, 25] },
+        }
+      </script>
+
+      <h2>The scopes in the address</h2>
+      <p>
+        With <code>urlState</code>, the address of the page keeps the scopes that are on. Choose a
+        scope, then load the page again.
+      </p>
+      <data-panel id="address"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#address").config = {
+          src: "/api/users",
+          // The name of this panel in the address: `?people.scope=admins`.
+          urlState: "people",
+          scopes: ["admins", "online", "seniors"],
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+    </main>
+  </body>
+</html>

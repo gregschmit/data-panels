@@ -17,6 +17,8 @@ export default {
   "Export": "エクスポート",
   "Filters": "フィルター",
   "Filters (on)": "フィルター（適用中）",
+  "Scopes": "スコープ",
+  "All": "すべて",
   "Help": "ヘルプ",
   "Pause": "一時停止",
   "Resume": "再開",

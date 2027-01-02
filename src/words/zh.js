@@ -18,6 +18,8 @@ export default {
   "Export": "导出",
   "Filters": "筛选",
   "Filters (on)": "筛选（已启用）",
+  "Scopes": "范围",
+  "All": "全部",
   "Help": "帮助",
   "Pause": "暂停",
   "Resume": "继续",

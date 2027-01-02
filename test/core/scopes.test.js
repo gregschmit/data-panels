@@ -1,0 +1,311 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { listQuery, localList, scopeNames, scopeParts } from "../../src/core/list.js"
+import { buildResource, inheritedConfig, mergeConfig } from "../../src/core/resource.js"
+
+const state = { sort: [], page: null, pageSize: null }
+const build = (config, sample = null) =>
+  buildResource(mergeConfig({ src: "/api/users", ...config }), null, sample)
+
+test("makes one group of a list of scopes", () => {
+  const [group, ...rest] = build({
+    scopes: ["staff", { name: "rxg_admins", label: "rXg Admins" }, { name: "on", filters: {} }],
+  }).scopes
+
+  assert.deepEqual(rest, [])
+  assert.deepEqual(group, {
+    key: "",
+    label: "",
+    multiple: false,
+    all: "All",
+    param: "scope",
+    initial: [],
+    scopes: [
+      { name: "staff", label: "Staff", filters: null },
+      { name: "rxg_admins", label: "rXg Admins", filters: null },
+      { name: "on", label: "On", filters: {} },
+    ],
+  })
+  assert.deepEqual(build({}).scopes, [])
+  assert.deepEqual(build({ scopes: [] }).scopes, [])
+})
+
+test("takes the groups of scopes with their own options", () => {
+  const groups = build({
+    scopeParam: "only",
+    words: { All: "Alle" },
+    scopes: [
+      { name: "kind", label: "Kind", scopes: ["staff", "support"], default: "support" },
+      { scopes: ["enabled", "recent"], multiple: true, param: "state", default: ["recent", "x"] },
+      { name: "age", scopes: ["old", "new"], all: "Any age" },
+      { scopes: ["a", "b"], all: false },
+      { scopes: ["c", "d"], multiple: true, all: true },
+    ],
+  }).scopes
+
+  assert.deepEqual(
+    groups.map(({ scopes, ...group }) => group),
+    [
+      {
+        key: "kind",
+        label: "Kind",
+        multiple: false,
+        all: "Alle",
+        param: "only",
+        initial: ["support"],
+      },
+      { key: "1", label: "", multiple: true, all: null, param: "state", initial: ["recent"] },
+      { key: "age", label: "", multiple: false, all: "Any age", param: "only", initial: [] },
+      // With no choice for all the records, the first scope is on.
+      { key: "3", label: "", multiple: false, all: null, param: "only", initial: ["a"] },
+      { key: "4", label: "", multiple: true, all: "Alle", param: "only", initial: [] },
+    ],
+  )
+})
+
+test("puts the scopes that are in no group into one, at the place of the first", () => {
+  const groups = build({
+    scopes: [{ scopes: ["a"] }, "staff", { scopes: ["b"], name: "later" }, "support"],
+  }).scopes
+
+  assert.deepEqual(
+    groups.map((group) => [group.key, group.scopes.map((scope) => scope.name)]),
+    [
+      ["", ["a"]],
+      ["1", ["staff", "support"]],
+      ["later", ["b"]],
+    ],
+  )
+})
+
+test("leaves out a scope with no name, a second scope of one name, and an empty group", () => {
+  const groups = build({
+    scopes: [
+      { scopes: [] },
+      { name: "one", scopes: ["a", { name: "a", label: "Again" }, "", null, { label: "None" }, 3] },
+      { name: "one", scopes: ["b"] },
+    ],
+  }).scopes
+
+  assert.deepEqual(
+    groups.map((group) => [group.key, group.scopes.map((scope) => scope.label)]),
+    [
+      ["one", ["A"]],
+      // Two groups do not share a key: a choice in one is not a choice in the other.
+      ["one_", ["B"]],
+    ],
+  )
+})
+
+test("tells the scopes of a group that are on", () => {
+  const [one, many, must] = build({
+    scopes: [
+      { scopes: ["a", "b", "c"], default: "b" },
+      { scopes: ["a", "b", "c"], multiple: true, default: ["a", "c"] },
+      { scopes: ["a", "b", "c"], all: false, default: "c" },
+    ],
+  }).scopes
+
+  assert.deepEqual(scopeNames(one, undefined), ["b"])
+  assert.deepEqual(scopeNames(one, []), [])
+  assert.deepEqual(scopeNames(one, ["c", "a"]), ["a"], "one scope at a time")
+  assert.deepEqual(scopeNames(one, ["x"]), [], "a name that the group does not have")
+
+  assert.deepEqual(scopeNames(many, null), ["a", "c"])
+  assert.deepEqual(scopeNames(many, ["c", "x", "b"]), ["b", "c"], "in the order of the group")
+  assert.deepEqual(scopeNames(many, []), [])
+
+  assert.deepEqual(scopeNames(must, ["a"]), ["a"])
+  // One scope is always on: with no good name, the one of the start.
+  assert.deepEqual(scopeNames(must, []), ["c"])
+  assert.deepEqual(scopeNames(must, ["x"]), ["c"])
+})
+
+test("sends the names of the scopes that are on in the parameter of their group", () => {
+  const resource = build({
+    scopes: [
+      { name: "kind", scopes: ["staff", "support"] },
+      { name: "state", scopes: ["enabled", "recent", "vip"], multiple: true },
+      { name: "age", scopes: ["old"], param: "age_group" },
+    ],
+  })
+  const query = (scopes) => listQuery(resource, { ...state, scopes })
+
+  assert.deepEqual(query({}), [])
+  assert.deepEqual(query({ kind: ["staff"] }), [["scope", "staff"]])
+  // The groups of one parameter go together.
+  assert.deepEqual(query({ kind: ["support"], state: ["vip", "enabled"], age: ["old"] }), [
+    ["scope", "support,enabled,vip"],
+    ["age_group", "old"],
+  ])
+})
+
+test("starts with the scopes that the groups name", () => {
+  const resource = build({
+    scopes: [
+      { name: "kind", scopes: ["staff", "support"], default: "support" },
+      { name: "state", scopes: ["enabled"], all: false, param: "state" },
+    ],
+  })
+
+  assert.deepEqual(listQuery(resource, state), [
+    ["scope", "support"],
+    ["state", "enabled"],
+  ])
+  assert.deepEqual(listQuery(resource, { ...state, scopes: { kind: [] } }), [["state", "enabled"]])
+})
+
+test("sets the filters of a scope, and leaves them out of the filters of the user", () => {
+  const resource = build({
+    searchable: true,
+    filterFields: ["status", "name", "age", "team"],
+    fieldConfig: {
+      status: {
+        options: [
+          { value: "on", label: "Online" },
+          { value: "off", label: "Offline" },
+        ],
+      },
+      name: { filterParam: "name_cont" },
+      age: { type: "integer", filter: "range" },
+      admin: { type: "boolean" },
+      team: {},
+    },
+    scopes: [
+      { name: "online", filters: { status: "on" } },
+      { name: "adults", filters: { age: [18, null], admin: true } },
+      { name: "thirty", filters: { age: "30..39", plan: "pro", "tag[]": ["a", "b"] } },
+    ],
+  })
+  const query = (names, filters = {}) =>
+    listQuery(resource, { ...state, filters, scopes: { "": names } })
+
+  assert.deepEqual(resource.filterFields, ["name", "team"])
+  assert.deepEqual(query(["online"]), [["status", "on"]])
+  assert.deepEqual(query(["adults"]), [
+    ["age_gte", "18"],
+    ["admin", "true"],
+  ])
+  // A name that is no field is a parameter, with the value as the page gave it.
+  assert.deepEqual(query(["thirty"]), [
+    ["age_gte", "30"],
+    ["age_lte", "39"],
+    ["plan", "pro"],
+    ["tag[]", ["a", "b"]],
+  ])
+  // The filter of a scope wins over what the state has for its field.
+  assert.deepEqual(query(["online"], { status: "1", name: "bo" }), [
+    ["name_cont", "bo"],
+    ["status", "on"],
+  ])
+  assert.deepEqual(query([], { status: "1", name: "bo" }), [["name_cont", "bo"]])
+})
+
+test("sends a choice that the field does not list as the page gave it", () => {
+  const resource = build({
+    fieldConfig: { status: { options: [{ value: "on", label: "Online" }], filterParam: "state" } },
+    scopes: [
+      { name: "gone", filters: { status: "archived" } },
+      // The value of a choice, not its place in the list.
+      { name: "first", filters: { status: "0" } },
+      { name: "none", filters: { status: null, name: "" } },
+    ],
+  })
+  const query = (name) => listQuery(resource, { ...state, scopes: { "": [name] } })
+
+  assert.deepEqual(query("gone"), [["state", "archived"]])
+  assert.deepEqual(query("first"), [["state", "0"]])
+  assert.deepEqual(query("none"), [], "a blank value sets no filter")
+})
+
+test("lets the later of two scopes set a filter that both name", () => {
+  const resource = build({
+    fieldConfig: { role: {} },
+    scopes: [
+      { scopes: [{ name: "staff", filters: { role: "staff", plan: "free" } }] },
+      { scopes: [{ name: "admin", filters: { role: "admin", plan: "pro" } }] },
+    ],
+  })
+
+  assert.deepEqual(listQuery(resource, { ...state, scopes: { "": ["staff"], 1: ["admin"] } }), [
+    ["role", "admin"],
+    ["plan", "pro"],
+  ])
+})
+
+test("applies the filters of a scope in the browser, and sends the rest to the API", () => {
+  const all = [
+    { id: 1, name: "Bob", age: 30, admin: false, status: "on" },
+    { id: 2, name: "alice", age: 4, admin: true, status: "off" },
+    { id: 3, name: "Carol", age: 41, admin: true, status: "on" },
+  ]
+  const resource = build(
+    {
+      clientSide: true,
+      fieldConfig: { status: { options: [{ value: "on", label: "Online" }, { value: "off" }] } },
+      scopes: [
+        {
+          name: "list",
+          multiple: true,
+          scopes: [
+            { name: "admins", filters: { admin: true } },
+            { name: "online", filters: { status: "on" } },
+            { name: "adults", filters: { age: [18, null] } },
+            { name: "pro", filters: { plan: "pro" } },
+            "staff",
+          ],
+        },
+      ],
+    },
+    all[0],
+  )
+  const found = (names) => {
+    const scoped = { ...state, scopes: { list: names } }
+
+    return [
+      localList(all, resource, scoped).records.map((record) => record.id),
+      listQuery(resource, scoped),
+    ]
+  }
+
+  assert.deepEqual(found([]), [[1, 2, 3], []])
+  assert.deepEqual(found(["admins"]), [[2, 3], []])
+  assert.deepEqual(found(["online"]), [[1, 3], []])
+  assert.deepEqual(found(["admins", "online", "adults"]), [[3], []])
+  // Only the API knows a scope by its name, and a filter of no field.
+  assert.deepEqual(found(["adults", "pro", "staff"]), [
+    [1, 3],
+    [
+      ["scope", "staff"],
+      ["plan", "pro"],
+    ],
+  ])
+  assert.deepEqual(scopeParts(resource, { ...state, scopes: { list: ["adults", "staff"] } }), {
+    filters: { age: "18.." },
+    query: [["scope", "staff"]],
+  })
+})
+
+test("lets the `query` option win over a scope, and a scope over the address of `src`", () => {
+  const resource = build({
+    src: "/api/users?scope=first&plan=free",
+    query: { plan: "team" },
+    scopes: ["staff", { name: "pro", filters: { plan: "pro" } }],
+  })
+
+  assert.deepEqual(listQuery(resource, state), [
+    ["scope", "first"],
+    ["plan", "team"],
+  ])
+  assert.deepEqual(listQuery(resource, { ...state, scopes: { "": ["staff"] } }), [
+    ["scope", "staff"],
+    ["plan", "team"],
+  ])
+})
+
+test("gives the parameter of the scopes to a nested panel", () => {
+  const resource = build({ scopeParam: "only" })
+
+  assert.equal(inheritedConfig(resource, "/api/teams").scopeParam, "only")
+})

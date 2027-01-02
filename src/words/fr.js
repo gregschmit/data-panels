@@ -20,6 +20,8 @@ export default {
   "Export": "Exporter",
   "Filters": "Filtres",
   "Filters (on)": "Filtres (actifs)",
+  "Scopes": "Périmètres",
+  "All": "Tous",
   "Help": "Aide",
   "Pause": "Pause",
   "Resume": "Reprendre",

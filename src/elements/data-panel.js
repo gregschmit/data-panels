@@ -29,6 +29,8 @@ import {
   pageWindow,
   parseList,
   parseSort,
+  scopeNames,
+  scopeParts,
 } from "../core/list.js"
 import { toCsv } from "../core/csv.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
@@ -343,6 +345,7 @@ export class DataPanel extends LitElement {
     _search: { state: true },
     _filters: { state: true },
     _filtersOpen: { state: true },
+    _scopes: { state: true },
     _columns: { state: true },
     _narrow: { state: true },
     _dragged: { state: true },
@@ -403,6 +406,9 @@ export class DataPanel extends LitElement {
     this._filters = {}
     this._heldFilters = {}
     this._filtersOpen = false
+    /** @type {Record<string, string[]>} The scopes that the user chose, by the key of their
+     * group. A group with no entry has the scopes that it starts with. */
+    this._scopes = {}
     /** The filters that the user added, by field name. */
     this._addedFilters = []
     /** The filters that the user adds often (see the `frequentFilters` option). */
@@ -693,6 +699,9 @@ export class DataPanel extends LitElement {
     this._filters = {}
     this._heldFilters = {}
     this._filtersOpen = false
+    /** @type {Record<string, string[]>} The scopes that the user chose, by the key of their
+     * group. A group with no entry has the scopes that it starts with. */
+    this._scopes = {}
     /** The filters that the user added, by field name. */
     this._addedFilters = []
     /** The filters that the user adds often (see the `frequentFilters` option). */
@@ -875,6 +884,7 @@ export class DataPanel extends LitElement {
       sort: this._sort,
       search: this._search,
       filters: this._filters,
+      scopes: this._scopes,
       page: this._wantPage,
       pageSize: this._wantPageSize,
       seenPageSize: this._seenPageSize,
@@ -1038,6 +1048,11 @@ export class DataPanel extends LitElement {
     if (state.search !== null && resource.searchable) {
       this._search = state.search
     }
+    this._scopes = Object.fromEntries(
+      resource.scopes
+        .filter((group) => state.scopes[group.key])
+        .map((group) => [group.key, scopeNames(group, state.scopes[group.key])]),
+    )
     const filters = Object.entries(state.filters)
     const now = this._cleanFilters(
       filters.filter(([name]) => resource.filterFields.includes(name) && !this._untyped(name)),
@@ -1131,6 +1146,13 @@ export class DataPanel extends LitElement {
       sort: sort === formatSort(parseSort(config.initialSort)) ? null : sort,
       search: this._search || null,
       filters: { ...this._heldFilters, ...Object.fromEntries(filters) },
+      // Only a choice that is not the one that the group starts with.
+      scopes: Object.fromEntries(
+        this._resource.scopes
+          .map((group) => ({ group, names: scopeNames(group, this._scopes[group.key]) }))
+          .filter(({ group, names }) => String(names) !== String(group.initial))
+          .map(({ group, names }) => [group.key, names]),
+      ),
     })
     if (search !== location.search) {
       history.replaceState(history.state, "", location.pathname + search + location.hash)
@@ -2077,19 +2099,49 @@ export class DataPanel extends LitElement {
     }
   }
 
-  _listChanged({ keepPage = false } = {}) {
+  /**
+   * @param {{keepPage?: boolean, reload?: boolean}} [options]  `reload`: the list in the
+   *   browser (see `clientSide`) is not the one that the API would give now.
+   */
+  _listChanged({ keepPage = false, reload = false } = {}) {
     clearTimeout(this._typingTimer)
     this._typingTimer = null
     if (!keepPage && (this._wantPage || this._resource.clientSide)) {
       this._wantPage = 1
     }
 
-    if (this._resource.clientSide && this._all) {
+    if (this._resource.clientSide && this._all && !reload) {
       this._showLocal()
       return Promise.resolve()
     }
 
     return this.refresh()
+  }
+
+  /**
+   * A press on a scope: it goes on, or off. In a group for one scope the others go off.
+   *
+   * @param {import("../core/resource.js").ScopeGroup} group
+   * @param {string|null} name  Null: the choice for all the records.
+   */
+  _chooseScope(group, name) {
+    const on = scopeNames(group, this._scopes[group.key])
+    const off = name === null || on.includes(name)
+    // A group with no choice for all the records keeps one scope on.
+    if (off && (!on.length || (!group.multiple && group.all === null))) {
+      return
+    }
+
+    let names = []
+    if (name !== null) {
+      names = off ? on.filter((other) => other !== name) : [...(group.multiple ? on : []), name]
+    }
+
+    // With `clientSide`, the records load again only for a scope that the API must read.
+    const query = () => JSON.stringify(scopeParts(this._resource, this._listState()).query)
+    const before = query()
+    this._scopes = { ...this._scopes, [group.key]: names }
+    this._listChanged({ reload: query() !== before })
   }
 
   _sortBy(name) {
@@ -4455,9 +4507,54 @@ export class DataPanel extends LitElement {
     return html`<div class="dp-description">${parts}</div>`
   }
 
-  // The first blocks of the box: the alert, the help, and the filters.
+  // The scopes of the list: each group is a row of buttons, and a scope that is on is pressed.
+  _renderScopes(resource) {
+    if (!resource.scopes.length) {
+      return nothing
+    }
+
+    const pill = (group, name, label, pressed) =>
+      html`<button
+        type="button"
+        class="dp-scope"
+        data-action=${name === null ? "all-scopes" : "scope"}
+        data-scope=${name ?? nothing}
+        aria-pressed=${String(pressed)}
+        @click=${() => this._chooseScope(group, name)}
+      >
+        ${label}
+      </button>`
+
+    return html`<div class="dp-scopes">
+      ${resource.scopes.map((group) => {
+        const on = scopeNames(group, this._scopes[group.key])
+
+        return html`<div
+          class="dp-scope-group"
+          role="group"
+          aria-label=${group.label || this._t("Scopes")}
+          data-group=${group.key}
+        >
+          ${
+            group.label
+              ? html`<span class="dp-scope-label" aria-hidden="true">${group.label}</span>`
+              : nothing
+          }
+          <span class="dp-scope-bar">
+            ${group.all === null ? nothing : pill(group, null, group.all, !on.length)}
+            ${group.scopes.map((scope) =>
+              pill(group, scope.name, scope.label, on.includes(scope.name)),
+            )}
+          </span>
+        </div>`
+      })}
+    </div>`
+  }
+
+  // The first blocks of the box: the alert, the scopes, the help, and the filters.
   _renderTop(resource) {
     return html`${this._renderAlert()}
+    ${this._records !== null && !this._isSingular ? this._renderScopes(resource) : nothing}
     ${
       this._view?.kind === "help"
         ? html`<div class="dp-view dp-help">

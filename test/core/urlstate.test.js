@@ -14,6 +14,7 @@ test("reads the list of a panel from the address of the page", () => {
     sort: "-name,id",
     search: "bob j",
     filters: { status: "busy" },
+    scopes: {},
   })
   assert.deepEqual(readUrlState(search, "teams."), {
     page: 9,
@@ -21,7 +22,22 @@ test("reads the list of a panel from the address of the page", () => {
     sort: null,
     search: null,
     filters: {},
+    scopes: {},
   })
+})
+
+test("reads the scopes of a panel by the key of their group", () => {
+  const search = "?users.scope=staff&users.scope.state=on,new&users.scope.kind=&scope=other"
+
+  assert.deepEqual(readUrlState(search, "users.").scopes, {
+    "": ["staff"],
+    state: ["on", "new"],
+    // The user took the scopes of this group off.
+    kind: [],
+  })
+  assert.deepEqual(readUrlState(search, "").scopes, { "": ["other"] })
+  // A parameter of the page that only starts with the word is no scope.
+  assert.deepEqual(readUrlState("?scopes=a&scoped.b=c", "").scopes, {})
 })
 
 test("reads an address with no prefix, and takes no page that is not a number", () => {
@@ -36,14 +52,37 @@ test("reads an address with no prefix, and takes no page that is not a number", 
 
 test("writes the list of a panel, and keeps the other parameters of the page", () => {
   const before = "?tab=2&users.page=3&users.filter.status=busy&teams.page=9"
-  const state = { page: 2, pageSize: null, sort: "", search: "a b", filters: { age: "30" } }
+  const state = {
+    page: 2,
+    pageSize: null,
+    sort: "",
+    search: "a b",
+    filters: { age: "30" },
+    scopes: {},
+  }
 
   assert.equal(
     writeUrlState(before, "users.", state),
     "?tab=2&teams.page=9&users.page=2&users.sort=&users.search=a+b&users.filter.age=30",
   )
 
-  const none = { page: null, pageSize: null, sort: null, search: null, filters: {} }
+  const none = { page: null, pageSize: null, sort: null, search: null, filters: {}, scopes: {} }
   assert.equal(writeUrlState(before, "users.", none), "?tab=2&teams.page=9")
   assert.equal(writeUrlState("?page=4", "", none), "")
+})
+
+test("writes the scopes of a panel in the place of those that the address had", () => {
+  const none = { page: null, pageSize: null, sort: null, search: null, filters: {} }
+  const before = "?tab=2&users.scope=old&users.scope.kind=a&teams.scope=mine&scopes=page"
+
+  assert.equal(
+    writeUrlState(before, "users.", { ...none, scopes: { "": ["staff"], state: ["on", "new"] } }),
+    "?tab=2&teams.scope=mine&scopes=page&users.scope=staff&users.scope.state=on%2Cnew",
+  )
+  // An empty list stays in the address: the group starts with a scope, and the user took it off.
+  assert.equal(writeUrlState("", "", { ...none, scopes: { state: [] } }), "?scope.state=")
+  assert.equal(
+    writeUrlState(before, "users.", { ...none, scopes: {} }),
+    "?tab=2&teams.scope=mine&scopes=page",
+  )
 })

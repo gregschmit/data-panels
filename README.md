@@ -207,8 +207,9 @@ panel and for the panels that it makes.
 | `pinnedFilters`                                                | none                            | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                                         |
 | `filterPlace`                                                  | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
 | `frequentFilters`                                              | `3`                             | A filter that the user added this many times shows from the start, in this browser. `false` keeps no count.                                                                                |
+| `scopes`                                                       | none                            | Parts of the records that the user chooses with one press each (see below). `scopeParam` (`"scope"`) goes with it.                                                                         |
 | `pagination`                                                   |                                 | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page.           |
-| `urlState`                                                     | `false`                         | Keep the page, the order, the search and the filters in the address of the page: `true`, or a name (see below).                                                                            |
+| `urlState`                                                     | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
 | `autoRefreshSeconds`                                           |                                 | Load the records again at this interval. The user can pause it.                                                                                                                            |
 | `live`                                                         |                                 | Load the records again when the server says that they changed (see below).                                                                                                                 |
 | `compact`, `compactWidth`                                      | `"auto"`, `640`                 | Icons in place of words, for a narrow panel: by the width of the panel, or `true` or `false`.                                                                                              |
@@ -306,15 +307,74 @@ another name with `filterParam`.
 For an API that can do none of this, set `clientSide: true`. The panel then loads every record
 once and does the work in the browser.
 
-With `urlState`, the panel keeps its page, order, search and filters in the address of the page:
-`?users.page=2&users.sort=-age&users.search=ali&users.filter.status=online`. A reload, or a link,
-then shows the same records. `urlState: true` takes the name from the `id` of the element, and
+With `urlState`, the panel keeps its page, order, search, filters and scopes in the address of the
+page: `?users.page=2&users.sort=-age&users.search=ali&users.filter.status=online`. A reload, or a
+link, then shows the same records. `urlState: true` takes the name from the `id` of the element, and
 `urlState: "users"` gives it. The name tells the panels of one page apart, so give each panel a
 name of its own: two panels with one name (or with no name) write over each other. The panel
 changes the address in place: it adds no entry to the history of the browser. A choice goes by
 its value. A choice with a blank value goes by its label, and only a list that filters in the
 browser (`clientSide`) reads it. A list with cursors keeps no page there, because a cursor is no page that an address
 can name.
+
+### Scopes
+
+A scope is a part of the records that the user chooses with one press, such as "Staff" or
+"Enabled". The scopes show as a bar of buttons above the records, and the first button, "All",
+takes the scope off.
+
+```js
+panel.config = {
+  scopes: [
+    // Sends `?scope=staff`: the API knows the scope by its name.
+    "staff",
+    { name: "rxg_admins", label: "rXg Admins" },
+    // Sets filters, and sends no name: `?enabled=true&age_gte=18`.
+    { name: "adults", filters: { enabled: true, age: [18, null] } },
+  ],
+}
+```
+
+A scope with no `filters` sends its name in the parameter of `scopeParam` (`scope`). A scope with
+`filters` sets a filter for each field that it names, with the value as the API takes it, and
+`[from, to]` for a range. The user gets no filter of these fields, so that a filter cannot go
+against a scope: the Filters button does not offer them, and the address of the page cannot set
+them. A name in `filters` that is no field is a query parameter, which the panel sends as it is.
+
+An entry with a list of `scopes` is a group. The user chooses one scope of a group, or with
+`multiple` any number of them, and the scopes of all the groups go into one request. Scopes with
+one parameter go together, as `?scope=staff,enabled`.
+
+```js
+panel.config = {
+  scopes: [
+    { name: "kind", label: "Kind", scopes: ["staff", "support"], default: "staff" },
+    { name: "state", label: "Only", multiple: true, scopes: ["enabled", "recent"] },
+  ],
+}
+```
+
+| Option of a group | Default        | Meaning                                                                               |
+| ----------------- | -------------- | ------------------------------------------------------------------------------------- |
+| `scopes`          |                | The scopes: a name, or `{ name, label, filters }`.                                    |
+| `name`            | its place      | The name of the group in the address of the page.                                     |
+| `label`           | none           | Shows before the scopes.                                                              |
+| `multiple`        | `false`        | The user can choose more than one scope.                                              |
+| `all`             | not `multiple` | The button that takes every scope off: `true`, or its words. `false`: no such button. |
+| `param`           | `scopeParam`   | The query parameter of the scopes of this group that have no filters.                 |
+| `default`         | none           | The scope, or the list of scopes, that is on at the start.                            |
+
+A group for one scope with `all: false` always has a scope on: the one of `default`, else the
+first. A second press on a scope takes it off, where the group permits that.
+
+With `clientSide`, the filters of a scope work in the browser, as the filter of the field does
+with that value (a text field finds the records that contain the text). A scope that only the
+API knows, by its name or by a parameter that is no field, loads the list again.
+
+With `urlState`, the address keeps the scopes that are not those of the start:
+`?users.scope=staff`, and `?users.scope.state=enabled,recent` for a group with a name. The first
+group with no name is `scope`, and another group with no name goes by its place in the list
+(`scope.1`), so give a group a name when the address must stay good as the list changes.
 
 ### Columns
 
@@ -805,7 +865,7 @@ panel.addEventListener("dp-load", (event) => console.log(event.detail.records.le
 ```
 
 The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Action`,
-`LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
+`ScopeConfig`, `ScopeGroupConfig`, `LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
 entry of `words` for a text that the panel does not have.
 
 ## Browsers

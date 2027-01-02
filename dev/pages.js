@@ -5,6 +5,7 @@ export const PAGES = [
   { path: "", title: "Kitchen sink", note: "Every example, on one page" },
   { path: "examples/inline.html", title: "Edit in place" },
   { path: "examples/filters.html", title: "Search and filters" },
+  { path: "examples/scopes.html", title: "Scopes" },
   { path: "examples/columns.html", title: "Columns and values" },
   { path: "examples/actions.html", title: "Actions" },
   { path: "examples/associations.html", title: "Associations" },

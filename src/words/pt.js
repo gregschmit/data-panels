@@ -19,6 +19,8 @@ export default {
   "Export": "Exportar",
   "Filters": "Filtros",
   "Filters (on)": "Filtros (ativos)",
+  "Scopes": "Escopos",
+  "All": "Todos",
   "Help": "Ajuda",
   "Pause": "Pausar",
   "Resume": "Retomar",

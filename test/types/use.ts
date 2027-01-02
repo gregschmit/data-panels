@@ -2,7 +2,7 @@
 // declarations in `types/`, as the compiler of a user would. Nothing runs it.
 
 import { DataPanel, defaults, format, html, nothing } from "data-panels"
-import type { Action, Config, FieldConfig, LiveConfig, Words } from "data-panels"
+import type { Action, Config, FieldConfig, LiveConfig, ScopeGroupConfig, Words } from "data-panels"
 import { describeOpenAPI, mergeConfig, phrase, phraseCount } from "data-panels/core"
 import de from "data-panels/words/de"
 
@@ -30,6 +30,7 @@ const live: LiveConfig = {
   changed: (data, panel) => (panel.records.length && data.id ? { id: data.id } : true),
 }
 const refresh: Action = { name: "again", run: ({ panel }) => panel.refresh() }
+const state: ScopeGroupConfig = { name: "state", multiple: true, all: "Any", scopes: ["enabled", "recent"] }
 
 const config: Config = {
   schema: false,
@@ -64,6 +65,8 @@ const config: Config = {
   confirm: async (message, { records, panel }) =>
     records.length < panel.records.length && window.confirm(message),
   filterPlace: "side",
+  scopes: ["staff", { name: "adults", label: "Adults", filters: { age: [18, null] } }, state],
+  scopeParam: "only",
   compact: "auto",
   hideBelow: { created_at: 900 },
   urlState: "users",
@@ -90,6 +93,8 @@ panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
 panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 // @ts-expect-error  A text that the panel does not have.
 panel.config = { words: { Nwe: "Neu" } }
+// @ts-expect-error  A scope has a name.
+panel.config = { scopes: [{ label: "Staff" }] }
 // @ts-expect-error  An option that a registered resource does not have.
 panel.config = { resources: { "/api/notes": { recordTitles: "Note" } } }
 

@@ -37,7 +37,7 @@
 
       <h2>Kitchen sink</h2>
       <p>
-        Search, filters beside the records (one pinned, the others to add), selection, extra
+        Search, scopes, filters beside the records (one pinned, the others to add), selection, extra
         actions, and associations: a user has a manager, teams and emails. Click a value of the
         table, or of the detail view, to change it in place. The login opens a dialog with a
         warning. The count in the Emails column opens a panel of those emails below the row. This
@@ -158,6 +158,7 @@
         ],
         pinnedFilters: ["status"],
         filterPlace: "side",
+        scopes: ["admins", "online", { name: "seniors", label: "50 and over" }],
         canExport: true,
         selectable: true,
         inlineEdit: true,

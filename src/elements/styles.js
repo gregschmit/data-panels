@@ -554,6 +554,67 @@ const CSS = `
       }
     }
   }
+  /* The scopes. A group is one bar of buttons, with round ends. On a narrow panel the buttons
+     of a bar go on more than one line. */
+  data-panel .dp-scopes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em 1.2em;
+    padding: 0.5em 0.7em;
+    border-bottom: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-scope-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    min-width: 0;
+  }
+  data-panel .dp-scope-label {
+    color: var(--_dp-muted);
+    font-size: 0.9em;
+    font-weight: 600;
+  }
+  data-panel .dp-scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    border: 1px solid var(--_dp-control-border);
+    border-radius: 1.2em;
+    overflow: clip;
+  }
+  data-panel .dp-scope {
+    flex: 1 0 auto;
+    box-sizing: border-box;
+    min-height: 24px;
+    /* A line before each button, and above it. The bar cuts off those at its edge. */
+    margin: -1px 0 0 -1px;
+    padding: 0.25em 0.9em;
+    background-color: var(--_dp-bg);
+    border: 0 solid var(--_dp-control-border);
+    border-width: 1px 0 0 1px;
+    color: var(--_dp-fg);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    line-height: 1.2;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  data-panel .dp-scope:hover {
+    background-color: var(--_dp-hover);
+  }
+  data-panel .dp-scope[aria-pressed="true"] {
+    background-color: var(--_dp-accent);
+    color: var(--_dp-accent-fg);
+  }
+  /* The bar cuts off what is outside it. */
+  data-panel .dp-scope:focus-visible {
+    outline-offset: -3px;
+  }
+  data-panel .dp-scope[aria-pressed="true"]:focus-visible {
+    outline-color: var(--_dp-accent-fg);
+  }
   data-panel .dp-batch {
     display: flex;
     flex-wrap: wrap;
@@ -1150,6 +1211,12 @@ const CSS = `
     :scope .dp-btn.dp-iconic .dp-icon.dp-chevron {
       display: none;
     }
+    :scope .dp-scope {
+      min-height: 44px;
+    }
+    :scope .dp-scope-bar {
+      border-radius: 22px;
+    }
     :scope .dp-btn.dp-iconic .dp-label {
       position: absolute;
       width: 1px;
@@ -1248,6 +1315,11 @@ const CSS = `
     data-panel .dp-dialog,
     data-panel .dp-tag {
       border: 1px solid;
+    }
+    data-panel .dp-scope[aria-pressed="true"] {
+      background-color: Highlight;
+      color: HighlightText;
+      forced-color-adjust: none;
     }
     /* The arrows of the sort are drawn with a background color. */
     data-panel .dp-sort-arrows::before,

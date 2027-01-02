@@ -14,7 +14,26 @@ const STATUSES = ["", "online", "offline", "busy"]
 const TEAMS = ["Support", "Sales", "Engineering", "Design"]
 
 // The query parameters that are not filters.
-const RESERVED = ["search", "q", "ordering", "sort", "dir", "page", "page_size", "per_page"]
+const RESERVED = [
+  "search",
+  "q",
+  "ordering",
+  "sort",
+  "dir",
+  "page",
+  "page_size",
+  "per_page",
+  "scope",
+]
+
+// The parts of the users that the API knows by a name: `scope=admins`, or `scope=admins,online`
+// for the users that are in both.
+const SCOPES = {
+  admins: (row) => row.is_admin === true,
+  online: (row) => row.status === "online",
+  seniors: (row) => row.age >= 50,
+  rich: (row) => Number(row.balance) >= 2500,
+}
 
 function seed(count) {
   const teams = TEAMS.map((name, i) => ({ id: i + 1, name }))
@@ -220,6 +239,11 @@ function query(rows, params, { searchFields = [], searchParam = "search" } = {})
     list = list.filter((row) =>
       searchFields.some((name) => String(row[name]).toLowerCase().includes(search)),
     )
+  }
+
+  for (const name of (params.get("scope") || "").split(",").filter(Boolean)) {
+    // A name that the API does not know has no records.
+    list = list.filter(SCOPES[name] ?? (() => false))
   }
 
   for (const [key, value] of params) {
@@ -914,7 +938,9 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
 
     if (path === "/api/plain/users" && method === "GET") {
       const limit = Number(url.searchParams.get("limit")) || users.length
-      return json(users.slice(0, limit).map(drfUser))
+      // This API has no search and no filters, but it knows the scopes.
+      const scope = new URLSearchParams({ scope: url.searchParams.get("scope") || "" })
+      return json(query(users, scope).slice(0, limit).map(drfUser))
     }
 
     rest = at("/api/generic/users")
