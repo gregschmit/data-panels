@@ -354,6 +354,8 @@ const CSS = `
     min-width: 0;
   }
   data-panel .dp-range > input[type="date"] {
+    /* Safari on a phone takes the whole row for a date input that has its own width. */
+    flex-basis: 9.5em;
     min-width: 9.5em;
   }
   data-panel .dp-filter-control > .dp-control,
