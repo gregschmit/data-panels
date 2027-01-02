@@ -963,34 +963,46 @@ const linesOf = (text) =>
     .map((line) => line.replace(/^[ \t]+/, (space) => space.replace(/\t/g, "    ")))
 
 /**
- * The parts of a Markdown text: each block that is not in another block, as the text has it.
- * An editor can change one block and keep the text of the others.
+ * The parts of a Markdown text: each block that is not in another block, with each character
+ * as the text has it. An editor can change one block and keep the text of the others. The
+ * parts together, in their order, are the text.
  *
  * @param {*} text
- * @returns {Array<{text: string, gap: string}>}  `gap`: what the text has between the block
- *   and the next block.
+ * @returns {{lead: string, blocks: Array<{text: string, gap: string}>}}  `lead`: what the
+ *   text has before its first block. `gap`: what it has between the block and the next block,
+ *   or the end of the text.
  */
 export function markdownBlocks(text) {
   if (text === null || text === undefined) {
-    return []
+    return { lead: "", blocks: [] }
   }
 
-  const lines = linesOf(text)
-  const nodes = parseBlocks(lines, 0)
+  const source = String(text)
+  // Where each line starts in the text, and where its own characters end.
+  const starts = [0]
+  const ends = []
+  for (const match of source.matchAll(/\r\n?|\n/g)) {
+    ends.push(match.index)
+    starts.push(match.index + match[0].length)
+  }
+  ends.push(source.length)
 
-  return nodes.map((node, i) => {
+  const lines = linesOf(source)
+  const nodes = parseBlocks(lines, 0)
+  const blocks = nodes.map((node, i) => {
     const next = nodes[i + 1]?.start ?? lines.length
     let end = next
     while (end > node.start + 1 && !lines[end - 1].trim()) {
       end--
     }
 
+    const stop = ends[end - 1]
+
     return {
-      text: lines.slice(node.start, end).join("\n"),
-      gap: `\n${lines
-        .slice(end, next)
-        .map((line) => `${line}\n`)
-        .join("")}`,
+      text: source.slice(starts[node.start], stop),
+      gap: source.slice(stop, nodes[i + 1] ? starts[next] : source.length),
     }
   })
+
+  return { lead: source.slice(0, nodes.length ? starts[nodes[0].start] : source.length), blocks }
 }

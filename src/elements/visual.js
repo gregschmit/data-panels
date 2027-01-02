@@ -60,9 +60,24 @@ const isElement = (node) => node.nodeType === Node.ELEMENT_NODE
 const isText = (node) => node.nodeType === Node.TEXT_NODE
 const hasMark = (item) => item.t === "strong" || item.t === "em" || item.t === "del"
 
+const SPACE_RUN = /[ \t\n\r\f\u00a0]+/g
+const PLAIN_SPACE = /[ \t\n\r\f]/
+
 // One space where the page shows one. A browser can write a space that must not go away as
-// a space that does not break: beside a plain space it is a part of that space.
-const squeeze = (text) => text.replace(/[ \t\n\r\f\u00a0]*[ \t\n\r\f][ \t\n\r\f\u00a0]*/g, " ")
+// a space that does not break: beside a plain space it is a part of that space. Such spaces
+// with no plain space beside them are of the writer of the text, and they stay.
+const squeeze = (text) => text.replace(SPACE_RUN, (run) => (PLAIN_SPACE.test(run) ? " " : run))
+
+// The text with no space at its end. A pattern for this looks at a long run of spaces in the
+// middle of a text once for each space of the run.
+function cutEnd(text) {
+  let end = text.length
+  while (end > 0 && (text[end - 1] === " " || text[end - 1] === "\u00a0")) {
+    end--
+  }
+
+  return text.slice(0, end)
+}
 
 /**
  * The parts of a line that an element of the page holds, as they come.
@@ -132,6 +147,11 @@ function tidy(items, inside = []) {
     if (item.t === "code" && !item.text) {
       return
     }
+    if (item.t === "code" && last?.t === "code") {
+      // Markdown has no mark between two codes: the reader sees one.
+      out[out.length - 1] = { t: "code", text: last.text + item.text }
+      return
+    }
     if (item.t === "text") {
       if (!item.text) {
         return
@@ -175,7 +195,7 @@ function tidy(items, inside = []) {
       first.text = first.text.replace(/^[ \u00a0]+/, "")
     }
     if (closes) {
-      last.text = last.text.replace(/[ \u00a0]+$/, "")
+      last.text = cutEnd(last.text)
     }
     children = children.filter((child) => child.t !== "text" || child.text)
     if (opens) {
@@ -216,7 +236,7 @@ function finish(items, oneLine = false) {
     const last = out.at(-1)
     if (part.t === "break") {
       if (last?.t === "text") {
-        last.text = last.text.replace(/[ \u00a0]+$/, "")
+        last.text = cutEnd(last.text)
         if (!last.text) {
           out.pop()
         }
@@ -238,11 +258,11 @@ function finish(items, oneLine = false) {
     const last = out.at(-1)
     if (last.t === "break") {
       out.pop()
-    } else if (last.t === "text" && !last.text.replace(/[ \u00a0]+$/, "")) {
+    } else if (last.t === "text" && !cutEnd(last.text)) {
       out.pop()
     } else {
       if (last.t === "text") {
-        last.text = last.text.replace(/[ \u00a0]+$/, "")
+        last.text = cutEnd(last.text)
       }
       break
     }
@@ -309,7 +329,7 @@ function readList(list) {
       continue
     }
 
-    const box = blocks[0]?.type === "p" ? taskBox(child) : null
+    const box = taskBox(child)
     items.push({ task: box ? box.checked || box.hasAttribute("checked") : null, blocks })
     loose ||= [...child.children].some((part) => part.localName === "p")
   }
@@ -336,7 +356,8 @@ function readTable(table) {
   const rows = [...table.querySelectorAll("tr")].filter((row) => row.closest("table") === table)
   const cellsOf = (row) =>
     [...row.children].filter((cell) => cell.localName === "td" || cell.localName === "th")
-  const [first, ...others] = rows.map(cellsOf).filter((cells) => cells.length)
+  const all = rows.map(cellsOf).filter((cells) => cells.length)
+  const [first, ...others] = all
   if (!first) {
     return null
   }
@@ -349,12 +370,15 @@ function readTable(table) {
     return finish(parts, true)
   }
   const sides = ["left", "center", "right"]
-  const align = first.map((cell) => {
-    const side = (cell.getAttribute("align") ?? "").toLowerCase()
+  // Markdown gives each row the cells of the heading, so the heading is as wide as the
+  // widest row: no cell goes away.
+  const width = Math.max(...all.map((cells) => cells.length))
+  const columns = Array.from({ length: width }, (_, i) => i)
+  const align = columns.map((i) => {
+    const side = (first[i]?.getAttribute("align") ?? "").toLowerCase()
     return sides.includes(side) ? side : null
   })
-  // Each row has the cells of the heading, as Markdown has them.
-  const row = (cells) => first.map((_, i) => (cells[i] ? line(cells[i]) : []))
+  const row = (cells) => columns.map((i) => (cells[i] ? line(cells[i]) : []))
 
   return { type: "table", align, head: row(first), rows: others.map(row) }
 }
@@ -655,10 +679,11 @@ function writeList(list, level, other) {
     const indent = " ".repeat(marker.length + 1)
     const box = item.task === null ? "" : `[${item.task ? "x" : " "}] `
     const lines = (box + writeBlocks(item.blocks, level, list.loose)).split("\n")
+    // A box with no text after it is a box only with the space after it.
+    const bare = box && !item.blocks.length
+    const first = (line) => (bare ? `${marker} ${line}` : `${marker} ${line}`.trimEnd())
 
-    return lines
-      .map((line, k) => (k ? (line ? indent + line : "") : `${marker} ${line}`.trimEnd()))
-      .join("\n")
+    return lines.map((line, k) => (k ? (line ? indent + line : "") : first(line))).join("\n")
   })
 
   return items.join(list.loose ? "\n\n" : "\n")
@@ -726,27 +751,106 @@ export function writeBlocks(blocks, levels, loose = true) {
 const read = (markdown) => modelOf(cleanHtml(markdownToHtml(markdown)))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-// The level of each block that the panel wrote last, by the block. A user changes one block
-// at a time, so the others are known.
-const LEVELS = 500
-const levels = new Map()
+// The parts of a line with no emphasis: the words, the codes, the links and the images.
+const plainParts = (items) =>
+  tidy(
+    items.flatMap((item) => {
+      if (hasMark(item)) {
+        return plainParts(/** @type {*} */ (item).children)
+      }
 
-// The first level at which the block reads back as it is. The text gets a backslash only
-// where the panel would read a mark: a page that reads more of Markdown than the panel does
-// (HTML in the text, for one) reads such a text as it did before.
-function levelOf(block) {
-  const key = JSON.stringify(block)
-  let level = levels.get(key)
-  if (level === undefined) {
-    // With no such level, the block has something that Markdown cannot say. Its marks stay.
-    level = [-1, 0, 1, 2].find((one) => same([block], read(writeBlocks([block], one)))) ?? 0
-    if (levels.size >= LEVELS) {
-      levels.clear()
+      return item.t === "link" ? [{ ...item, children: plainParts(item.children) }] : [item]
+    }),
+  )
+
+/**
+ * A block with no emphasis in its lines.
+ *
+ * @param {Block} block
+ * @returns {Block}
+ */
+function plainBlock(block) {
+  switch (block.type) {
+    case "p":
+    case "heading":
+      return { ...block, inline: plainParts(block.inline) }
+    case "quote":
+      return { ...block, blocks: block.blocks.map(plainBlock) }
+    case "list": {
+      const items = block.items.map((item) => ({ ...item, blocks: item.blocks.map(plainBlock) }))
+      return { ...block, items }
     }
-    levels.set(key, level)
+    case "table": {
+      const rows = block.rows.map((row) => row.map(plainParts))
+      return { ...block, head: block.head.map(plainParts), rows }
+    }
+    default:
+      return block
+  }
+}
+
+// True when a text reads back with the words of the blocks, and with each part of them that
+// is not emphasis.
+const sameWords = (blocks, markdown) => same(blocks.map(plainBlock), read(markdown).map(plainBlock))
+
+// How each block that the panel wrote last is written, by the block. A user changes one block
+// at a time, so the others are known.
+const WAYS = 500
+const ways = new Map()
+
+/**
+ * How a block is written: the first level at which it reads back as it is. The text gets a
+ * backslash only where the panel would read a mark: a page that reads more of Markdown than
+ * the panel does (HTML in the text, for one) reads such a text as it did before.
+ *
+ * @param {Block} block
+ * @returns {{level: number, exact: boolean}}  `exact` is false for a block that Markdown
+ *   cannot say as it is.
+ */
+function wayOf(block) {
+  const key = JSON.stringify(block)
+  let way = ways.get(key)
+  if (!way) {
+    const level = [-1, 0, 1, 2].find((one) => same([block], read(writeBlocks([block], one))))
+    // Markdown cannot say emphasis in each place: not on `!` before a word. Then the words
+    // stay, with the emphasis that Markdown can say.
+    const words = () => [0, 1, 2].find((one) => sameWords([block], writeBlocks([block], one)))
+    way = { level: level ?? words() ?? 2, exact: level !== undefined }
+    if (ways.size >= WAYS) {
+      ways.clear()
+    }
+    ways.set(key, way)
   }
 
-  return level
+  return way
+}
+
+const levelOf = (block) => wayOf(block).level
+
+// The blocks that Markdown can say, for the blocks of what a browser shows: a block that
+// Markdown cannot say as it is becomes what the text for it reads as.
+const sayable = (model) =>
+  model.flatMap((block) => {
+    const { level, exact } = wayOf(block)
+
+    return exact ? [block] : read(writeBlocks([block], level))
+  })
+
+/**
+ * The Markdown of all the blocks of a model: the first way to write them that reads back as
+ * the model, or else with the words of the model.
+ *
+ * @param {Block[]} model
+ * @param {(body: string) => string} [around]  The whole text for the Markdown of the blocks.
+ */
+function writeAll(model, around = (body) => body) {
+  const bodies = [model.map(levelOf), 0, 1, 2].map((one) => writeBlocks(model, one))
+  const body =
+    bodies.find((one) => same(model, read(around(one)))) ??
+    bodies.find((one) => sameWords(model, around(one)))
+
+  // The last has a backslash before each character that can be a mark.
+  return around(body ?? bodies.at(-1))
 }
 
 /**
@@ -757,9 +861,7 @@ function levelOf(block) {
  * @returns {string}
  */
 export function htmlToMarkdown(root) {
-  const blocks = modelOf(root)
-
-  return writeBlocks(blocks, blocks.map(levelOf))
+  return writeAll(modelOf(root))
 }
 
 // The model of each block of a Markdown text, by the text of the block.
@@ -779,64 +881,45 @@ function keyOf(text) {
   return key
 }
 
-/**
- * The Markdown of a model, when a text was there before. A block that the text before has
- * is written as that text has it: what the user did not change stays as it is.
- *
- * @param {Block[]} model
- * @param {string} previous  The text before.
- * @returns {string|null}  Null: the blocks of the text before do not help.
- */
-function writeKept(model, previous) {
-  const before = markdownBlocks(previous)
-  const had = before.map((part) => keyOf(part.text))
-  const wanted = model.map((block) => JSON.stringify([block]))
-  // The parts that show something: a heading with no text is in no model.
-  const shown = had.flatMap((key, i) => (key === "[]" ? [] : [i]))
-  if (shown.length === wanted.length && shown.every((at, i) => had[at] === wanted[i])) {
-    return previous
-  }
-
-  // The part of the text before for each block: -1 for a block that is new. A user changes
-  // one place of a text, so most blocks are where they were from the start, or from the end.
+// The part of the text before for each block of a model: -1 for a block that is new. A user
+// changes one place of a text, so most blocks are where they were from the start, or from the
+// end.
+function placesOf(had, wanted) {
   const places = wanted.map(() => -1)
-  const most = Math.min(wanted.length, shown.length)
+  const most = Math.min(wanted.length, had.length)
   let head = 0
-  while (head < most && had[shown[head]] === wanted[head]) {
-    places[head] = shown[head]
+  while (head < most && had[head] === wanted[head]) {
+    places[head] = head
     head++
   }
   let tail = 0
-  while (tail < most - head && had[shown.at(-1 - tail)] === wanted.at(-1 - tail)) {
-    places[wanted.length - 1 - tail] = shown.at(-1 - tail)
+  while (tail < most - head && had.at(-1 - tail) === wanted.at(-1 - tail)) {
+    places[wanted.length - 1 - tail] = had.length - 1 - tail
     tail++
   }
   for (let i = head, from = head; i < wanted.length - tail; i++) {
-    for (let j = from; j < shown.length - tail; j++) {
-      if (had[shown[j]] === wanted[i]) {
-        places[i] = shown[j]
+    for (let j = from; j < had.length - tail; j++) {
+      if (had[j] === wanted[i]) {
+        places[i] = j
         from = j + 1
         break
       }
     }
   }
-  if (places.every((at) => at === -1)) {
-    return null
-  }
 
+  return places
+}
+
+// The Markdown of the blocks of a model: a block with a place is the part of the text before
+// at that place, and the others are written.
+function writePlaced(model, places, before) {
   let out = ""
   for (let i = 0; i < model.length; i++) {
     const at = places[i]
     const last = i ? places[i - 1] : -1
     if (at !== -1) {
-      // Two blocks that were together keep what was between them: the lines with no text,
-      // and the parts that show nothing.
-      const together = last !== -1 && had.slice(last + 1, at).every((key) => key === "[]")
-      const between = together
-        ? before
-            .slice(last + 1, at)
-            .reduce((text, part) => text + part.text + part.gap, before[last].gap)
-        : "\n\n"
+      // Two blocks that were together keep what was between them.
+      const between = last !== -1 && at === last + 1 ? before[last].gap : "\n\n"
       out += (i ? between : "") + before[at].text
       continue
     }
@@ -852,12 +935,53 @@ function writeKept(model, previous) {
     i = end - 1
   }
 
-  // A block can change how the block after it reads. Then all the blocks are written anew.
-  const after = markdownBlocks(out)
-    .map((part) => keyOf(part.text))
-    .filter((key) => key !== "[]")
+  return out
+}
 
-  return after.length === wanted.length && after.every((key, i) => key === wanted[i]) ? out : null
+// How many times more blocks beside the new blocks are written anew, before all of them are.
+const ROUNDS = 4
+
+/**
+ * The Markdown of a model, when a text was there before. A block that the text before has
+ * is written as that text has it: what the user did not change stays as it is, each
+ * character of it.
+ *
+ * @param {Block[]} model
+ * @param {string} previous  The text before. Each of its blocks shows something (see
+ *   `keepsText`): a block that shows nothing is in no model, so it would not stay.
+ * @returns {string}
+ */
+function writeKept(model, previous) {
+  const { lead, blocks: before } = markdownBlocks(previous)
+  const had = before.map((part) => keyOf(part.text))
+  const wanted = model.map((block) => JSON.stringify([block]))
+  const reads = (keys) => keys.length === wanted.length && keys.every((key, i) => key === wanted[i])
+  if (reads(had)) {
+    return previous
+  }
+  if (!model.length) {
+    return ""
+  }
+
+  // The lines with no text before the first block and after the last block stay too.
+  const around = (body) => (before.length ? lead + body + before.at(-1).gap : body)
+  let places = placesOf(had, wanted)
+  for (let round = 0; round < ROUNDS && places.some((at) => at !== -1); round++) {
+    const out = around(writePlaced(model, places, before))
+    if (reads(markdownBlocks(out).blocks.map((part) => keyOf(part.text)))) {
+      return out
+    }
+
+    // A block can change how the block beside it reads: two lists with one mark are one
+    // list. So the blocks beside the new blocks are written anew too: first the block
+    // before each, then also the block after it.
+    const after = round > 0
+    places = places.map((at, i) =>
+      places[i + 1] === -1 || (after && places[i - 1] === -1) ? -1 : at,
+    )
+  }
+
+  return writeAll(model, around)
 }
 
 // Each element, attribute, text and comment of a tree, as one text. `strong` and `b` are one
@@ -899,7 +1023,11 @@ export function keepsText(format, text) {
   }
   if (format === "markdown") {
     const model = read(text)
-    return same(model, read(writeBlocks(model, 0)))
+    // A block that shows nothing (a heading with no text) has no place in what the user
+    // sees, so the mode cannot say where it stays.
+    const shows = markdownBlocks(text).blocks.every((part) => keyOf(part.text) !== "[]")
+
+    return shows && same(model, read(writeBlocks(model, 0)))
   }
 
   const parsed = new DOMParser().parseFromString(`<!doctype html><body>${text}`, "text/html")
@@ -912,9 +1040,28 @@ export function keepsText(format, text) {
 /**
  * Text with no width that holds the cursor in a place that a browser has no cursor for: just
  * after a code, and not in it. It is a tool of the editor and no part of the text, so the
- * panel never writes it.
+ * panel never writes it. A text that has the character itself gets no such tool: each one in
+ * it is of the writer of the text, and stays (see `holdsCursor`).
  */
 export const CURSOR_HOLD = "\ufeff"
+
+/**
+ * Whether the editor can put `CURSOR_HOLD` in the view of a text.
+ *
+ * @param {string} text  The text that the view was made of.
+ */
+export const holdsCursor = (text) => !text.includes(CURSOR_HOLD)
+
+// The box of a task is set and cleared in the view. The text says that the reader cannot
+// change it, and the view keeps that here.
+const LOCKED = "data-disabled"
+
+function unlockBoxes(root) {
+  for (const box of root.querySelectorAll("input[type=checkbox][disabled]")) {
+    box.removeAttribute("disabled")
+    box.setAttribute(LOCKED, "")
+  }
+}
 
 const inCode = (node) => Boolean(node.parentElement?.closest("pre"))
 const isBlock = (node) => isElement(node) && BLOCKS.has(/** @type {Element} */ (node).localName)
@@ -924,17 +1071,24 @@ const isBlock = (node) => isElement(node) && BLOCKS.has(/** @type {Element} */ (
  * The page is not changed.
  *
  * @param {Element} root  The element that the user writes in.
+ * @param {boolean} holds  The view can have `CURSOR_HOLD`, which is no part of the text.
  */
-function htmlOf(root) {
+function htmlOf(root, holds) {
   const box = /** @type {Element} */ (root.cloneNode(true))
   const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
   const lines = []
   for (let text = texts.nextNode(); text; text = texts.nextNode()) {
     const node = /** @type {Text} */ (text)
-    node.data = node.data.replaceAll(CURSOR_HOLD, "")
+    if (holds) {
+      node.data = node.data.replaceAll(CURSOR_HOLD, "")
+    }
     if (node.data.includes("\n") && !inCode(node)) {
       lines.push(node)
     }
+  }
+  for (const input of box.querySelectorAll(`input[${LOCKED}]`)) {
+    input.removeAttribute(LOCKED)
+    input.setAttribute("disabled", "")
   }
   // The view keeps the spaces of its text, so the end of a line in the text is a break that
   // the user made. Some browsers write a break that way.
@@ -984,11 +1138,12 @@ const HOLDERS = "p, div, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, pre, dd
  * attributes of rich text.
  *
  * @param {Element} root  The element that the user writes in.
+ * @param {boolean} [holds]  See `holdsCursor`.
  * @returns {string}
  */
-export function visualHtml(root) {
+export function visualHtml(root, holds = true) {
   const box = document.createElement("div")
-  box.append(keptHtml(htmlOf(root)))
+  box.append(keptHtml(htmlOf(root, holds)))
 
   // A browser ends a line with a break that shows nothing. A line of its own with only a
   // break is an empty line, which stays.
@@ -1028,17 +1183,17 @@ export function visualHtml(root) {
  *
  * @param {"markdown"|"html"} format
  * @param {Element} root  The element that the user writes in.
- * @param {string} [previous]  The text of the field before the change. Markdown keeps the
- *   blocks of it that the user did not change as they are written there.
+ * @param {string} [previous]  The text that the view was made of: one that `keepsText`
+ *   permits. Markdown keeps the blocks of it that the user did not change as they are
+ *   written there.
  */
 export function visualText(format, root, previous = "") {
+  const holds = holdsCursor(previous)
   if (format !== "markdown") {
-    return visualHtml(root)
+    return visualHtml(root, holds)
   }
 
-  const model = modelOf(cleanHtml(htmlOf(root)))
-
-  return writeKept(model, previous) ?? writeBlocks(model, model.map(levelOf))
+  return writeKept(sayable(modelOf(cleanHtml(htmlOf(root, holds)))), previous)
 }
 
 // A page can say bold and italic with styles only. The field keeps no style, so the marks of
@@ -1090,10 +1245,12 @@ export function pastedHtml(format, pasted) {
       : keptHtml(html),
   )
   oneSpace(box)
-  // Words of one paragraph go in the line of the cursor.
-  const only = box.children.length === 1 && box.firstElementChild.localName === "p"
+  unlockBoxes(box)
+  // Words of one paragraph, and nothing beside it, go in the line of the cursor.
+  const [first, ...others] = box.childNodes
+  const only = first && !others.length && /** @type {Element} */ (first).localName === "p"
 
-  return (only ? box.firstElementChild : box).innerHTML
+  return /** @type {Element} */ (only ? first : box).innerHTML
 }
 
 /**
@@ -1165,18 +1322,20 @@ function oneSpace(root) {
 export function visualContent(format, text) {
   const content = format === "markdown" ? cleanHtml(markdownToHtml(text)) : keptHtml(text)
   oneSpace(content)
-  // The end of the last line of a block of code shows nothing, and a browser keeps it when
-  // the user takes the block away.
-  for (const code of content.querySelectorAll("pre")) {
-    const last = (code.lastElementChild?.localName === "code" ? code.lastElementChild : code)
-      .lastChild
-    if (last && isText(last)) {
-      ;/** @type {Text} */ (last).data = /** @type {Text} */ (last).data.replace(/\n$/, "")
+  unlockBoxes(content)
+  if (format === "markdown") {
+    // The parser ends each line of a block of code with the end of a line. A browser writes
+    // none after the last line, and shows an empty last line only with a break after it.
+    // The HTML of a field stays as its writer made it.
+    for (const code of content.querySelectorAll("pre > code")) {
+      const last = code.lastChild
+      if (last && isText(last) && /** @type {Text} */ (last).data.endsWith("\n")) {
+        ;/** @type {Text} */ (last).data = /** @type {Text} */ (last).data.slice(0, -1)
+      }
+      if (!code.textContent || code.textContent.endsWith("\n")) {
+        code.append(document.createElement("br"))
+      }
     }
-  }
-  // The user can set and clear the box of a task.
-  for (const box of content.querySelectorAll("input[type=checkbox]")) {
-    box.removeAttribute("disabled")
   }
   // A browser puts the cursor in a line. With no text there is no line.
   if (!content.childNodes.length) {

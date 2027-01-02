@@ -5,12 +5,23 @@
 import assert from "node:assert/strict"
 import { afterEach, test } from "node:test"
 
-import { click, createMockApi, mock, mount, rows, settle, submit, text } from "../support/panel.js"
+import {
+  click,
+  createMockApi,
+  mock,
+  mount,
+  place,
+  rows,
+  settle,
+  submit,
+  text,
+} from "../support/panel.js"
 
 const { markdownBlocks, markdownToHtml } = await import("../../src/core/markdown.js")
 const { cleanHtml } = await import("../../src/elements/rich.js")
 const {
   CURSOR_HOLD,
+  holdsCursor,
   htmlToMarkdown,
   keepsText,
   modelOf,
@@ -188,17 +199,41 @@ test("never writes other words than the page shows", () => {
 
 test("gives the parts of a Markdown text as the text has them", () => {
   const value = "# One\ntext\n\n\n* a\n* b\n\n~~~\ncode\n\nmore\n~~~\n"
-  assert.deepEqual(markdownBlocks(value), [
-    { text: "# One", gap: "\n" },
-    { text: "text", gap: "\n\n\n" },
-    { text: "* a\n* b", gap: "\n\n" },
-    { text: "~~~\ncode\n\nmore\n~~~", gap: "\n\n" },
-  ])
-  assert.deepEqual(markdownBlocks(""), [])
-  assert.deepEqual(markdownBlocks(null), [])
-  // The parts and what is between them are the text.
-  const all = markdownBlocks(value)
-  assert.equal(all.map((part) => part.text + part.gap).join(""), `${value}\n`)
+  assert.deepEqual(markdownBlocks(value), {
+    lead: "",
+    blocks: [
+      { text: "# One", gap: "\n" },
+      { text: "text", gap: "\n\n\n" },
+      { text: "* a\n* b", gap: "\n\n" },
+      { text: "~~~\ncode\n\nmore\n~~~", gap: "\n" },
+    ],
+  })
+  assert.deepEqual(markdownBlocks(""), { lead: "", blocks: [] })
+  assert.deepEqual(markdownBlocks(null), { lead: "", blocks: [] })
+  assert.deepEqual(markdownBlocks(" \n\n"), { lead: " \n\n", blocks: [] })
+
+  // The parts and what is between them are the text, to each character: the tab of a line
+  // of code, the end of a line as another system writes it, and the lines with no text at
+  // the two ends.
+  for (const text of [
+    value,
+    "\n\n  \none\n\ntwo",
+    "~~~\n\tx\n~~~\n\n\tend\n",
+    "x\r\ny\r\n\r\nend\r\n",
+    "a\rb\r\rc",
+    "a\0b\n\n- c\n\n\n",
+    "no end",
+  ]) {
+    const { lead, blocks } = markdownBlocks(text)
+    assert.equal(lead + blocks.map((part) => part.text + part.gap).join(""), text)
+  }
+  assert.deepEqual(markdownBlocks("\n\ta\r\n\r\nb"), {
+    lead: "\n",
+    blocks: [
+      { text: "\ta", gap: "\r\n\r\n" },
+      { text: "b", gap: "" },
+    ],
+  })
 })
 
 test("keeps the Markdown of the blocks that the user did not change", () => {
@@ -213,7 +248,7 @@ test("keeps the Markdown of the blocks that the user did not change", () => {
   shown.querySelector("p").append(" more")
   assert.equal(
     visualText("markdown", shown, value),
-    "* a\n* b\n\n**bold** text more\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~",
+    "* a\n* b\n\n**bold** text more\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~\n",
   )
 
   // What the panel does not read as Markdown stays as it is in a block that changes: a
@@ -230,7 +265,7 @@ test("keeps the Markdown of the blocks that the user did not change", () => {
   shown.append(added)
   assert.equal(
     visualText("markdown", shown, value),
-    "__bold__ text\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~\n\n\\*new\\*",
+    "__bold__ text\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~\n\n\\*new\\*\n",
   )
 
   // A new block in the middle.
@@ -238,7 +273,7 @@ test("keeps the Markdown of the blocks that the user did not change", () => {
   shown.querySelector("h1").before(added)
   assert.equal(
     visualText("markdown", shown, value),
-    "* a\n* b\n\n\n__bold__ text\n\n\\*new\\*\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~",
+    "* a\n* b\n\n\n__bold__ text\n\n\\*new\\*\n\nSetext\n===\n\n<b>raw</b> and [ref][1]\n\n[1]: https://e.com\n\n~~~\ncode\n~~~\n",
   )
 })
 
@@ -253,12 +288,91 @@ test("writes all the blocks anew when a kept block would change the next", () =>
   assert.ok(same(read(written), modelOf(shown)))
 })
 
-test("keeps a part that shows nothing between two blocks that stay", () => {
-  const value = "one\n\n#\n\ntwo\n\nthree"
+test("keeps each character of a block that the user did not change", () => {
+  const edit = (value, to = "edited") => {
+    const shown = view("markdown", value)
+    ;[...shown.querySelectorAll("p, li")].at(-1).textContent = to
+
+    return visualText("markdown", shown, value)
+  }
+
+  // An empty line in a block of code, and the marks of the block.
+  assert.equal(edit("~~~js\na\n\n~~~\n\nend"), "~~~js\na\n\n~~~\n\nedited")
+  assert.equal(edit("```\n\n\n```\n\nend"), "```\n\n\n```\n\nedited")
+  // The tab of a line of code.
+  assert.equal(edit("~~~\n\tx\n~~~\n\nend"), "~~~\n\tx\n~~~\n\nedited")
+  // The ends of the lines of another system.
+  assert.equal(edit("x\r\ny\r\n\r\nend"), "x\r\ny\n\nedited")
+  // The lines with no text before the first block and after the last.
+  assert.equal(edit("\n\none\n\nend\n\n"), "\n\none\n\nedited\n\n")
+  assert.equal(edit("end\n"), "edited\n")
+  // The box of a task before a heading.
+  assert.equal(edit("- [x] # heading\n- item", "new"), "- [x] # heading\n- new")
+  // A character that the editor itself uses to hold the cursor.
+  assert.equal(edit(`a${CURSOR_HOLD}b\n\nend`), `a${CURSOR_HOLD}b\n\nedited`)
+  assert.ok(!holdsCursor(`a${CURSOR_HOLD}b`))
+  assert.ok(holdsCursor("ab"))
+})
+
+test("writes anew only the blocks beside a new block that would read as another", () => {
+  // A new list after a list with the same mark would be one list with it.
+  const value = "__keep__\n\n- one\n\n+ two\n\n__end__"
   const shown = view("markdown", value)
-  assert.equal(shown.querySelectorAll("p").length, 3)
-  shown.querySelectorAll("p")[2].append("!")
-  assert.equal(visualText("markdown", shown, value), "one\n\n#\n\ntwo\n\nthree!")
+  shown.querySelectorAll("li")[1].textContent = "two!"
+  assert.equal(visualText("markdown", shown, value), "__keep__\n\n- one\n\n+ two!\n\n__end__")
+
+  // A block of code with no end takes all the text after it. It gets its end.
+  const open = "__keep__\n\n```\ncode"
+  const after = view("markdown", open)
+  after.append(Object.assign(document.createElement("p"), { textContent: "new" }))
+  assert.equal(visualText("markdown", after, open), "__keep__\n\n```\ncode\n```\n\nnew")
+})
+
+test("writes what Markdown can say of a block that it cannot say", () => {
+  const value = "__keep__\n\nA"
+  const write = (html) => {
+    const shown = view("markdown", value)
+    shown.querySelectorAll("p")[1].innerHTML = html
+
+    return visualText("markdown", shown, value)
+  }
+
+  // Two codes with nothing between them show as one code.
+  assert.equal(write("<code>a</code><code>b</code>"), "__keep__\n\n`ab`")
+  // No mark of emphasis can end after `!` and before a letter. The words stay, and so does
+  // the emphasis that Markdown can say. The other block is not written anew.
+  assert.equal(write("<em>!</em>abc and <b>bold</b>"), "__keep__\n\n!abc and **bold**")
+  assert.equal(htmlToMarkdown(box("<p><em>!</em>abc</p>")), "!abc")
+})
+
+test("keeps the box of a task with no text, and the cells of each row of a table", () => {
+  // The words of a task went away, and its box did not.
+  const shown = view("markdown", "- [x] done\n- [ ] open")
+  shown.querySelector("li").lastChild.remove()
+  const written = visualText("markdown", shown, "- [x] done\n- [ ] open")
+  assert.equal(written, "- [x] \n- [ ] open")
+  assert.ok(same(read(written), modelOf(shown)))
+  assert.ok(keepsText("markdown", written))
+
+  // The first row of a table of HTML can have fewer cells than the others.
+  const table = "<table><tr><th>A</th></tr><tr><td>B</td><td>C</td></tr></table>"
+  assert.equal(htmlToMarkdown(box(table)), "| A |  |\n| --- | --- |\n| B | C |")
+  assert.equal(
+    pastedHtml("markdown", table),
+    "<table><thead><tr><th>A</th><th></th></tr></thead><tbody><tr><td>B</td><td>C</td></tr></tbody></table>",
+  )
+})
+
+test("reads a text with a long run of spaces in the time of its length", () => {
+  const space = "\u00a0".repeat(200000)
+  const root = box(`<p>a${space}b <b>c${space}</b>${space}<br>d</p>`)
+  const from = performance.now()
+  const [paragraph] = modelOf(root)
+  assert.ok(performance.now() - from < 1000, "no pattern looks at the run once for each space")
+  assert.equal(paragraph.inline[0].text, `a${space}b `)
+
+  // A space that does not break is part of a plain space beside it, and stays with none.
+  assert.equal(htmlToMarkdown(box("<p>x\u00a0 y, 5\u00a0km</p>")), "x y, 5\u00a0km")
 })
 
 test("says which texts the visual mode can change with nothing lost", () => {
@@ -270,8 +384,15 @@ test("says which texts the visual mode can change with nothing lost", () => {
     "[ref][1]\n\n[1]: https://e.com",
     "* a\n* b",
     "line one\nline two",
+    // A part that shows nothing in a block that shows something.
+    "- a\n- ##\n- c",
+    "a [](/url) b",
   ]) {
     assert.ok(keepsText("markdown", value), value)
+  }
+  // A block that shows nothing has no place in the view, so the mode would not keep it.
+  for (const value of ["##\n\nend", "[](/url)\n\nend", "one\n\n#\n\ntwo"]) {
+    assert.ok(!keepsText("markdown", value), value)
   }
   for (const value of [
     "<p>a</p>",
@@ -310,14 +431,23 @@ test("shows a text for the visual mode with each space once", () => {
     shown("markdown", "# T\n\nline one\nline two\n\n- a\n- b\n\n```js\ncode\n```"),
     '<h1>T</h1><p>line one line two</p><ul><li>a</li><li>b</li></ul><pre><code class="language-js">code</code></pre>',
   )
+  // An empty last line of a block of code shows with a break after it, and so does a block
+  // with no line.
+  assert.equal(shown("markdown", "```\na\n\n```"), "<pre><code>a\n<br></code></pre>")
+  assert.equal(shown("markdown", "```\n```"), "<pre><code><br></code></pre>")
   assert.equal(shown("markdown", "a  \nb"), "<p>a<br>b</p>")
   assert.equal(
     shown("html", "<p> a  <b> b </b> c </p>\n<p>d</p>\n<pre> e\n  f\n</pre>"),
-    "<p>a <strong>b </strong>c</p><p>d</p><pre> e\n  f</pre>",
+    // The code of a field of HTML is as its writer made it.
+    "<p>a <strong>b </strong>c</p><p>d</p><pre> e\n  f\n</pre>",
   )
   assert.equal(shown("html", "<div>a<br>\n b</div>"), "<div>a<br>b</div>")
-  // The user can set the box of a task.
-  assert.equal(shown("markdown", "- [ ] task"), '<ul><li><input type="checkbox"> task</li></ul>')
+  // The user can set the box of a task. The view keeps that the reader cannot.
+  assert.equal(
+    shown("markdown", "- [ ] task"),
+    '<ul><li><input type="checkbox" data-disabled=""> task</li></ul>',
+  )
+  assert.equal(shown("html", '<input type="checkbox">'), '<input type="checkbox">')
   // No script, as in each view of rich text.
   assert.equal(shown("html", '<p onclick="x()">a<script>x</script></p>'), "<p>a</p>")
 })
@@ -341,11 +471,33 @@ test("writes the HTML of what the user made", () => {
       '<p><a href="https://e.com" target="_blank">x</a></p>',
     ],
     ['<p><a href="javascript:x()">x</a><script>y</script></p>', "<p><a>x</a></p>"],
+    // The end of a line in a block of code stays, with text after it or with none.
+    ["<pre><code>x\n</code>tail</pre>", "<pre><code>x\n</code>tail</pre>"],
+    ["<pre><code>x\n</code></pre>", "<pre><code>x\n</code></pre>"],
   ]
   for (const [html, written] of cases) {
     assert.equal(visualHtml(box(html)), written, html)
     assert.equal(visualText("html", box(html), "before"), written, html)
   }
+
+  // The view of an HTML text has the code as its writer made it, so a view that the user did
+  // not change is the text of the field.
+  const code = "<pre><code>x\n</code></pre><pre><code>\n</code></pre>"
+  assert.equal(view("html", code).innerHTML, code)
+  assert.equal(visualText("html", view("html", code), code), code)
+
+  // A box that the reader cannot change stays so, with the state that the user gave it.
+  const boxes = view("html", '<p><input type="checkbox" disabled> a <input type="checkbox"></p>')
+  assert.ok(!boxes.querySelector("input").disabled, "the user can set it")
+  boxes.querySelector("input").setAttribute("checked", "")
+  assert.equal(
+    visualHtml(boxes),
+    '<p><input type="checkbox" disabled="" checked=""> a <input type="checkbox"></p>',
+  )
+
+  // A text that has the character that holds the cursor keeps each one.
+  const held = `<p>a${CURSOR_HOLD}b</p>`
+  assert.equal(visualText("html", view("html", held), held), held)
 })
 
 test("reads a list that a browser put in a paragraph", () => {
@@ -389,6 +541,20 @@ test("takes from HTML that the user pastes only what the field keeps", () => {
     )
     assert.equal(text(pasted), "a b")
     assert.ok(pasted.querySelector("[onclick], [onerror], [href]") === null)
+  }
+  // Text beside the paragraph stays.
+  assert.equal(pastedHtml("html", "before<p>middle</p>after"), "before<p>middle</p>after")
+  assert.equal(
+    pastedHtml("markdown", "before<p>middle</p>after"),
+    "<p>before</p><p>middle</p><p>after</p>",
+  )
+  // The user can set the box of a task that came with the text.
+  for (const format of ["markdown", "html"]) {
+    const list = box(
+      pastedHtml(format, '<ul><li><input type="checkbox" disabled checked> a</li></ul>'),
+    )
+    assert.ok(!list.querySelector("input").disabled, format)
+    assert.ok(list.querySelector("input").hasAttribute("data-disabled"), format)
   }
   // Markdown has no place for what it cannot say.
   assert.equal(pastedHtml("markdown", "<p>a <sup>2</sup> <u>b</u></p>"), "a 2 b")
