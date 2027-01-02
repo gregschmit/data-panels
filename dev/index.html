@@ -29,8 +29,10 @@
       h2 {
         margin-top: 2.5rem;
       }
-      #mode {
-        float: right;
+      #mode,
+      #language {
+        float: inline-end;
+        margin-inline-start: 0.5rem;
       }
       .phone {
         max-width: 390px;
@@ -48,6 +50,16 @@
   </head>
   <body>
     <main>
+      <select id="language" aria-label="Language of the panels">
+        <option value="en">English</option>
+        <option value="ar">العربية</option>
+        <option value="de">Deutsch</option>
+        <option value="es">Español</option>
+        <option value="fr">Français</option>
+        <option value="ja">日本語</option>
+        <option value="pt">Português</option>
+        <option value="zh">中文</option>
+      </select>
       <select id="mode" aria-label="Color mode">
         <option value="light dark">System</option>
         <option value="light">Light</option>
@@ -128,6 +140,30 @@
     <script type="module">
       import { defaults, html, format } from "./src/index.js"
       import { createMockApi } from "./dev/mock-api.js"
+      import ar from "./src/words/ar.js"
+      import de from "./src/words/de.js"
+      import es from "./src/words/es.js"
+      import fr from "./src/words/fr.js"
+      import ja from "./src/words/ja.js"
+      import pt from "./src/words/pt.js"
+      import zh from "./src/words/zh.js"
+
+      // The words of the panels in another language. The text of this page, and the labels and
+      // messages of the mock API, stay in English. The panels read `defaults` when they start,
+      // so a new choice loads the page again.
+      const tables = { ar, de, es, fr, ja, pt, zh }
+      const language = document.querySelector("#language")
+      language.value = localStorage.getItem("language") || "en"
+      if (tables[language.value]) {
+        defaults.words = tables[language.value]
+        defaults.locale = language.value
+        document.documentElement.lang = language.value
+        document.documentElement.dir = language.value === "ar" ? "rtl" : "ltr"
+      }
+      language.addEventListener("change", () => {
+        localStorage.setItem("language", language.value)
+        location.reload()
+      })
 
       // The development server has the mock API, and says so in the page. A copy of the page
       // with no server behind it (GitHub Pages) runs the same API here, in place of `fetch`.

@@ -1,0 +1,111 @@
+// The words of a panel in German. See "Words and locale" in the README.
+
+const records = (count) => (count === 1 ? "1 Datensatz" : `${count} Datensätze`)
+// After "von".
+const ofRecords = (count) => (count === 1 ? "1 Datensatz" : `${count} Datensätzen`)
+
+export default {
+  // The names of things.
+  record: "Datensatz",
+  records: "Datensätze",
+  true: "Ja",
+  false: "Nein",
+  null: "Null",
+
+  // Buttons.
+  show: "Anzeigen",
+  edit: "Bearbeiten",
+  delete: "Löschen",
+  new: "Neu",
+  refresh: "Neu laden",
+  export: "Exportieren",
+  filter: "Filtern",
+  filterOn: "Filtern (aktiv)",
+  help: "Hilfe",
+  pause: "Anhalten",
+  resume: "Fortsetzen",
+  more: "Mehr",
+  actions: "Aktionen",
+  close: "Schließen",
+  cancel: "Abbrechen",
+  save: "Speichern",
+  create: "Anlegen",
+  update: "Aktualisieren",
+  clear: "Leeren",
+  dismiss: "Ausblenden",
+  undo: "Rückgängig",
+  remove: "Entfernen",
+  tryAgain: "Erneut versuchen",
+  previous: "Zurück",
+  next: "Weiter",
+
+  // Titles and names of controls.
+  newRecord: "{record} anlegen",
+  showRecord: "{record} anzeigen",
+  editRecord: "{record} bearbeiten",
+  editField: "{field} bearbeiten",
+  addRecord: "{record} hinzufügen",
+  removeRecord: "{record} entfernen",
+  selectRecord: "{record} {id} auswählen",
+  selectRow: "Zeile {number} auswählen",
+  selectAll: "Alle Datensätze auswählen",
+  selectedRecords: "Ausgewählte Datensätze",
+  search: "Suchen",
+  searchField: "{field} suchen",
+  addFilter: "Filter hinzufügen",
+  removeFilter: "Filter {field} entfernen",
+  noFilter: "Kein solcher Filter.",
+  rangeFrom: "{field} von",
+  rangeTo: "{field} bis",
+  filters: "Filter",
+  columns: "Spalten",
+  moveUp: "{field} nach oben",
+  moveDown: "{field} nach unten",
+  resetColumns: "Zurücksetzen",
+  any: "Alle",
+  page: "Seite",
+  pageNumber: "Seite {number}",
+  goToPage: "Gehe zu Seite",
+  perPage: "pro Seite",
+  recordsPerPage: "Datensätze pro Seite",
+
+  // What the panel says of its state.
+  loading: "Lädt",
+  loadingList: "Lädt…",
+  noRecords: "Keine Datensätze.",
+  nothingLoaded: "Nichts geladen.",
+  count: "{shown} insgesamt",
+  countOf: "{shown} von {count} insgesamt",
+  selected: "{count} ausgewählt",
+  andMore: "+{count} weitere",
+  toBeRemoved: "Wird beim Speichern entfernt.",
+  reconnecting: "Verbindung wird wiederhergestellt…",
+  connectedAgain: "Wieder verbunden.",
+  notPermitted: "Einige der ausgewählten Datensätze erlauben das nicht.",
+
+  // Questions and results.
+  deleteQuestion: "Möchten Sie diesen Datensatz wirklich löschen?",
+  deleteManyQuestion: ({ count }) => `Möchten Sie ${records(count)} wirklich löschen?`,
+  deleted: ({ count }) => `${records(count)} gelöscht.`,
+  deletedSome: ({ done, count, error }) => `${done} von ${ofRecords(count)} gelöscht. ${error}`,
+  doneSome: ({ done, count, error }) => `Für ${done} von ${ofRecords(count)} erledigt. ${error}`,
+  recordsChanged: "Die Datensätze haben sich geändert, daher wurde nichts getan.",
+  listChanged:
+    "Die Liste hat sich während des Exports geändert. In der Datei können Datensätze fehlen.",
+  listMoved:
+    "Die Liste hat sich beim Laden geändert. Es können Datensätze fehlen. Laden Sie sie neu.",
+  tooMany: "Zu viele Datensätze: Hier sind nur die ersten {count}.",
+
+  // Problems.
+  expectedRecord: "Ein Datensatz wurde erwartet",
+  expectedOne: "Ein Datensatz wurde erwartet, aber eine Liste kam",
+  expectedList: "Eine Liste von Datensätzen wurde erwartet",
+  invalidPayload: "Die Antwort ist weder eine Liste noch ein Datensatz.",
+  requestFailed: "Anfrage fehlgeschlagen ({error})",
+  badResponse: "Fehlerhafte Antwort (ungültiges JSON)",
+  mustBeWhole: "muss eine ganze Zahl sein",
+  mustBeNumber: "muss eine Zahl sein",
+  mustBeDateTime: "muss ein Datum mit Uhrzeit sein",
+  mustBeJSON: "muss gültiges JSON sein",
+  tooLarge: "ist zu groß",
+}

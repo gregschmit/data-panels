@@ -8,6 +8,8 @@
   The panel finds the request of Rails REST Framework with `bulk` by itself.
 - An error that names the field of a subform but not the record, as Rails gives by default,
   shows at the record that the user made or changed, when that is one record.
+- Tables of words for Arabic, Chinese, French, German, Japanese, Portuguese and Spanish
+  (`data-panels/words/es`).
 - In an OpenAPI document of a whole API, such as that of drf-spectacular, the panel finds the
   resource of a field that holds keys by the name of the field (`user`, `team_ids`). It shows
   the records in place of the keys, and the form lets the user choose them.

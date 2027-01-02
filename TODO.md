@@ -30,9 +30,7 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Ship tables of words for some languages. The page can give its own with `words`.
-- [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
-      English words, and it mirrors. Check it with the words of such a language.
+- [ ] Have native speakers check the tables of words in `src/words`. A program wrote them.
 - [ ] File inputs (attachments), and an editor for rich text.
 - [ ] A subform inside a subform. Today a subform has one level.
 

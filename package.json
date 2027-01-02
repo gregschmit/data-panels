@@ -18,7 +18,8 @@
   ],
   "exports": {
     ".": "./src/index.js",
-    "./core": "./src/core/index.js"
+    "./core": "./src/core/index.js",
+    "./words/*": "./src/words/*.js"
   },
   "files": [
     "src",

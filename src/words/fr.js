@@ -1,0 +1,111 @@
+// The words of a panel in French. See "Words and locale" in the README.
+
+// French has the singular for 0 and for 1.
+const records = (count) => (count < 2 ? `${count} enregistrement` : `${count} enregistrements`)
+
+export default {
+  // The names of things.
+  record: "Enregistrement",
+  records: "Enregistrements",
+  true: "Oui",
+  false: "Non",
+  null: "Nul",
+
+  // Buttons.
+  show: "Afficher",
+  edit: "Modifier",
+  delete: "Supprimer",
+  new: "Nouveau",
+  refresh: "Actualiser",
+  export: "Exporter",
+  filter: "Filtrer",
+  filterOn: "Filtrer (actif)",
+  help: "Aide",
+  pause: "Pause",
+  resume: "Reprendre",
+  more: "Plus",
+  actions: "Actions",
+  close: "Fermer",
+  cancel: "Annuler",
+  save: "Enregistrer",
+  create: "Créer",
+  update: "Mettre à jour",
+  clear: "Effacer",
+  dismiss: "Ignorer",
+  undo: "Rétablir",
+  remove: "Retirer",
+  tryAgain: "Réessayer",
+  previous: "Précédent",
+  next: "Suivant",
+
+  // Titles and names of controls. A verb goes with a name of any gender.
+  newRecord: "Créer {record}",
+  showRecord: "Afficher {record}",
+  editRecord: "Modifier {record}",
+  editField: "Modifier {field}",
+  addRecord: "Ajouter {record}",
+  removeRecord: "Retirer {record}",
+  selectRecord: "Sélectionner {record} {id}",
+  selectRow: "Sélectionner la ligne {number}",
+  selectAll: "Sélectionner tous les enregistrements",
+  selectedRecords: "Enregistrements sélectionnés",
+  search: "Rechercher",
+  searchField: "Rechercher {field}",
+  addFilter: "Ajouter un filtre",
+  removeFilter: "Retirer le filtre {field}",
+  noFilter: "Aucun filtre de ce nom.",
+  rangeFrom: "{field} à partir de",
+  rangeTo: "{field} jusqu’à",
+  filters: "Filtres",
+  columns: "Colonnes",
+  moveUp: "Monter {field}",
+  moveDown: "Descendre {field}",
+  resetColumns: "Réinitialiser",
+  any: "Tous",
+  page: "Page",
+  pageNumber: "Page {number}",
+  goToPage: "Aller à la page",
+  perPage: "par page",
+  recordsPerPage: "Enregistrements par page",
+
+  // What the panel says of its state.
+  loading: "Chargement",
+  loadingList: "Chargement…",
+  noRecords: "Aucun enregistrement.",
+  nothingLoaded: "Rien n’a été chargé.",
+  count: "{shown} au total",
+  countOf: "{shown} sur {count} au total",
+  selected: ({ count }) => (count < 2 ? `${count} sélectionné` : `${count} sélectionnés`),
+  andMore: "+{count} de plus",
+  toBeRemoved: "Sera retiré à l’enregistrement.",
+  reconnecting: "Reconnexion…",
+  connectedAgain: "Connexion rétablie.",
+  notPermitted: "Certains des enregistrements sélectionnés ne le permettent pas.",
+
+  // Questions and results.
+  deleteQuestion: "Voulez-vous vraiment supprimer cet enregistrement ?",
+  deleteManyQuestion: ({ count }) => `Voulez-vous vraiment supprimer ${records(count)} ?`,
+  deleted: ({ count }) =>
+    count < 2 ? `${count} enregistrement supprimé.` : `${count} enregistrements supprimés.`,
+  deletedSome: ({ done, count, error }) => `Supprimés : ${done} sur ${count}. ${error}`,
+  doneSome: "Effectué pour {done} sur {count}. {error}",
+  recordsChanged: "Les enregistrements ont changé : rien n’a été fait.",
+  listChanged:
+    "La liste a changé pendant l’export. Des enregistrements peuvent manquer dans le fichier.",
+  listMoved:
+    "La liste a changé pendant son chargement. Des enregistrements peuvent manquer. Actualisez pour la recharger.",
+  tooMany: "Trop d’enregistrements : seuls les {count} premiers sont ici.",
+
+  // Problems.
+  expectedRecord: "Un enregistrement était attendu",
+  expectedOne: "Un enregistrement était attendu, mais une liste est arrivée",
+  expectedList: "Une liste d’enregistrements était attendue",
+  invalidPayload: "La réponse n’est ni une liste ni un enregistrement.",
+  requestFailed: "La requête a échoué ({error})",
+  badResponse: "Réponse incorrecte (JSON non valide)",
+  mustBeWhole: "doit être un nombre entier",
+  mustBeNumber: "doit être un nombre",
+  mustBeDateTime: "doit être une date et une heure",
+  mustBeJSON: "doit être du JSON valide",
+  tooLarge: "est trop grand",
+}

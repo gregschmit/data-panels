@@ -482,6 +482,21 @@ defaults.words = {
 defaults.locale = "de-DE"
 ```
 
+The package has the table of some languages: Arabic (`ar`), Chinese with the simplified
+characters (`zh`), French (`fr`), German (`de`), Japanese (`ja`), Portuguese as Brazil writes it
+(`pt`) and Spanish (`es`). Give your own words over one of them, if you like.
+
+```js
+import { defaults } from "data-panels"
+import es from "data-panels/words/es"
+
+defaults.words = { ...es, new: "Alta" }
+defaults.locale = "es"
+```
+
+A program wrote these tables, and no native speaker has checked them yet. The panel does not set
+the direction of the text: for Arabic, set `dir="rtl"` on the page or around the panel.
+
 The keys, with the English words, are in [`src/core/words.js`](src/core/words.js), and the package
 exports them as `WORDS`. `{name}` marks a value. An entry can also be a function from the values
 to the text. `locale` sets the form of numbers and dates, and the order of text. The default is
