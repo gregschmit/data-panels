@@ -44,8 +44,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Quality
 
-- [ ] Make the type check strict. `npm run types` runs TypeScript without `strict`, so it does
-      not look for a value that can be null.
+- [ ] Give each parameter a type. `npm run types` looks for a value that can be null, but not
+      for a parameter with no type (`noImplicitAny` of TypeScript, about 890 places).
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
 - [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.

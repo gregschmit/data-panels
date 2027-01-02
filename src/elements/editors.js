@@ -138,6 +138,7 @@ export function tinymce(options = {}) {
     setAttributes(target, attributes)
     host.append(target)
 
+    /** @type {*} */
     let editor = null
     let ready = false
     let gone = false
@@ -383,10 +384,14 @@ class MountedEditor extends AsyncDirective {
   constructor(part) {
     super(part)
     /** @type {HTMLElement|null} */
-    this.host = null
+    // The first update gives the element, the editor and its context, before any other work.
+    /** @type {HTMLElement} */
+    this.host = /** @type {*} */ (null)
     /** @type {EditorHandle|null} */
     this.handle = null
+    /** @type {*} */
     this.mount = null
+    /** @type {*} */
     this.context = null
     this.live = false
     // True when the user changed the text: the editor keeps it when the record changes.
@@ -437,7 +442,7 @@ class MountedEditor extends AsyncDirective {
   // The text box that holds the text of the field for the form.
   get store() {
     return /** @type {HTMLTextAreaElement} */ (
-      this.host.parentElement.querySelector(":scope > textarea")
+      this.host.parentElement?.querySelector(":scope > textarea")
     )
   }
 

@@ -1625,6 +1625,7 @@ const CSS = `
 }
 `
 
+/** @type {CSSStyleSheet|null} */
 let sheet = null
 
 /**
@@ -1638,7 +1639,8 @@ export function adoptStyles(root) {
     sheet.replaceSync(CSS)
   }
 
-  if (!root.adoptedStyleSheets.includes(sheet)) {
-    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+  const styles = sheet
+  if (!root.adoptedStyleSheets.includes(styles)) {
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, styles]
   }
 }

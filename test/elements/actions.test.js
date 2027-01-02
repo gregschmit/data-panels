@@ -428,6 +428,25 @@ test("shows what a button does after a long press, and does not do it", async (t
   assert.equal(cells(rows(panel)[0])[1], "alice1")
 })
 
+test("keeps the menu of the browser away only for a long press", async () => {
+  const panel = await mount("/api/users", { compact: true })
+  const show = button(rows(panel)[0], "Show")
+  const touch = (type) =>
+    show.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
+  const menu = () => {
+    const event = new Event("contextmenu", { bubbles: true, cancelable: true })
+    show.dispatchEvent(event)
+
+    return event.defaultPrevented
+  }
+
+  assert.equal(menu(), false, "a click of the right button of a mouse")
+  touch("pointerdown")
+  assert.equal(menu(), true, "a finger that stays on the button")
+  touch("pointerup")
+  assert.equal(menu(), false)
+})
+
 test("offers no write for a record that has no key", async () => {
   const panel = await mount("/api/plain/users?limit=3", {
     schema: false,

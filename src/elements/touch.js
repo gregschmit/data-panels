@@ -31,14 +31,16 @@ export function watchLongPress(host) {
   /** @returns {HTMLElement|null} */
   const tip = () => host.querySelector(":scope > .dp-tip")
 
-  let timer = null
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let timer
   let shown = false
   let swallow = false
+  /** @type {{x: number, y: number}|null} */
   let start = null
 
   const hide = () => {
     clearTimeout(timer)
-    timer = null
+    timer = undefined
     if (shown) {
       shown = false
       tip()?.hidePopover?.()
@@ -63,7 +65,7 @@ export function watchLongPress(host) {
 
       start = { x: event.clientX, y: event.clientY }
       timer = setTimeout(() => {
-        timer = null
+        timer = undefined
         const element = tip()
         if (!element?.showPopover) {
           return
@@ -71,7 +73,7 @@ export function watchLongPress(host) {
 
         swallow = true
         shown = true
-        element.textContent = button.dataset.tip
+        element.textContent = button.dataset.tip ?? ""
         element.showPopover()
         place(element, button)
       }, HOLD_MS)
@@ -81,7 +83,7 @@ export function watchLongPress(host) {
 
   const release = () => {
     clearTimeout(timer)
-    timer = null
+    timer = undefined
     if (shown) {
       timer = setTimeout(hide, LINGER_MS)
     }
@@ -96,12 +98,12 @@ export function watchLongPress(host) {
   host.addEventListener(
     "pointermove",
     (event) => {
-      if (timer === null || shown || !start) {
+      if (timer === undefined || shown || !start) {
         return
       }
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_PX) {
         clearTimeout(timer)
-        timer = null
+        timer = undefined
       }
     },
     options,
@@ -126,7 +128,7 @@ export function watchLongPress(host) {
   host.addEventListener(
     "contextmenu",
     (event) => {
-      if (timer !== null || shown) {
+      if (timer !== undefined || shown) {
         event.preventDefault()
       }
     },

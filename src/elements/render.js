@@ -135,7 +135,7 @@ function renderFiles(field, value, detail) {
 // The images of the files that the user chose, below the input. The write has not sent them.
 function showChosen(event) {
   const input = /** @type {HTMLInputElement} */ (event.target)
-  const place = input.parentElement.querySelector(".dp-files-new")
+  const place = input.parentElement?.querySelector(".dp-files-new")
   if (!place) {
     return
   }
@@ -788,7 +788,8 @@ function renderControl(panel, field, id, value, invalid, record, options) {
  */
 export function renderInput(panel, field, options) {
   const { record, idPrefix } = options
-  const errors = options.errors[field.name] || options.errors[field.association?.param] || null
+  const param = field.association?.param
+  const errors = options.errors[field.name] || (param ? options.errors[param] : null) || null
   const id = `${idPrefix}-${field.name}`
   const value = toInput(field, record ? record[field.name] : field.default)
 
