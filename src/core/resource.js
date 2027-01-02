@@ -592,15 +592,28 @@ export function fillTemplate(template, record) {
   return template
 }
 
+function originOf(url) {
+  try {
+    return new URL(url, globalThis.location?.href ?? "http://localhost").origin
+  } catch {
+    return null
+  }
+}
+
+// A path segment of "." or ".." makes a URL point at the directory, or above it.
+const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|[?#]|$)/
+
 /**
  * The options that say how the API works. A panel for another resource of the same API (a nested
  * panel, or the form of an associated record) starts from these.
  *
  * @param {Resource} resource
+ * @param {string} src  The URL of the other resource.
  */
-export function inheritedConfig(resource) {
+export function inheritedConfig(resource, src) {
   return {
-    headers: resource.headers,
+    // The headers can hold a secret, so an API at another origin does not get them.
+    headers: originOf(src) === originOf(resource.src) ? resource.headers : undefined,
     csrf: resource.csrf,
     fetch: resource.fetch,
     schema: resource.schema === false ? false : undefined,
@@ -640,12 +653,19 @@ export function nestedConfig(resource, field, record) {
         createValues: { [association.foreignKey]: pk },
       }
 
+  const template = given.src ?? base.src
+  const src = fillTemplate(template, record)
+  // A value from the record must not move the URL to another resource.
+  if (typeof src !== "string" || (DOT_SEGMENT.test(src) && !DOT_SEGMENT.test(template))) {
+    return null
+  }
+
   return {
-    ...inheritedConfig(resource),
+    ...inheritedConfig(resource, src),
     title: field.label,
     ...base,
     ...given,
-    src: fillTemplate(given.src ?? base.src, record),
+    src,
     query: { ...base.query, ...fillTemplate(given.query || {}, record) },
     createValues: { ...base.createValues, ...fillTemplate(given.createValues || {}, record) },
   }

@@ -3,6 +3,10 @@
 
 const HOLD_MS = 500
 const LINGER_MS = 1500
+// A finger that moves this far scrolls the page: it does not press.
+const MOVE_PX = 10
+// How long after a long press the click that ends it can come.
+const CLICK_MS = 400
 
 function place(tip, button) {
   const rect = button.getBoundingClientRect()
@@ -29,6 +33,7 @@ export function watchLongPress(host) {
   let timer = null
   let shown = false
   let swallow = false
+  let start = null
 
   const hide = () => {
     clearTimeout(timer)
@@ -54,6 +59,7 @@ export function watchLongPress(host) {
         return
       }
 
+      start = { x: event.clientX, y: event.clientY }
       timer = setTimeout(() => {
         timer = null
         const element = tip()
@@ -77,9 +83,29 @@ export function watchLongPress(host) {
     if (shown) {
       timer = setTimeout(hide, LINGER_MS)
     }
+    // When no click comes (the finger left the button), the next click is a new one.
+    if (swallow) {
+      setTimeout(() => (swallow = false), CLICK_MS)
+    }
   }
   host.addEventListener("pointerup", release, options)
   host.addEventListener("pointercancel", release, options)
+
+  host.addEventListener(
+    "pointermove",
+    (event) => {
+      if (timer === null || shown || !start) {
+        return
+      }
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_PX) {
+        clearTimeout(timer)
+        timer = null
+      }
+    },
+    options,
+  )
+  // The button moves away from the finger, and from its tooltip.
+  window.addEventListener("scroll", hide, { ...options, capture: true })
 
   // The click that ends a long press must not do the action.
   host.addEventListener(
@@ -121,7 +147,9 @@ export function placeMenu(menu, button) {
   const rect = button.getBoundingClientRect()
   const width = menu.offsetWidth
   const height = menu.offsetHeight
-  const left = Math.min(rect.left, window.innerWidth - width - 4)
+  // The menu starts where the button starts: at its right side in a right-to-left page.
+  const start = getComputedStyle(button).direction === "rtl" ? rect.right - width : rect.left
+  const left = Math.min(start, window.innerWidth - width - 4)
   const below = rect.bottom + 2
 
   menu.style.left = `${Math.max(4, left)}px`

@@ -344,3 +344,68 @@ test("starts a nested panel again when the values of its configuration change", 
   assert.equal(sent(), "GET /api/emails?user_id=3")
   assert.equal(cells(rows(nested)[0])[2], "carol3@example.com")
 })
+
+test("keeps the names in the table while an input searches the same source", async () => {
+  const panel = await mount("/api/drf/users/", {
+    fieldConfig: {
+      manager: {
+        displayFields: ["login"],
+        association: { kind: "belongsTo", src: "/api/drf/users/" },
+      },
+    },
+  })
+  assert.equal(cells(rows(panel)[1])[9], "alice1")
+
+  await click(panel, rows(panel)[1], "Edit")
+  await click(panel, rows(panel)[2], "Edit")
+  const [first, second] = panel.querySelectorAll(".dp-edit form .dp-picker-search")
+  first.value = "carol12"
+  first.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+
+  assert.equal(cells(rows(panel)[1])[9], "alice1", "the cell still knows the record")
+  assert.equal(first.value, "carol12")
+  assert.equal(second.value, "", "each input has a search of its own")
+  const lists = [...panel.querySelectorAll(".dp-edit form select[name=manager]")].map(optionsOf)
+  assert.ok(lists[0].includes("carol12"))
+  assert.equal(lists[1].includes("carol12"), false)
+  assert.ok(lists[1].includes("bob2"))
+})
+
+test("names the dialog of a new associated record, and keeps its events from the page", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users", create: true } } },
+  })
+  const heard = []
+  document.body.addEventListener("dp-cancel", () => heard.push("dp-cancel"))
+
+  await click(panel, header(panel), "New")
+  await click(panel, panel.querySelector(".dp-new form"), "New Manager")
+  const dialog = panel.querySelector("dialog.dp-dialog")
+  assert.equal(dialog.getAttribute("aria-label"), "New Manager")
+  assert.equal(document.activeElement, dialog.querySelector("[name=login]"))
+
+  await click(panel, dialog.querySelector("data-panel"), "Cancel")
+  assert.deepEqual(heard, [])
+})
+
+test("keeps its headers from a nested panel at another origin", async () => {
+  const panel = await mount("/api/users", {
+    headers: { Authorization: "Bearer secret" },
+    showFields: ["login", "emails", "elsewhere"],
+    fieldConfig: {
+      emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+      elsewhere: {
+        association: { kind: "hasMany", src: "https://other.example/emails", foreignKey: "user" },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  const same = mock.calls.find((call) => call.path.startsWith("/api/emails"))
+  const other = mock.calls.find((call) => call.origin === "https://other.example")
+  assert.equal(same.headers.Authorization, "Bearer secret")
+  assert.ok(other)
+  assert.equal("Authorization" in other.headers, false)
+})

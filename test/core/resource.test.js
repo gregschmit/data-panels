@@ -6,6 +6,7 @@ import {
   collectionUrl,
   DEFAULTS,
   fillTemplate,
+  inheritedConfig,
   memberUrl,
   mergeConfig,
   nestedConfig,
@@ -306,4 +307,31 @@ test("fills a template from a record", () => {
     user_id: 7,
     kind: "x",
   })
+})
+
+test("gives the headers only to a panel for the same origin", () => {
+  const resource = buildResource(
+    mergeConfig(DEFAULTS, { src: "/api/users", headers: { Authorization: "x" } }),
+  )
+
+  assert.deepEqual(inheritedConfig(resource, "/api/emails").headers, { Authorization: "x" })
+  assert.equal(inheritedConfig(resource, "https://other.example/emails").headers, undefined)
+})
+
+test("makes no nested panel when a value of the record would move its URL", () => {
+  const resource = buildResource(
+    mergeConfig(DEFAULTS, {
+      src: "/api/users",
+      fieldConfig: {
+        emails: { association: { kind: "hasMany", nestedSrc: "/api/users/{id}/emails" } },
+      },
+    }),
+    null,
+    { id: 1, emails: [] },
+  )
+  const field = resource.fields.emails
+
+  assert.equal(nestedConfig(resource, field, { id: 7 }).src, "/api/users/7/emails")
+  assert.equal(nestedConfig(resource, field, { id: ".." }), null)
+  assert.equal(nestedConfig(resource, field, { id: "." }), null)
 })

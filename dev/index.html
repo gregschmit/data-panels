@@ -165,6 +165,8 @@
             label: "Count admins",
             run: ({ panel }) =>
               `${panel.records.filter((record) => record.is_admin).length} admins on this page.`,
+            // It changes nothing, so the records need no new load.
+            refresh: false,
           },
         ],
         help: html`This is a test panel of <strong>users</strong>.`,

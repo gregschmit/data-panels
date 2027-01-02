@@ -355,3 +355,135 @@ test("does nothing to a selection that holds a record which refuses", async () =
   assert.equal(button(batch(), "Delete").disabled, false)
   assert.ok(button(batch(), "Promote").disabled)
 })
+
+test("says how far an action got on a selection, and loads the records again", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", {
+    selectable: true,
+    memberActions: [{ name: "promote", batch: true }],
+  })
+  const changes = []
+  panel.addEventListener("dp-change", (event) => changes.push(event.detail))
+
+  await change(panel, rows(panel)[1].querySelector("td.dp-select input"), true)
+  await change(panel, rows(panel)[2].querySelector("td.dp-select input"), true)
+  // The second record goes away before its turn.
+  mock.gate = (call) => {
+    if (call.path === "/api/users/2/promote") {
+      mock.api.users.splice(2, 1)
+    }
+  }
+  await click(panel, panel.querySelector(".dp-batch"), "Promote")
+
+  assert.match(alertText(panel, "error"), /^Done for 1 of 2 records\. /)
+  assert.equal(sent(), "GET /api/users")
+  assert.deepEqual(
+    changes.map((detail) => [detail.action, detail.records.map((record) => record.id)]),
+    [["promote", [2]]],
+  )
+})
+
+test("names every record of an action in its event", async () => {
+  const panel = await mount("/api/users", { selectable: true })
+  const changes = []
+  panel.addEventListener("dp-change", (event) => changes.push(event.detail))
+
+  await click(panel, rows(panel)[1], "Promote")
+  assert.equal(changes[0].record.id, 2)
+  assert.deepEqual(
+    changes[0].records.map((record) => record.id),
+    [2],
+  )
+})
+
+test("names the boxes that select records, and shows a partial selection", async () => {
+  const panel = await mount("/api/users", { selectable: true, recordTitle: "User" })
+  const all = panel.querySelector("th.dp-select input")
+  const second = rows(panel)[1].querySelector("td.dp-select input")
+
+  assert.equal(text(all.closest("label")), "Select all records")
+  assert.equal(second.getAttribute("aria-label"), "Select User 2")
+
+  await change(panel, second, true)
+  assert.equal(all.checked, false)
+  assert.equal(all.indeterminate, true)
+
+  await click(panel, panel.querySelector(".dp-batch"), "Clear")
+  assert.equal(all.indeterminate, false)
+  assert.equal(panel.selected.length, 0)
+})
+
+test("tells a screen reader whether a menu is open, and closes it on Tab", async (t) => {
+  // The emulator has no popovers.
+  HTMLElement.prototype.hidePopover = function () {
+    this.dataset.closed = ""
+  }
+  t.after(() => delete HTMLElement.prototype.hidePopover)
+
+  const panel = await mount("/api/users")
+  const trigger = header(panel).querySelector("[data-action=menu]")
+  const menu = trigger.nextElementSibling
+  const toggle = (state) => {
+    const event = new Event("toggle")
+    event.newState = state
+    menu.dispatchEvent(event)
+  }
+
+  assert.equal(trigger.getAttribute("aria-expanded"), "false")
+  toggle("open")
+  assert.equal(trigger.getAttribute("aria-expanded"), "true")
+
+  menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))
+  assert.ok("closed" in menu.dataset)
+  toggle("closed")
+  assert.equal(trigger.getAttribute("aria-expanded"), "false")
+})
+
+test("names the input of a field under edit in place, and goes back to its pencil", async () => {
+  const panel = await mount("/api/users", { inlineEdit: true })
+  await click(panel, rows(panel)[1], "Show")
+  const pencil = () => panel.querySelector(".dp-show [data-action=edit-name]")
+
+  pencil().click()
+  await settle(panel)
+  const input = panel.querySelector("form.dp-inline [name=name]")
+  assert.equal(input.getAttribute("aria-label"), "Name")
+  assert.equal(document.activeElement, input)
+
+  await click(panel, panel.querySelector("form.dp-inline"), "Cancel")
+  assert.equal(document.activeElement, pencil())
+
+  // A group of checkboxes gives the focus to its first box.
+  panel.querySelector(".dp-show [data-action=edit-teams]")?.click()
+  await settle(panel)
+  const boxes = panel.querySelectorAll("form.dp-inline input[type=checkbox]")
+  if (boxes.length) {
+    assert.equal(document.activeElement, boxes[0])
+  }
+})
+
+test("does not start a long press when the finger moves", async (t) => {
+  HTMLElement.prototype.showPopover = function () {
+    this.dataset.open = ""
+  }
+  HTMLElement.prototype.hidePopover = function () {
+    delete this.dataset.open
+  }
+  t.after(() => {
+    delete HTMLElement.prototype.showPopover
+    delete HTMLElement.prototype.hidePopover
+  })
+
+  const panel = await mount("/api/users", { compact: true })
+  const show = button(rows(panel)[0], "Show")
+  const touch = (type, y) =>
+    show.dispatchEvent(
+      new PointerEvent(type, { pointerType: "touch", bubbles: true, clientX: 5, clientY: y }),
+    )
+
+  touch("pointerdown", 5)
+  touch("pointermove", 40)
+  await wait(550)
+  assert.equal("open" in panel.querySelector(":scope > .dp-tip").dataset, false)
+  touch("pointerup", 40)
+})

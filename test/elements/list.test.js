@@ -285,3 +285,15 @@ test("forgets what the user typed for another source", async () => {
   assert.equal(panel.querySelector(".dp-search").value, "")
   assert.equal(rows(panel).length, 4)
 })
+
+test("shows no choice in a filter after the user clears the filters", async () => {
+  const panel = await mount("/api/users", { filterFields: ["status"] })
+  await click(panel, header(panel), "Filter")
+  const select = panel.querySelector(".dp-filters select")
+
+  await change(panel, select, "1")
+  assert.match(sent(), /status=/)
+  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  assert.equal(select.value, "")
+  assert.equal(select.selectedOptions[0].textContent.trim(), "Any")
+})

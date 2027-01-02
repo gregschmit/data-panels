@@ -63,6 +63,14 @@ const TYPING_MS = 300
 // With `clientSide`: how many pages to ask an API for, when it pages its list anyway.
 const MAX_PAGES = 100
 
+// How many searches of one input of an association to keep the results of.
+const MAX_SEARCHES = 10
+
+// In a URL, these are not names: they point at the directory, or above it.
+const DOTS = [".", ".."]
+
+const CONTROLS = "input, select, textarea"
+
 let nextId = 1
 
 const SPINNER = html`<svg class="dp-spinner" viewBox="25 25 50 50" role="img" aria-label="Loading">
@@ -124,19 +132,50 @@ function describe(data) {
   return text.length > 300 ? `${text.slice(0, 300)}…` : text
 }
 
+// For each open menu: what stops its watch of the page's scroll.
+const menuWatches = new WeakMap()
+
 function onMenuToggle(event) {
   const menu = event.currentTarget
-  if (event.newState !== "open") {
+  const button = menu.previousElementSibling
+  const open = event.newState === "open"
+
+  button.setAttribute("aria-expanded", String(open))
+  menuWatches.get(menu)?.abort()
+  menuWatches.delete(menu)
+  if (!open) {
     return
   }
 
-  placeMenu(menu, menu.previousElementSibling)
+  placeMenu(menu, button)
   menu.querySelector("[role=menuitem]")?.focus()
-  // The menu does not follow its button when the page scrolls.
-  window.addEventListener("scroll", () => menu.hidePopover?.(), { capture: true, once: true })
+
+  // The menu does not follow its button when the page scrolls, so it closes.
+  const watch = new AbortController()
+  menuWatches.set(menu, watch)
+  window.addEventListener(
+    "scroll",
+    (scroll) => {
+      if (menu.contains(scroll.target)) {
+        return
+      }
+
+      watch.abort()
+      if (menu.isConnected) {
+        menu.hidePopover()
+      }
+    },
+    { capture: true, signal: watch.signal },
+  )
 }
 
 function onMenuKey(event) {
+  // The focus leaves the menu, so the menu closes. The browser then moves on from the button.
+  if (event.key === "Tab") {
+    event.currentTarget.hidePopover?.()
+    return
+  }
+
   const items = [...event.currentTarget.querySelectorAll("[role=menuitem]")]
   const index = items.indexOf(document.activeElement)
   const moves = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }
@@ -157,7 +196,8 @@ function onMenuKey(event) {
  * `event.target`.
  *
  * @fires dp-load  After each good load. Detail: `{ records, page }`.
- * @fires dp-change  After a write. Detail: `{ action, record }`.
+ * @fires dp-change  After a write. Detail: `{ action, record }`. An extra action also gives
+ *   `records`: every record that it ran on.
  * @fires dp-error  After a failed load. Detail: `{ error }`.
  * @fires dp-cancel  With `mode: "create"`: the user pressed Cancel.
  */
@@ -228,10 +268,12 @@ export class DataPanel extends LitElement {
     /** The form of a new associated record, over the page. */
     this._dialog = null
 
-    /** The records to choose from in the input of an association, by URL. */
+    /** What the API said of the records that the inputs of associations offer, by URL. */
     this._options = new Map()
-    /** What the user chose in each such input, by the input's id. */
-    this._picks = new Map()
+    /** The state of each such input, by the input's id. */
+    this._pickers = new Map()
+    /** A number for each row key. See `_idOf`. */
+    this._rowIds = new Map()
 
     this._setupId = 0
     this._ready = false
@@ -312,7 +354,10 @@ export class DataPanel extends LitElement {
     if (this._focusId) {
       const id = this._focusId
       this._focusId = null
-      ;[...this.querySelectorAll("form.dp-inline [id]")].find((item) => item.id === id)?.focus()
+      const found = [...this.querySelectorAll("form.dp-inline [id]")].find((item) => item.id === id)
+      // A group of checkboxes has the id, and its first box takes the focus.
+      const control = found?.matches(CONTROLS) ? found : found?.querySelector(CONTROLS)
+      control?.focus()
     }
   }
 
@@ -343,7 +388,8 @@ export class DataPanel extends LitElement {
     this._paused = false
     this._dialog = null
     this._options = new Map()
-    this._picks = new Map()
+    this._pickers = new Map()
+    this._rowIds = new Map()
     this._watchWidth()
 
     if (!config.src) {
@@ -376,6 +422,12 @@ export class DataPanel extends LitElement {
       this._records = []
       this._view = { kind: "new" }
       this._ready = true
+
+      // A dialog opens before this form is there, so the dialog itself has the focus.
+      await this.updateComplete
+      if (this.closest("dialog")?.open && !this.contains(document.activeElement)) {
+        this.querySelector(`form :is(${CONTROLS}):not([disabled])`)?.focus()
+      }
       return
     }
 
@@ -692,7 +744,7 @@ export class DataPanel extends LitElement {
 
     const inside = this.contains(document.activeElement)
     this._setView(key, null)
-    this._dropPicks(key)
+    this._dropPickers(key)
     await this.updateComplete
     if (inside && !this.contains(document.activeElement)) {
       this._focusAction(key, view.kind)
@@ -721,6 +773,31 @@ export class DataPanel extends LitElement {
     const scope = key === PANEL ? this.querySelector(":scope > .dp-header") : this._rowOf(key)
     const button = scope?.querySelector(`[data-action="${action}"]`)
     ;(button || this.querySelector(":scope > .dp-header button"))?.focus()
+  }
+
+  // Give the focus to the pencil of a field in the detail view.
+  _focusPencil(key, field) {
+    const view =
+      key === PANEL
+        ? this.querySelector(":scope > .dp-body > .dp-view.dp-show")
+        : this._rowOf(key)?.nextElementSibling?.querySelector(":scope > td > .dp-view.dp-show")
+    const pencil = [...(view?.querySelectorAll(":scope > dl > dd > [data-action]") || [])].find(
+      (button) => button.dataset.action === `edit-${field.name}`,
+    )
+    ;(pencil || this.querySelector(":scope > .dp-header button"))?.focus()
+  }
+
+  // The element that had the focus can go away with a change. Then the focus stays in the panel.
+  async _keepFocus(inside) {
+    await this.updateComplete
+    if (!inside || this.contains(document.activeElement)) {
+      return
+    }
+
+    const first =
+      this.querySelector(":scope > .dp-body > .dp-table-wrapper th.dp-select input:enabled") ||
+      this.querySelector(":scope > .dp-header button")
+    first?.focus()
   }
 
   _stopTyping() {
@@ -798,7 +875,9 @@ export class DataPanel extends LitElement {
 
   // A record of a list with no primary key has no URL of its own, so the API cannot change it.
   _reachable(record) {
-    return this._isSingular || !isBlank(record[this._resource.pkField])
+    const pk = record[this._resource.pkField]
+
+    return this._isSingular || (!isBlank(pk) && !DOTS.includes(String(pk)))
   }
 
   // The URL of a record, or of an action on it. A singular resource has one URL for everything.
@@ -874,7 +953,7 @@ export class DataPanel extends LitElement {
       // Start again with an empty form.
       this._view = { kind: "new" }
       this._formKey++
-      this._dropPicks(key)
+      this._dropPickers(key)
     } else if (open) {
       await this._closeView(key)
     }
@@ -893,6 +972,7 @@ export class DataPanel extends LitElement {
       return
     }
 
+    const inside = this.contains(document.activeElement)
     const endpoint = resource.endpoints.update
     const inputs = readInputs(event.target)
     let fields = [field]
@@ -910,7 +990,7 @@ export class DataPanel extends LitElement {
       return
     }
     if (inputs[field.name] === toInput(field, record[field.name])) {
-      this._setView(key, { kind: "show" })
+      this._stopInline(key, field)
       return
     }
 
@@ -945,9 +1025,22 @@ export class DataPanel extends LitElement {
 
     if (open) {
       this._setView(key, { kind: "show" })
+      this._dropPickers(key)
     }
     this._emit("dp-change", { action: "update", record: result.data })
     await this.refresh()
+    await this.updateComplete
+    if (open && inside && !this.contains(document.activeElement)) {
+      this._focusPencil(key, field)
+    }
+  }
+
+  // Close the input of a field in the detail view, and go back to its pencil.
+  async _stopInline(key, field) {
+    this._setView(key, { kind: "show" })
+    this._dropPickers(key)
+    await this.updateComplete
+    this._focusPencil(key, field)
   }
 
   async _delete(record, key) {
@@ -975,10 +1068,7 @@ export class DataPanel extends LitElement {
     this._setView(key, null)
     this._emit("dp-change", { action: "delete", record })
     await this.refresh()
-    await this.updateComplete
-    if (inside && !this.contains(document.activeElement)) {
-      this.querySelector(":scope > .dp-header button")?.focus()
-    }
+    await this._keepFocus(inside)
   }
 
   _permitsAll(records, action) {
@@ -998,6 +1088,7 @@ export class DataPanel extends LitElement {
 
     const setupId = this._setupId
     const endpoint = this._resource.endpoints.delete
+    const inside = this.contains(document.activeElement)
     this._busy = true
 
     let done = 0
@@ -1021,6 +1112,7 @@ export class DataPanel extends LitElement {
       ? { type: "error", message: `Deleted ${done} of ${records.length} records. ${failure}` }
       : { type: "success", message: `Deleted ${done} records.` }
     await this.refresh()
+    await this._keepFocus(inside)
   }
 
   /**
@@ -1039,6 +1131,14 @@ export class DataPanel extends LitElement {
     const setupId = this._setupId
     const method = (action.method || "POST").toUpperCase()
     const record = records?.length === 1 ? records[0] : null
+    const inside = this.contains(document.activeElement)
+    // A `GET` changes nothing, so the records on screen stay right.
+    const changes = action.refresh ?? (Boolean(action.run) || method !== "GET")
+    const changed = async (done) => {
+      this._emit("dp-change", { action: action.name, record, records: done })
+      await this.refresh()
+      await this._keepFocus(inside)
+    }
     this._busy = true
 
     let message = null
@@ -1051,15 +1151,21 @@ export class DataPanel extends LitElement {
         return
       }
     } else {
-      for (const target of records || [null]) {
+      const targets = records || [null]
+      for (const [i, target] of targets.entries()) {
         const url = this._recordUrl(target, action.path ?? action.name)
         const result = await this._request(url, { method })
         if (setupId !== this._setupId) {
           return
         }
         if (!result.ok) {
+          const count = targets.length > 1 ? `Done for ${i} of ${targets.length} records. ` : ""
           this._busy = false
-          this._alert = { type: "error", message: result.error }
+          this._alert = { type: "error", message: `${count}${result.error}` }
+          // The records that the action did change are no longer right on screen.
+          if (i && changes) {
+            await changed(records.slice(0, i))
+          }
           return
         }
         message = method === "GET" ? describe(result.data) : result.data?.message
@@ -1075,48 +1181,59 @@ export class DataPanel extends LitElement {
         ? { type: method === "GET" && !action.run ? "info" : "success", message }
         : null
 
-    // A `GET` changes nothing, so the records on screen are still right.
-    if (!(action.refresh ?? (Boolean(action.run) || method !== "GET"))) {
-      return
+    if (changes) {
+      await changed(records || [])
     }
-    this._emit("dp-change", { action: action.name, record })
-    await this.refresh()
   }
 
-  // Load the records that the input of an association offers. One load serves every input (and
-  // every table cell) that uses the same URL.
-  _loadOptions(field, search = "") {
-    const src = field.association.src
-    const current = this._options.get(src)
-    if (current && current.search === search) {
-      return current
+  // What the API said of the records of one URL: each record by its primary key, and the list
+  // that each search gave. Every input and every table cell that uses the URL shares this.
+  _optionsOf(src) {
+    let entry = this._options.get(src)
+    if (!entry) {
+      entry = { known: new Map(), lists: new Map(), long: false }
+      this._options.set(src, entry)
     }
 
-    const entry = {
-      records: current?.records || [],
-      search,
-      loading: true,
-      // Once the list was too long to load whole, the search box stays.
-      searchable: Boolean(current?.searchable || search),
+    return entry
+  }
+
+  // Load the records that the input of an association offers, once for each search.
+  _loadOptions(field, search = "") {
+    const { src, pk } = field.association
+    const entry = this._optionsOf(src)
+    let list = entry.lists.get(search)
+    if (list) {
+      return list
     }
-    this._options.set(src, entry)
+
+    list = { records: [], loading: true }
+    entry.lists.set(search, list)
+    const searches = [...entry.lists.keys()].filter(Boolean)
+    if (searches.length > MAX_SEARCHES) {
+      entry.lists.delete(searches[0])
+    }
 
     const setupId = this._setupId
     const resource = this._resource
     const state = { sort: [], page: null, pageSize: null }
     this._request(src, { query: { [resource.searchParam]: search } }).then((result) => {
-      if (setupId !== this._setupId || this._options.get(src) !== entry) {
+      if (setupId !== this._setupId) {
         return
       }
 
-      const list = result.ok ? parseList(result.data, { ...resource, singular: false }, state) : {}
-      entry.records = list.records || []
-      entry.searchable ||= Boolean(list.page?.hasNext)
-      entry.loading = false
+      const found = result.ok ? parseList(result.data, { ...resource, singular: false }, state) : {}
+      list.records = found.records || []
+      list.loading = false
+      // The API has more records than it sent, so the input gets a search box.
+      entry.long ||= Boolean(found.page?.hasNext)
+      for (const record of list.records) {
+        entry.known.set(String(record[pk]), record)
+      }
       this.requestUpdate()
     })
 
-    return entry
+    return list
   }
 
   /**
@@ -1125,16 +1242,28 @@ export class DataPanel extends LitElement {
    * @param {Field} field
    * @param {*} id
    */
-  optionLabel(field, id) {
+  _optionLabel(field, id) {
     const association = field.association
     if (!association?.src) {
       return String(id)
     }
 
-    const entry = this._options.get(association.src) || this._loadOptions(field)
-    const record = entry.records.find((item) => String(item[association.pk]) === String(id))
+    this._loadOptions(field)
+    const record = this._optionsOf(association.src).known.get(String(id))
 
     return record ? summarize(field, record) : `#${id}`
+  }
+
+  // The state of one input of an association: what the user typed in its search box, what the
+  // user chose, and the list that it showed last.
+  _picker(id) {
+    let picker = this._pickers.get(id)
+    if (!picker) {
+      picker = { text: "", search: "", picks: new Map(), list: null }
+      this._pickers.set(id, picker)
+    }
+
+    return picker
   }
 
   /**
@@ -1145,15 +1274,21 @@ export class DataPanel extends LitElement {
    * @param {string} id  The id of the input.
    * @param {object|null} record  The record under edit.
    */
-  pickerState(field, id, record) {
+  _pickerState(field, id, record) {
     const association = field.association
-    const entry =
-      association.src && association.select
-        ? this._loadOptions(field, this._options.get(association.src)?.search ?? "")
-        : null
+    const picker = this._picker(id)
+    const selectable = Boolean(association.src && association.select)
+
+    if (selectable) {
+      const list = this._loadOptions(field, picker.search)
+      // While a search loads, the input keeps the list that it has.
+      if (!list.loading || !picker.list) {
+        picker.list = list
+      }
+    }
 
     const listed = new Map(
-      (entry?.records || []).map((item) => [
+      (picker.list?.records || []).map((item) => [
         JSON.stringify(item[association.pk]),
         summarize(field, item),
       ]),
@@ -1164,11 +1299,11 @@ export class DataPanel extends LitElement {
     for (const item of record ? [].concat(record[field.name] ?? []) : []) {
       const pk = isObject(item) ? item[association.pk] : item
       if (!isBlank(pk) && !listed.has(JSON.stringify(pk))) {
-        const label = isObject(item) ? summarize(field, item) : this.optionLabel(field, pk)
+        const label = isObject(item) ? summarize(field, item) : this._optionLabel(field, pk)
         others.set(JSON.stringify(pk), label)
       }
     }
-    for (const [value, label] of this._picks.get(id) || []) {
+    for (const [value, label] of picker.picks) {
       if (!listed.has(value)) {
         others.set(value, label)
       }
@@ -1176,22 +1311,25 @@ export class DataPanel extends LitElement {
 
     return {
       items: [...others, ...listed].map(([value, label]) => ({ value, label })),
-      searchable: Boolean(entry?.searchable),
-      loading: Boolean(entry?.loading),
+      text: picker.text,
+      searchable: selectable && this._optionsOf(association.src).long,
+      loading: Boolean(picker.list?.loading),
     }
   }
 
-  searchPicker(field, text) {
+  _searchPicker(id, text) {
+    const picker = this._picker(id)
+    picker.text = text
     clearTimeout(this._pickerTimer)
     this._pickerTimer = setTimeout(() => {
-      this._loadOptions(field, text.trim())
+      picker.search = text.trim()
       this.requestUpdate()
     }, TYPING_MS)
   }
 
   // Keep what the user chose, so that a search for other records does not remove it.
-  notePick(field, id, target) {
-    const picks = this._picks.get(id) || new Map()
+  _notePick(id, target) {
+    const picks = this._picker(id).picks
     if (target.tagName === "SELECT") {
       picks.clear()
       const option = target.selectedOptions?.[0]
@@ -1203,19 +1341,18 @@ export class DataPanel extends LitElement {
     } else if (target.type === "checkbox") {
       picks.delete(target.value)
     }
-    this._picks.set(id, picks)
   }
 
-  _dropPicks(key) {
-    const prefix = `${this._formId(key)}-`
-    for (const id of [...this._picks.keys()]) {
+  _dropPickers(key) {
+    const prefix = `${this._idOf(key)}-`
+    for (const id of [...this._pickers.keys()]) {
       if (id.startsWith(prefix)) {
-        this._picks.delete(id)
+        this._pickers.delete(id)
       }
     }
   }
 
-  renderCreateButton(field, id) {
+  _renderCreateButton(field, id) {
     return this._button({
       label: `New ${field.association.create.recordTitle ?? field.label}`,
       icon: "plus",
@@ -1226,17 +1363,24 @@ export class DataPanel extends LitElement {
   // Open the form of a new associated record, over the page.
   _openCreate(field, inputId) {
     const association = field.association
+    const src = association.create.src ?? association.src
     this._dialog = {
       field,
       inputId,
       config: {
-        ...inheritedConfig(this._resource),
+        ...inheritedConfig(this._resource, src),
         recordTitle: field.label,
         ...association.create,
-        src: association.create.src ?? association.src,
+        src,
         mode: "create",
       },
     }
+  }
+
+  // The browser gives the focus back to the button that opened the dialog.
+  _closeDialog() {
+    this.querySelector(":scope > dialog.dp-dialog")?.close?.()
+    this._dialog = null
   }
 
   // The user made the associated record: choose it in the input that asked for it.
@@ -1250,18 +1394,30 @@ export class DataPanel extends LitElement {
     const association = field.association
     const record = event.detail.record
     const pk = isObject(record) ? record[association.pk] : null
-    this._dialog = null
+    this._closeDialog()
     if (isBlank(pk)) {
       return
     }
 
+    // The lists that the API gave before do not have the new record.
+    if (association.src) {
+      const entry = this._optionsOf(association.src)
+      entry.known.set(String(pk), record)
+      for (const [search, list] of [...entry.lists]) {
+        if (search) {
+          entry.lists.delete(search)
+        } else if (!list.loading) {
+          list.records = [...list.records, record]
+        }
+      }
+    }
+
     const value = JSON.stringify(pk)
-    const picks = this._picks.get(inputId) || new Map()
+    const picks = this._picker(inputId).picks
     if (!association.many) {
       picks.clear()
     }
     picks.set(value, summarize(field, record))
-    this._picks.set(inputId, picks)
     this.requestUpdate()
     await this.updateComplete
 
@@ -1280,8 +1436,17 @@ export class DataPanel extends LitElement {
     }
   }
 
-  _formId(key) {
-    return `${this._uid}-${key === PANEL ? "form" : String(key)}`
+  // The start of the ids of a row's elements. A primary key can hold any character, and an id
+  // cannot, so each row key gets a number.
+  _idOf(key) {
+    if (key === PANEL) {
+      return `${this._uid}-panel`
+    }
+    if (!this._rowIds.has(key)) {
+      this._rowIds.set(key, this._rowIds.size + 1)
+    }
+
+    return `${this._uid}-row${this._rowIds.get(key)}`
   }
 
   render() {
@@ -1331,11 +1496,19 @@ export class DataPanel extends LitElement {
     return html`
       ${
         dialog
-          ? html`<dialog class="dp-dialog" @close=${() => (this._dialog = null)}>
+          ? html`<dialog
+              class="dp-dialog"
+              aria-label=${`New ${dialog.config.recordTitle}`}
+              @close=${() => (this._dialog = null)}
+            >
               <data-panel
                 .config=${dialog.config}
                 @dp-change=${(event) => this._onAssociatedCreated(event)}
-                @dp-cancel=${() => (this._dialog = null)}
+                @dp-cancel=${(event) => {
+                  // The page did not ask for this form, so it does not hear of it.
+                  event.stopPropagation()
+                  this._closeDialog()
+                }}
               ></data-panel>
             </dialog>`
           : nothing
@@ -1421,6 +1594,7 @@ export class DataPanel extends LitElement {
         data-tip=${label}
         title=${label}
         aria-haspopup="menu"
+        aria-expanded="false"
         popovertarget=${id}
       >
         ${icon("more")}<span class="dp-label">${label}</span>${icon("down", "dp-chevron")}
@@ -1484,8 +1658,6 @@ export class DataPanel extends LitElement {
       resource.memberActions.filter((action) => permits(action.name) && (reachable || action.run)),
       [record],
     )
-    const scope = key === PANEL ? "record" : String(key)
-
     return html`
       ${
         show && resource.can.show && permits("show")
@@ -1519,7 +1691,7 @@ export class DataPanel extends LitElement {
             })
           : nothing
       }
-      ${this._menu(`${this._uid}-menu-${scope}`, "More", extra.items)}
+      ${this._menu(`${this._idOf(key)}-menu`, "More", extra.items)}
     `
   }
 
@@ -1535,6 +1707,8 @@ export class DataPanel extends LitElement {
     )
     const filtered = this._filtered()
     const sorted = formatSort(this._sort)
+    // The list of a compact panel sorts by one field. An order by more fields is not in it.
+    const listed = sortable.some((field) => [field.name, `-${field.name}`].includes(sorted))
 
     return html`<div class="dp-header">
       <span class="dp-title">${resource.title} ${this._busy ? SPINNER : nothing}</span>
@@ -1562,11 +1736,15 @@ export class DataPanel extends LitElement {
                   this._listChanged()
                 }}
               >
-                <option value="">Sort</option>
+                <option value="" ?selected=${!listed} .selected=${!listed}>Sort</option>
                 ${sortable.flatMap((field) =>
                   [field.name, `-${field.name}`].map(
                     (value) =>
-                      html`<option value=${value} ?selected=${value === sorted}>
+                      html`<option
+                        value=${value}
+                        ?selected=${value === sorted}
+                        .selected=${value === sorted}
+                      >
                         ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
                       </option>`,
                   ),
@@ -1707,7 +1885,7 @@ export class DataPanel extends LitElement {
                                 iconOnly: true,
                                 action: `edit-${field.name}`,
                                 onClick: () => {
-                                  this._focusId = `${this._formId(key)}-inline-${field.name}`
+                                  this._focusId = `${this._idOf(key)}-inline-${field.name}`
                                   this._setView(key, { kind: "show", editing: field.name })
                                 },
                               })
@@ -1721,6 +1899,9 @@ export class DataPanel extends LitElement {
         .filter((field) => field.association?.panel)
         .map((field) => {
           const config = nestedConfig(resource, field, record)
+          if (!config) {
+            return nothing
+          }
           // The panel gets a new configuration, and starts again, only when the values that the
           // configuration takes from the record change.
           const values = JSON.stringify([config.src, config.query, config.createValues])
@@ -1739,15 +1920,13 @@ export class DataPanel extends LitElement {
   }
 
   _renderInlineForm(resource, record, key, field, view) {
-    const stop = async () => {
-      this._setView(key, { kind: "show" })
-      await this.updateComplete
-      this._focusAction(key, `edit-${field.name}`)
-    }
+    const stop = () => this._stopInline(key, field)
     const input = renderInput(this, field, {
       record,
       errors: view.errors || {},
-      idPrefix: `${this._formId(key)}-inline`,
+      idPrefix: `${this._idOf(key)}-inline`,
+      // The input has no `label` element here.
+      labelled: true,
     })
     return html`<form
       class="dp-inline ${input.invalid ? "dp-invalid" : ""}"
@@ -1786,7 +1965,7 @@ export class DataPanel extends LitElement {
       ${renderFields(this, resource, list, {
         record,
         errors: view.errors || {},
-        idPrefix: this._formId(key),
+        idPrefix: this._idOf(key),
       })}
       <button type="submit" class="dp-button dp-button-primary" ?disabled=${view.busy}>
         ${record ? "Update" : "Create"}
@@ -1801,6 +1980,7 @@ export class DataPanel extends LitElement {
     const keyOf = (record, i) => this._keyOf(record, i)
     const keys = this._records.map(keyOf)
     const choosable = keys.filter((key, i) => this._reachable(this._records[i]))
+    const chosen = choosable.filter((key) => this._selected.has(key)).length
     const extra = this._actionParts(resource.collectionActions, null)
 
     return html`
@@ -1831,40 +2011,42 @@ export class DataPanel extends LitElement {
         }
         ${this._selected.size ? this._renderBatch(resource) : nothing}
         <div class="dp-table-wrapper">
-          <table>
-            <thead>
-              <tr>
+          <!-- A compact panel shows the table as blocks. The roles keep it a table for a screen
+            reader. -->
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
                 ${
                   resource.selectable
-                    ? html`<th class="dp-select">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all records"
-                          .checked=${
-                            choosable.length > 0 &&
-                            choosable.every((key) => this._selected.has(key))
-                          }
-                          ?disabled=${!choosable.length}
-                          @change=${(event) => {
-                            this._selected = new Set(event.target.checked ? choosable : [])
-                          }}
-                        />
+                    ? html`<th class="dp-select" role="columnheader">
+                        <label>
+                          <input
+                            type="checkbox"
+                            .checked=${choosable.length > 0 && chosen === choosable.length}
+                            .indeterminate=${chosen > 0 && chosen < choosable.length}
+                            ?disabled=${!choosable.length}
+                            @change=${(event) => {
+                              this._selected = new Set(event.target.checked ? choosable : [])
+                            }}
+                          />
+                          <span class="dp-sr">Select all records</span>
+                        </label>
                       </th>`
                     : nothing
                 }
                 ${columns.map((field) => this._renderColumnHeader(field))}
-                <th><span class="dp-sr">Actions</span></th>
+                <th role="columnheader"><span class="dp-sr">Actions</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               ${repeat(this._records, keyOf, (record, i) =>
                 this._renderRow(resource, columns, record, keys[i], i, colspan),
               )}
               ${
                 this._records.length
                   ? nothing
-                  : html`<tr>
-                      <td class="dp-empty" colspan=${colspan}>No records.</td>
+                  : html`<tr role="row">
+                      <td class="dp-empty" role="cell" colspan=${colspan}>No records.</td>
                     </tr>`
               }
             </tbody>
@@ -1912,20 +2094,23 @@ export class DataPanel extends LitElement {
         label: "Clear",
         icon: "close",
         action: "clear",
-        onClick: () => (this._selected = new Set()),
+        onClick: () => {
+          this._selected = new Set()
+          this._keepFocus(true)
+        },
       })}
     </div>`
   }
 
   _renderColumnHeader(field) {
     if (!field.sortable) {
-      return html`<th>${field.label}</th>`
+      return html`<th role="columnheader">${field.label}</th>`
     }
 
     const key = this._sort.find((item) => item.field === field.name)
     const direction = key ? (key.desc ? "descending" : "ascending") : "none"
 
-    return html`<th aria-sort=${direction}>
+    return html`<th role="columnheader" aria-sort=${direction}>
       <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
         ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>
@@ -1944,13 +2129,16 @@ export class DataPanel extends LitElement {
       this._selected = selected
     }
 
-    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" data-row=${i}>
+    const pk = record[resource.pkField]
+    const name = isBlank(pk) ? `row ${i + 1}` : `${resource.recordTitle} ${pk}`
+
+    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" role="row" data-row=${i}>
         ${
           resource.selectable
-            ? html`<td class="dp-select">
+            ? html`<td class="dp-select" role="cell">
                 <input
                   type="checkbox"
-                  aria-label="Select record"
+                  aria-label=${`Select ${name}`}
                   .checked=${this._selected.has(key)}
                   ?disabled=${!this._reachable(record)}
                   @change=${toggle}
@@ -1960,14 +2148,18 @@ export class DataPanel extends LitElement {
         }
         ${columns.map(
           (field) =>
-            html`<td data-label=${field.label}>${renderValue(this, resource, field, record)}</td>`,
+            html`<td role="cell" data-label=${field.label}>
+              ${renderValue(this, resource, field, record)}
+            </td>`,
         )}
-        <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
+        <td class="dp-row-actions" role="cell">
+          ${this._renderRecordActions(resource, record, key)}
+        </td>
       </tr>
       ${
         view
-          ? html`<tr class="dp-view-row">
-              <td colspan=${colspan}>
+          ? html`<tr class="dp-view-row" role="row">
+              <td role="cell" colspan=${colspan}>
                 <div class="dp-view dp-${view.kind}">
                   ${this._renderViewHead(
                     key,
@@ -2005,7 +2197,13 @@ export class DataPanel extends LitElement {
                 >
                   ${sizes.map(
                     (item) =>
-                      html`<option value=${item} ?selected=${item === size}>${item}</option>`,
+                      html`<option
+                        value=${item}
+                        ?selected=${item === size}
+                        .selected=${item === size}
+                      >
+                        ${item}
+                      </option>`,
                   )}
                 </select>
                 per Page

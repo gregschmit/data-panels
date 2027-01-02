@@ -57,7 +57,7 @@ function renderList(panel, field, list, record, detail) {
   const shown = detail ? list : list.slice(0, LIST_LIMIT)
   // An API can send the associated records, or only their primary keys.
   const text = shown
-    .map((item) => (isObject(item) ? summarize(field, item) : panel.optionLabel(field, item)))
+    .map((item) => (isObject(item) ? summarize(field, item) : panel._optionLabel(field, item)))
     .filter(Boolean)
     .join(", ")
 
@@ -99,7 +99,7 @@ export function renderValue(panel, resource, field, record, detail = false) {
     return renderList(panel, field, value, record, detail)
   }
   if (field.association && !isBlank(value) && !isObject(value)) {
-    return panel.optionLabel(field, value)
+    return panel._optionLabel(field, value)
   }
   if (detail && field.type === "json" && value !== null && value !== undefined) {
     return html`<pre>${JSON.stringify(value, null, 2)}</pre>`
@@ -108,11 +108,21 @@ export function renderValue(panel, resource, field, record, detail = false) {
   return formatValue(field, value)
 }
 
+// The form finds its inputs by these, so the configuration cannot change them.
+const KEPT_ATTRIBUTES = ["id", "name", "form", "formaction"]
+
+// An input of one of these types is a button.
+const BUTTON_TYPES = ["button", "image", "reset", "submit"]
+
 // Attributes from the configuration. The configuration can be JSON from an HTML attribute, so an
 // event handler is never taken from it.
 function applyAttributes(element, attributes) {
-  for (const [name, value] of Object.entries(attributes)) {
-    if (/^on/i.test(name)) {
+  for (const [key, value] of Object.entries(attributes)) {
+    const name = key.toLowerCase()
+    if (/^on/.test(name) || KEPT_ATTRIBUTES.includes(name)) {
+      continue
+    }
+    if (name === "type" && BUTTON_TYPES.includes(String(value).toLowerCase())) {
       continue
     }
 
@@ -127,8 +137,8 @@ function applyAttributes(element, attributes) {
 // The input of an association: the records to choose from, and a button to make a new one.
 function renderPicker(panel, field, id, value, extra, record) {
   const association = field.association
-  const state = panel.pickerState(field, id, record)
-  const note = (event) => panel.notePick(field, id, event.target)
+  const state = panel._pickerState(field, id, record)
+  const note = (event) => panel._notePick(id, event.target)
 
   const search = state.searchable
     ? html`<input
@@ -136,10 +146,11 @@ function renderPicker(panel, field, id, value, extra, record) {
         class="dp-control dp-picker-search"
         placeholder="Search"
         aria-label=${`Search ${field.label}`}
-        @input=${(event) => panel.searchPicker(field, event.target.value)}
+        .value=${state.text}
+        @input=${(event) => panel._searchPicker(id, event.target.value)}
       />`
     : nothing
-  const create = association.create ? panel.renderCreateButton(field, id) : nothing
+  const create = association.create ? panel._renderCreateButton(field, id) : nothing
 
   if (!association.many) {
     return html`<div class="dp-picker">
@@ -190,8 +201,9 @@ function renderPicker(panel, field, id, value, extra, record) {
   </div>`
 }
 
-function renderControl(panel, field, id, value, invalid, record) {
+function renderControl(panel, field, id, value, invalid, record, labelled) {
   const attributes = {
+    ...(labelled ? { "aria-label": field.label } : {}),
     ...field.inputOptions,
     "aria-invalid": invalid ? "true" : false,
     "aria-describedby": invalid ? `${id}-errors` : false,
@@ -323,6 +335,8 @@ function renderControl(panel, field, id, value, invalid, record) {
  * @property {object|null} record  The record under edit, or null for a new one.
  * @property {Record<string, string[]>} errors  By field name, or by the key of an association.
  * @property {string} idPrefix
+ * @property {boolean} [labelled]  Give the input its own accessible name, for a place where it
+ *   has no `label` element.
  */
 
 /**
@@ -340,7 +354,7 @@ export function renderInput(panel, field, options) {
 
   const control = field.renderInput
     ? field.renderInput({ ...context(panel, field, record), id, inputValue: value, errors })
-    : renderControl(panel, field, id, value, Boolean(errors), record)
+    : renderControl(panel, field, id, value, Boolean(errors), record, options.labelled)
 
   return {
     id,
@@ -442,10 +456,16 @@ export function renderFilter(field, id, raw, onChange) {
 
   const control = choices
     ? html`<select class="dp-control" id=${id} @change=${changed}>
-        <option value="">Any</option>
+        <option value="" ?selected=${raw === ""} .selected=${raw === ""}>Any</option>
         ${choices.map(
           (choice) =>
-            html`<option value=${choice.value} ?selected=${choice.value === raw}>
+            // The attribute is the choice at the start. After the user chooses, only the property
+            // changes what the list shows.
+            html`<option
+              value=${choice.value}
+              ?selected=${choice.value === raw}
+              .selected=${choice.value === raw}
+            >
               ${choice.label}
             </option>`,
         )}

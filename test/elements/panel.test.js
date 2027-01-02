@@ -235,6 +235,8 @@ test("takes input attributes from the configuration, but never an event handler"
   const panel = await mount("/api/users", {
     fieldConfig: {
       login: { inputOptions: { maxlength: 8, required: true, disabled: false, onfocus: "x()" } },
+      // The form must still find the input, and the input must stay an input.
+      name: { inputOptions: { name: "other", ID: "other", type: "submit", formaction: "/x" } },
     },
   })
 
@@ -244,6 +246,35 @@ test("takes input attributes from the configuration, but never an event handler"
   assert.equal(input.getAttribute("required"), "")
   assert.equal(input.hasAttribute("disabled"), false)
   assert.equal(input.hasAttribute("onfocus"), false)
+
+  const name = panel.querySelector(".dp-new [name=name]")
+  assert.equal(name.type, "text")
+  assert.notEqual(name.id, "other")
+  assert.equal(name.hasAttribute("formaction"), false)
+})
+
+test("offers no write for a record whose key would move the URL", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/plain/users?limit=3", { schema: false, pkField: "login" })
+  panel._records[1].login = ".."
+  panel.requestUpdate()
+  await settle(panel)
+
+  assert.equal(button(rows(panel)[1], "Delete"), undefined)
+  assert.ok(button(rows(panel)[0], "Delete"))
+})
+
+test("gives its elements ids that any key allows", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/plain/users?limit=3", { schema: false, pkField: "name" })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const ids = [...panel.querySelectorAll("[id]")].map((item) => item.id)
+  assert.ok(ids.length > 3)
+  assert.deepEqual(
+    ids.filter((id) => /\s/.test(id)),
+    [],
+  )
 })
 
 test("shows and edits a singular resource", async () => {
