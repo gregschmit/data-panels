@@ -194,6 +194,22 @@ a {
 .demo-dialog input {
   width: 100%;
 }
+.demo-dialog .demo-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.25rem 0 0;
+}
+.demo-dialog .demo-check input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+/* The connection is cut: the button says so on every page. */
+.demo-advanced.demo-cut {
+  border-color: light-dark(#b42318, #ff8a80);
+  color: light-dark(#b42318, #ff8a80);
+}
 .demo-hint {
   margin: 0.5rem 0 0;
   color: var(--demo-muted);

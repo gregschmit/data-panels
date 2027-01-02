@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Refresh and connection: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Refresh and connection</h1>
+
+      <p class="demo-lead">
+        One place has the refresh of the records: the head of the last column, after the Columns
+        button. A panel that loads its records by itself shows the state of its server there, and a
+        click pauses the updates. To see a server that is down, open <strong>Advanced</strong>
+        at the top of the page and cut the connection.
+      </p>
+
+      <h2>A Refresh button</h2>
+      <p>
+        With no automatic updates, the place has a Refresh button. When a request fails, the panel
+        says so, and the user tries again.
+      </p>
+      <data-panel id="manual"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#manual").config = {
+          src: "/api/users",
+          listFields: ["login", "name", "status", "age"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Automatic updates, and the state of the server</h2>
+      <p>
+        With <code>autoRefreshSeconds</code>, the records load again at that interval, and the place
+        has a status button. The pointer over it says the state of the server and what a click does.
+        A click pauses the updates, and the next click lets them go on. While the server gives no
+        answer, the header says so, the buttons that need the server stop, and the panel asks again
+        every few seconds. A form that is open keeps its text.
+      </p>
+      <data-panel id="auto"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#auto").config = {
+          src: "/api/users",
+          autoRefreshSeconds: 5,
+          inlineEdit: true,
+          listFields: ["login", "name", "status", "age"],
+          pagination: { pageSize: 4 },
+        }
+      </script>
+
+      <h2>Both buttons</h2>
+      <p>
+        <code>canRefresh: true</code> keeps the Refresh button beside the status button.
+        <code>canRefresh: false</code> takes it away from a panel with no automatic updates.
+      </p>
+      <data-panel id="both"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#both").config = {
+          src: "/api/teams",
+          autoRefreshSeconds: 30,
+          canRefresh: true,
+        }
+      </script>
+
+      <h2>One record</h2>
+      <p>A resource that is one record has no table, so the header has the buttons.</p>
+      <data-panel id="account"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#account").config = {
+          src: "/api/account",
+          autoRefreshSeconds: 5,
+          showFields: ["login", "name", "status", "age"],
+        }
+      </script>
+    </main>
+  </body>
+</html>

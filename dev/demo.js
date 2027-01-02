@@ -144,6 +144,11 @@ function lag() {
   return Math.max(0, Number(localStorage.getItem("lag")) || 0)
 }
 
+// The user cut the connection in the Advanced dialog: no request gets an answer.
+function cut() {
+  return localStorage.getItem("cut") === "1"
+}
+
 // Wait as a slow server does. A request that the panel stops does not wait to the end.
 function wait(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -155,9 +160,14 @@ function wait(ms, signal) {
   })
 }
 
-// Each answer of the API comes late by the lag of the demo.
+// Each answer of the API comes late by the lag of the demo. With the connection cut, no
+// answer comes: the request fails as it does in a browser with no network.
 function slow(ask) {
   return async (url, init) => {
+    if (cut()) {
+      throw new TypeError("Failed to fetch")
+    }
+
     const response = await ask(url, init)
     const ms = lag()
     if (ms) {
@@ -166,6 +176,34 @@ function slow(ask) {
 
     return response
   }
+}
+
+// The stream of changes of the server stops with the connection, and cannot start again
+// until the connection is back.
+function cutStreams() {
+  const Native = globalThis.EventSource
+  if (!Native) {
+    return
+  }
+
+  const open = new Set()
+  globalThis.EventSource = class extends Native {
+    constructor(url, init) {
+      // No such address, so the stream fails as it does with no server.
+      super(cut() ? new URL("api/no-connection", ROOT) : url, init)
+      open.add(this)
+    }
+
+    close() {
+      open.delete(this)
+      super.close()
+    }
+  }
+  window.addEventListener("demo-cut", () => {
+    for (const source of cut() ? [...open] : []) {
+      source.dispatchEvent(new Event("error"))
+    }
+  })
 }
 
 // With no server, the page runs the mock API in place of `fetch`.
@@ -225,12 +263,14 @@ function mockApi() {
   }
 }
 
-// The Advanced button, and its dialog: the lag of the API.
+// The Advanced button, and its dialog: the lag of the API, and a connection that is cut.
 function advanced() {
   const button = el("button", { type: "button", className: "demo-advanced" })
   const label = () => {
     const ms = lag()
-    button.textContent = ms ? `Advanced: ${ms} ms lag` : "Advanced"
+    const state = [cut() ? "no connection" : "", ms ? `${ms} ms lag` : ""].filter(Boolean)
+    button.textContent = state.length ? `Advanced: ${state.join(", ")}` : "Advanced"
+    button.classList.toggle("demo-cut", cut())
   }
   const input = el("input", {
     id: "demo-lag",
@@ -242,6 +282,10 @@ function advanced() {
   })
   const hint = `Each answer of the API comes this much later, on every page of the demo, to
     show the panels with a slow API. 3000 is 3 seconds. Leave it blank for no lag.`
+  const off = el("input", { id: "demo-cut", type: "checkbox" })
+  const offHint = `No request gets an answer, as with a server that is down, on every page of
+    the demo, until you clear this. A panel with automatic updates shows the state and stops its
+    buttons. Another panel says that the request failed.`
   // Save is the only button that sends the form, so the Enter key saves too.
   const cancel = el("button", { type: "button" }, "Cancel")
   const form = el(
@@ -252,6 +296,8 @@ function advanced() {
     el("label", { htmlFor: "demo-lag" }, "Lag of the API, in milliseconds"),
     input,
     el("p", { className: "demo-hint" }, hint.replace(/\s+/g, " ")),
+    el("label", { className: "demo-check", htmlFor: "demo-cut" }, off, "Cut the connection"),
+    el("p", { className: "demo-hint" }, offHint.replace(/\s+/g, " ")),
     el(
       "div",
       { className: "demo-dialog-actions" },
@@ -268,10 +314,17 @@ function advanced() {
     } else {
       localStorage.setItem("lag", String(Math.max(0, Number(input.value) || 0)))
     }
+    if (off.checked) {
+      localStorage.setItem("cut", "1")
+    } else {
+      localStorage.removeItem("cut")
+    }
     label()
+    window.dispatchEvent(new Event("demo-cut"))
   })
   button.addEventListener("click", () => {
     input.value = localStorage.getItem("lag") ?? ""
+    off.checked = cut()
     dialog.showModal()
   })
   label()
@@ -281,6 +334,7 @@ function advanced() {
 }
 
 defaults.fetch = slow(server ? (url, init) => fetch(url, init) : mockApi())
+cutStreams()
 document
   .querySelector(".demo-bar")
   .append(
