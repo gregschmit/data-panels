@@ -216,6 +216,9 @@ export const DEFAULTS = {
     initialPage: null,
   },
 
+  /** Keep the page, the order, the search and the filters in the address of the page. True,
+   * or a name to tell the panels of one page apart. True uses the `id` of the element. */
+  urlState: false,
   autoRefreshSeconds: null,
   /** Load the records again when the server says that they changed: the URL of a WebSocket,
    * or an object (see `LiveConfig` in `live.js`). The user can pause it. */

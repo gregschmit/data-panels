@@ -25,6 +25,7 @@ import {
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { humanize, isBlank, summarize } from "../core/format.js"
 import { watchLive } from "../core/live.js"
+import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { icon } from "./icons.js"
 import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
 import { adoptStyles } from "./styles.js"
@@ -475,6 +476,7 @@ export class DataPanel extends LitElement {
 
     this._schema = schema
     this._resource = buildResource(config, schema)
+    this._readUrl()
 
     // A form for a new record needs no records.
     if (config.mode === "create") {
@@ -637,7 +639,79 @@ export class DataPanel extends LitElement {
     }
 
     this._reloadFull()
+    this._saveUrl()
     this._emit("dp-load", { records: this._records, page: this._page })
+  }
+
+  // The prefix of this panel's parameters in the address of the page. Null: not in the address.
+  _urlPrefix() {
+    const given = this._config.urlState
+    if (!given || this._config.mode === "create") {
+      return null
+    }
+
+    const name = given === true ? this.id : String(given)
+    return name ? `${name}.` : ""
+  }
+
+  // Start with the list that the address of the page describes (see the `urlState` option).
+  _readUrl() {
+    const prefix = this._urlPrefix()
+    // The address describes the first source of the panel, not one that it gets later.
+    const first = this._urlSrc === undefined || this._urlSrc === this._config.src
+    this._urlSrc = this._config.src
+    if (prefix === null || !first) {
+      return
+    }
+
+    const resource = this._resource
+    const state = readUrlState(location.search, prefix)
+    if (state.sort !== null) {
+      this._sort = parseSort(state.sort)
+    }
+    if (state.page) {
+      this._wantPage = state.page
+    }
+    // Only a size that the panel offers: the address must not ask for a page with no end.
+    if (resource.pagination.pageSize.includes(state.pageSize)) {
+      this._wantPageSize = state.pageSize
+    }
+    if (state.search !== null && resource.searchable) {
+      this._search = state.search
+    }
+    const filters = Object.entries(state.filters).filter(([name]) =>
+      resource.filterFields.includes(name),
+    )
+    if (filters.length) {
+      this._filters = Object.fromEntries(filters)
+      this._filtersOpen = true
+    }
+  }
+
+  // Put the list that the panel shows in the address of the page. No entry goes in the history.
+  _saveUrl() {
+    const prefix = this._urlPrefix()
+    if (prefix === null || this._isSingular || !this.isConnected) {
+      return
+    }
+
+    const config = this._config
+    const sort = formatSort(this._sort)
+    const filters = Object.entries(this._filters).filter(([, raw]) => !isBlank(raw))
+    const search = writeUrlState(location.search, prefix, {
+      page: this._page?.page > 1 ? this._page.page : null,
+      pageSize:
+        this._wantPageSize && this._wantPageSize !== config.pagination.pageSize[0]
+          ? this._wantPageSize
+          : null,
+      // An empty value says that the user took the first order away.
+      sort: sort === formatSort(parseSort(config.initialSort)) ? null : sort,
+      search: this._search || null,
+      filters: Object.fromEntries(filters),
+    })
+    if (search !== location.search) {
+      history.replaceState(history.state, "", location.pathname + search + location.hash)
+    }
   }
 
   /**
@@ -688,6 +762,7 @@ export class DataPanel extends LitElement {
   _showLocal() {
     const list = localList(this._all, this._resource, this._listState())
     this._show(list.records, list.page)
+    this._saveUrl()
   }
 
   // With no schema, the first record gives the types (and the fields, if nothing names them).

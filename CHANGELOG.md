@@ -10,6 +10,7 @@ The first version for use. Version 0.0.1 only held the name on npm.
   Framework, drf-spectacular) or the `OPTIONS` metadata of Django REST Framework. It also works
   with no description, from the configuration or from the first record.
 - Sort, search, filter and page, on the server or in the browser (`clientSide`).
+- Keep the page, the order, the search and the filters in the address of the page (`urlState`).
 - Extra actions on a record, on the selected records and on the collection, with a question
   first when the action asks for one.
 - Associations: a list, an input that searches, a subform, and a nested panel.

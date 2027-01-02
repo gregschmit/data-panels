@@ -181,6 +181,8 @@
           },
         ],
         help: html`This is a test panel of <strong>users</strong>.`,
+        // A reload of the page keeps the page, the order, the search and the filters.
+        urlState: true,
       }
 
       document.querySelector("#phone").config = {

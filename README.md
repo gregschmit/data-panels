@@ -138,6 +138,7 @@ The panel warns in the console about an option that it does not know.
 | `searchable`                                                   | from the API     | Show a search box. `searchParam` (`"search"`) goes with it.                                                                                                                      |
 | `filterFields`                                                 | from the API     | The fields that get a filter input.                                                                                                                                              |
 | `pagination`                                                   |                  | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page. |
+| `urlState`                                                     | `false`          | Keep the page, the order, the search and the filters in the address of the page: `true`, or a name (see below).                                                                  |
 | `autoRefreshSeconds`                                           |                  | Load the records again at this interval. The user can pause it.                                                                                                                  |
 | `live`                                                         |                  | Load the records again when the server says that they changed (see below).                                                                                                       |
 | `compact`, `compactWidth`                                      | `"auto"`, `640`  | Cards and icons in place of a table and words: by the width of the panel, or `true` or `false`.                                                                                  |
@@ -172,6 +173,12 @@ a text input for the rest.
 
 For an API that can do none of this, set `clientSide: true`. The panel then loads every record
 once and does the work in the browser.
+
+With `urlState`, the panel keeps its page, order, search and filters in the address of the page:
+`?users.page=2&users.sort=-age&users.search=ali&users.filter.status=online`. A reload, or a link,
+then shows the same records. `urlState: true` takes the name from the `id` of the element, and
+`urlState: "users"` gives it. The name tells the panels of one page apart. The panel changes the
+address in place: it adds no entry to the history of the browser.
 
 ### Actions
 
