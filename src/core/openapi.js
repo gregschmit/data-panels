@@ -244,10 +244,11 @@ function describedLabels(text) {
 
 function fieldOptions(doc, property) {
   const alternatives = [...(property.oneOf || []), ...(property.anyOf || [])]
-  const constants = alternatives.filter(
-    (item) => item && typeof item === "object" && "const" in item,
-  )
-  if (constants.length) {
+  const constant = (item) => Boolean(item) && typeof item === "object" && "const" in item
+  const constants = alternatives.filter(constant)
+  // Another alternative, such as any text, lets in a value that is none of the constants.
+  const only = alternatives.every((item) => constant(item) || deref(doc, item)?.type === "null")
+  if (constants.length && only) {
     return constants.map((item) => ({ value: item.const, label: item.title ?? String(item.const) }))
   }
 

@@ -1561,15 +1561,21 @@ export class DataPanel extends LitElement {
 
   // The search box of a narrow panel shows below the buttons, so it is after them in the
   // document too: the Tab key and a screen reader go in the order that shows. The move makes
-  // a new input, which gets the focus of the old one.
+  // a new input, which gets the focus and the selection of the old one.
   _moveSearch() {
     const box = () => this.querySelector(":scope > .dp-header .dp-search")
     const old = box()
-    const had = Boolean(old) && focused(this) === old
     this.requestUpdate()
-    if (had) {
-      this.updateComplete.then(() => box()?.focus())
+    if (!old || focused(this) !== old) {
+      return
     }
+
+    const selection = [old.selectionStart, old.selectionEnd, old.selectionDirection]
+    this.updateComplete.then(() => {
+      const moved = box()
+      moved?.focus()
+      moved?.setSelectionRange(...selection)
+    })
   }
 
   _getView(key) {

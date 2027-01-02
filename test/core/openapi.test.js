@@ -341,6 +341,24 @@ test("reads a field whose schema is true or false, in place of an object", () =>
   assert.equal(fields.mixed.writeOnly, true)
 })
 
+test("gives choices from constants only when no alternative lets another value in", () => {
+  const open = (alternatives) => {
+    const record = { type: "object", properties: { id: { type: "integer" }, kind: alternatives } }
+    const doc = document({ "/things": { get: ok("Thing") } }, { Thing: record })
+
+    return describeOpenAPI(doc, "/things").fields.kind.options
+  }
+  const a = { const: "a", title: "First" }
+
+  assert.deepEqual(open({ oneOf: [a, { const: "b" }] }), [
+    { value: "a", label: "First" },
+    { value: "b", label: "b" },
+  ])
+  assert.deepEqual(open({ anyOf: [a, { type: "null" }] }), [{ value: "a", label: "First" }])
+  assert.equal(open({ anyOf: [true, a] }), undefined)
+  assert.equal(open({ anyOf: [a, { type: "string" }] }), undefined)
+})
+
 test("names the fields that each write takes", () => {
   const properties = (...names) => ({
     type: "object",
