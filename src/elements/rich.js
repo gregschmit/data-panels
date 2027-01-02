@@ -53,7 +53,11 @@ const REMOVED = new Set(
   ).split(" "),
 )
 
-// Old names of the elements, and their names now.
+/**
+ * Old names of the elements, and their names now.
+ *
+ * @type {Record<string, string>}
+ */
 const RENAMED = { b: "strong", i: "em", strike: "s" }
 
 // Elements that start a line of their own: their words are apart from the words beside them.
@@ -66,12 +70,17 @@ const BLOCKS = new Set(
 
 const COUNT = /^\d{1,4}$/
 const anyText = () => true
+/** @param {...string} values */
 const oneOf =
   (...values) =>
-  (value) =>
+  (/** @type {string} */ value) =>
     values.includes(value.toLowerCase())
 
-// The attributes that stay, by element, each with the test of its value. `*`: every element.
+/**
+ * The attributes that stay, by element, each with the test of its value. `*`: every element.
+ *
+ * @type {Record<string, Record<string, (value: string) => boolean>>}
+ */
 const ATTRIBUTES = {
   "*": { dir: oneOf("ltr", "rtl", "auto"), lang: (value) => /^[a-zA-Z0-9-]{1,35}$/.test(value) },
   a: { href: (value) => safeUrl(value) !== null, title: anyText },
@@ -155,10 +164,15 @@ function cleanElement(source) {
   return element
 }
 
+/**
+ * @param {Element} from
+ * @param {Element|DocumentFragment} to
+ * @param {number} depth
+ */
 function copyClean(from, to, depth) {
   for (const node of from.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
-      to.append(document.createTextNode(node.data))
+      to.append(document.createTextNode(/** @type {Text} */ (node).data))
       continue
     }
     if (node.nodeType !== Node.ELEMENT_NODE) {
@@ -206,19 +220,23 @@ export function cleanHtml(html) {
   return fragment
 }
 
+/**
+ * @param {Node} node  Clean content: each node in it is a text or an element.
+ * @param {string[]} parts
+ */
 function wordsOf(node, parts) {
   for (const child of node.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
-      parts.push(child.data)
+      parts.push(/** @type {Text} */ (child).data)
       continue
     }
 
-    const block = BLOCKS.has(child.localName)
+    const block = BLOCKS.has(/** @type {Element} */ (child).localName)
     if (block) {
       parts.push(" ")
     }
-    if (child.localName === "img") {
-      parts.push(child.getAttribute("alt") ?? "")
+    if (/** @type {Element} */ (child).localName === "img") {
+      parts.push(/** @type {Element} */ (child).getAttribute("alt") ?? "")
     }
     wordsOf(child, parts)
     if (block) {
@@ -245,7 +263,7 @@ export function markdownParser(given) {
   }
 
   const own = given === null || given === undefined
-  const source = own ? globalThis.markdownit : given
+  const source = own ? /** @type {*} */ (globalThis).markdownit : given
   const renders = typeof source?.render === "function"
   if (!renders && typeof source !== "function") {
     return null
@@ -257,18 +275,25 @@ export function markdownParser(given) {
 
   if (!parsers.has(source)) {
     // The script of markdown-it gives the page `markdownit`, which makes a parser.
-    parsers.set(source, renders ? (text) => source.render(text) : parserOf(source))
+    parsers.set(
+      source,
+      renders ? (/** @type {string} */ text) => source.render(text) : parserOf(source),
+    )
   }
 
   return parsers.get(source)
 }
 
-// The parser that a function of the page makes, or null when it makes none.
+/**
+ * @param {Function} make  A function of the page.
+ * @returns {((text: string) => string)|null}  The parser that it makes, or null when it makes
+ *   none.
+ */
 function parserOf(make) {
   try {
     const made = make()
     if (typeof made?.render === "function") {
-      return (text) => made.render(text)
+      return (/** @type {string} */ text) => made.render(text)
     }
     throw new TypeError("`markdownit` made no parser")
   } catch (error) {
@@ -297,7 +322,12 @@ const ofText = new Map()
 const ofParser = new WeakMap()
 let warned = false
 
-// The HTML of a Markdown text, or null for a parser that fails.
+/**
+ * The HTML of a Markdown text, or null for a parser that fails.
+ *
+ * @param {(text: string) => string} parser
+ * @param {string} text
+ */
 function parsed(parser, text) {
   try {
     const result = parser(text)
@@ -315,6 +345,11 @@ function parsed(parser, text) {
   }
 }
 
+/**
+ * @param {"markdown"|"html"} type
+ * @param {string} text
+ * @param {((text: string) => string)|null} parser
+ */
 function contentOf(type, text, parser) {
   const source = type === "html" ? text : parser && parsed(parser, text)
   if (typeof source === "string") {
@@ -333,7 +368,12 @@ function contentOf(type, text, parser) {
   return fragment
 }
 
-/** @returns {{content: DocumentFragment, words: string}} */
+/**
+ * @param {"markdown"|"html"} type
+ * @param {*} value
+ * @param {*} markdown  The `markdown` option.
+ * @returns {{content: DocumentFragment, words: string}}
+ */
 function read(type, value, markdown) {
   const text = value === null || value === undefined ? "" : String(value)
   const parser = type === "markdown" ? markdownParser(markdown) : null
@@ -346,6 +386,7 @@ function read(type, value, markdown) {
   let entry = values.get(text)
   if (!entry) {
     const content = contentOf(type, text, parser)
+    /** @type {string[]} */
     const parts = []
     wordsOf(content, parts)
     entry = { content, words: parts.join("").replace(/\s+/g, " ").trim() }

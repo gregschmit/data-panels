@@ -7,8 +7,15 @@
 import { html, nothing, ref } from "../lit.js"
 import { isRich, richContent } from "./rich.js"
 
-const editorOf = (node) => node.closest(".dp-editor")
-const part = (editor, name) => editor.querySelector(`:scope > .dp-editor-${name}`)
+// The template of `renderEditor` has each of these parts.
+/** @param {Element} node */
+const editorOf = (node) => /** @type {HTMLElement} */ (node.closest(".dp-editor"))
+/** @param {Element} editor */
+const inputOf = (editor) =>
+  /** @type {HTMLTextAreaElement} */ (editor.querySelector(":scope > .dp-editor-input"))
+/** @param {Element} editor */
+const viewOf = (editor) =>
+  /** @type {HTMLElement} */ (editor.querySelector(":scope > .dp-editor-preview"))
 
 // The text that each view shows.
 const shown = new WeakMap()
@@ -20,8 +27,8 @@ const shown = new WeakMap()
  * @param {*} markdown  The `markdown` option.
  */
 function fill(editor, markdown) {
-  const input = part(editor, "input")
-  const view = part(editor, "preview")
+  const input = inputOf(editor)
+  const view = viewOf(editor)
   const format = /** @type {"markdown"|"html"} */ (editor.dataset.format)
   if (view.hidden || shown.get(view) === input.value) {
     return
@@ -43,8 +50,8 @@ function fill(editor, markdown) {
  * @param {*} markdown  The `markdown` option.
  */
 function preview(editor, on, markdown) {
-  const input = part(editor, "input")
-  const view = part(editor, "preview")
+  const input = inputOf(editor)
+  const view = viewOf(editor)
   // The editor keeps its height: what is below it does not move. A text box that is not
   // shown yet, in a dialog that is not open, has no height to keep.
   const height = input.offsetHeight
@@ -74,26 +81,28 @@ function preview(editor, on, markdown) {
  */
 export function renderEditor(panel, field, id, value, extra, markdown) {
   const rich = isRich(field, markdown)
-  const onToggle = (event) => {
-    const editor = editorOf(event.currentTarget)
-    preview(editor, part(editor, "preview").hidden, markdown)
+  const onToggle = (/** @type {Event} */ event) => {
+    const editor = editorOf(/** @type {Element} */ (event.currentTarget))
+    preview(editor, viewOf(editor).hidden === true, markdown)
   }
   // The browser cannot show what is wrong with a text box that the view hides.
-  const onInvalid = (event) => {
-    if (event.currentTarget.hidden) {
-      preview(editorOf(event.currentTarget), false, markdown)
+  const onInvalid = (/** @type {Event} */ event) => {
+    const input = /** @type {HTMLElement} */ (event.currentTarget)
+    if (input.hidden) {
+      preview(editorOf(input), false, markdown)
     }
   }
   // A click on the label of the field is a click on the text box: the user wants to write.
-  const onInputClick = (event) => {
-    const input = event.currentTarget
+  const onInputClick = (/** @type {Event} */ event) => {
+    const input = /** @type {HTMLElement} */ (event.currentTarget)
     if (input.hidden) {
       preview(editorOf(input), false, markdown)
       input.focus()
     }
   }
   // The last part of the template: the parts before it have their values.
-  const ready = (view) => {
+  const ready = (/** @type {Element|undefined} */ node) => {
+    const view = /** @type {HTMLElement|undefined} */ (node)
     if (!view) {
       return
     }

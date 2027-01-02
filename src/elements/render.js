@@ -18,6 +18,8 @@ import { joinRange, splitRange } from "../core/list.js"
 import { phrase } from "../core/words.js"
 import { toInput } from "../core/form.js"
 
+/** @typedef {import("./data-panel.js").DataPanel} DataPanel */
+/** @typedef {import("../core/resource.js").Association} Association */
 /** @typedef {import("../core/resource.js").Field} Field */
 /** @typedef {import("../core/resource.js").Resource} Resource */
 
@@ -32,6 +34,7 @@ const TEXT_TYPES = ["string", "text", "markdown", "html", "json", "object", "arr
 // The types whose text has marks.
 const RICH_TYPES = ["markdown", "html"]
 
+/** @param {*} value */
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
@@ -47,11 +50,22 @@ function isObject(value) {
  * @property {typeof html} html  To build content: `html\`<b>${value}</b>\``.
  */
 
-/** @returns {RenderContext} */
+/**
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {Record<string, *>|null} record
+ * @returns {RenderContext}
+ */
 export function context(panel, field, record) {
   return { field, record, value: record?.[field.name], panel, html }
 }
 
+/**
+ * @param {Field} field
+ * @param {*} value
+ * @param {import("../core/words.js").Words} words
+ * @param {string} name  The label of the field, as text.
+ */
 function renderBoolean(field, value, words, name) {
   const style = field.format?.style
   if (style === "text") {
@@ -65,7 +79,15 @@ function renderBoolean(field, value, words, name) {
   return html`<input type="checkbox" disabled aria-label=${name} .checked=${Boolean(value)} />`
 }
 
-// Name the first few associated records, then count the rest.
+/**
+ * Name the first few associated records, then count the rest.
+ *
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {*[]} list  The records, or their primary keys.
+ * @param {Record<string, *>} record
+ * @param {boolean} detail
+ */
 function renderList(panel, field, list, record, detail) {
   const shown = detail ? list : list.slice(0, field.association?.limit ?? LIST_LIMIT)
   // An API can send the associated records, or only their primary keys.
@@ -85,8 +107,13 @@ function renderList(panel, field, list, record, detail) {
   return more > 0 ? `${text} ${panel._t("+{count} more", { count: more })}` : text
 }
 
-// An image that does not load shows nothing: the name of the file is beside it.
+/**
+ * An image that does not load shows nothing: the name of the file is beside it.
+ *
+ * @param {Event & {target: HTMLImageElement}} event
+ */
 const hideImage = (event) => (event.target.hidden = true)
+/** @param {Event & {target: HTMLImageElement}} event */
 const showImage = (event) => (event.target.hidden = false)
 
 /**
@@ -132,7 +159,11 @@ function renderFiles(field, value, detail) {
   return files.map((file, i) => html`${i ? ", " : nothing}${renderFile(file)}`)
 }
 
-// The images of the files that the user chose, below the input. The write has not sent them.
+/**
+ * The images of the files that the user chose, below the input. The write has not sent them.
+ *
+ * @param {Event} event
+ */
 function showChosen(event) {
   const input = /** @type {HTMLInputElement} */ (event.target)
   const place = input.parentElement?.querySelector(".dp-files-new")
@@ -243,8 +274,13 @@ const KEPT_ATTRIBUTES = ["id", "name", "form", "formaction"]
 // An input of one of these types is a button.
 const BUTTON_TYPES = ["button", "image", "reset", "submit"]
 
-// Attributes from the configuration. The configuration can be JSON from an HTML attribute, so an
-// event handler is never taken from it.
+/**
+ * Attributes from the configuration. The configuration can be JSON from an HTML attribute, so an
+ * event handler is never taken from it.
+ *
+ * @param {Element} element
+ * @param {Record<string, *>} attributes
+ */
 function applyAttributes(element, attributes) {
   for (const [key, value] of Object.entries(attributes)) {
     const name = key.toLowerCase()
@@ -300,45 +336,98 @@ export function findAll(root, selector) {
   return root ? /** @type {E[]} */ ([...root.querySelectorAll(selector)]) : []
 }
 
-// The Enter key in a search box must not send the form around it.
+/**
+ * The Enter key in a search box must not send the form around it.
+ *
+ * @param {KeyboardEvent} event
+ */
 function keepEnter(event) {
   if (event.key === "Enter") {
     event.preventDefault()
   }
 }
 
-// An input that searches the records of an association. The chosen records show as tags, and the
-// results show below the search box while the user works in it.
+/**
+ * A record that the input of an association offers.
+ *
+ * @typedef {object} Choice
+ * @property {string} value  The primary key of the record, as JSON.
+ * @property {string} label
+ */
+
+/**
+ * What the input of an association offers (see `_pickerState` of the panel).
+ *
+ * @typedef {object} PickerState
+ * @property {Choice[]} items  The records of the field, and those that the API lists.
+ * @property {string} text  What the user typed in the search box.
+ * @property {boolean} searchable
+ * @property {boolean} loading
+ * @property {Choice[]} chosen  For an input that searches: the records that the user chose.
+ * @property {Choice[]} results  For an input that searches: the records that the API lists.
+ * @property {boolean} open  For an input that searches: its results show.
+ */
+
+/**
+ * An input that searches the records of an association. The chosen records show as tags, and the
+ * results show below the search box while the user works in it.
+ *
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {string} id
+ * @param {PickerState} state
+ * @param {*} [extra]  The attributes of the search box (see `renderControl`).
+ * @param {*} [create]  A button that makes a new record.
+ */
 export function renderSearchPicker(panel, field, id, state, extra = nothing, create = nothing) {
-  const { many } = field.association
+  const { many } = /** @type {Association} */ (field.association)
   const listId = `${id}-list`
   const chosen = new Set(state.chosen.map((item) => item.value))
-  const boxOf = (event) => event.currentTarget.closest(".dp-picker")
-  // The choice is in the panel, not in an input of the page. The form around it learns of a
-  // change as it does from an input.
+  /** @param {Event} event */
+  const boxOf = (event) =>
+    /** @type {HTMLElement} */ (/** @type {Element} */ (event.currentTarget).closest(".dp-picker"))
+  /**
+   * The choice is in the panel, not in an input of the page. The form around it learns of a
+   * change as it does from an input.
+   *
+   * @param {HTMLElement} box
+   */
   const changed = (box) => box.dispatchEvent(new Event("change", { bubbles: true }))
 
+  /** @param {KeyboardEvent} event */
   const onSearchKey = (event) => {
     const box = boxOf(event)
     if (event.key === "ArrowDown" || event.key === "Enter") {
       // Go into the results. The Enter key must not send the form.
       event.preventDefault()
       panel._openPicker(id, true)
-      panel.updateComplete.then(() => box.querySelector("[role=option]")?.focus())
+      panel.updateComplete.then(() =>
+        /** @type {HTMLElement|null} */ (box.querySelector("[role=option]"))?.focus(),
+      )
     } else if (event.key === "Escape" && state.open) {
       // Some browsers also take the text out of a search box: the key only closes the list.
       event.preventDefault()
       event.stopPropagation()
       panel._openPicker(id, false)
-    } else if (event.key === "Backspace" && many && !event.target.value && state.chosen.length) {
-      panel._unchoose(id, state.chosen.at(-1).value)
+    } else if (
+      event.key === "Backspace" &&
+      many &&
+      !(/** @type {HTMLInputElement} */ (event.target).value) &&
+      state.chosen.length
+    ) {
+      panel._unchoose(id, /** @type {Choice} */ (state.chosen.at(-1)).value)
       changed(box)
     }
   }
+  /** @param {KeyboardEvent} event */
   const onListKey = (event) => {
-    const search = boxOf(event).querySelector(".dp-picker-search")
-    const options = [...event.currentTarget.querySelectorAll("[role=option]")]
-    const index = options.indexOf(focused(event.currentTarget))
+    const search = /** @type {HTMLElement} */ (boxOf(event).querySelector(".dp-picker-search"))
+    const options = /** @type {HTMLElement[]} */ ([
+      .../** @type {Element} */ (event.currentTarget).querySelectorAll("[role=option]"),
+    ])
+    const index = options.indexOf(
+      /** @type {HTMLElement} */ (focused(/** @type {Element} */ (event.currentTarget))),
+    )
     if (event.key === "Escape") {
       // The key closes the list, and not a dialog that the input is in.
       event.preventDefault()
@@ -353,9 +442,13 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       ;(index <= 0 ? search : options[index - 1]).focus()
     }
   }
+  /**
+   * @param {Event} event
+   * @param {Choice} item
+   */
   const choose = (event, item) => {
     const box = boxOf(event)
-    const search = box.querySelector(".dp-picker-search")
+    const search = /** @type {HTMLElement} */ (box.querySelector(".dp-picker-search"))
     panel._choose(field, id, item)
     changed(box)
     // The results of a single choice close, and the button that had the focus goes with them.
@@ -370,7 +463,9 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
     role="group"
     aria-label=${panel._labelText(field)}
     data-dp-set=${many ? field.name : nothing}
-    @focusout=${(event) => {
+    @focusout=${(
+      /** @type {FocusEvent & {currentTarget: Element, relatedTarget: Node|null}} */ event,
+    ) => {
       if (!event.currentTarget.contains(event.relatedTarget)) {
         panel._openPicker(id, false)
       }
@@ -393,10 +488,10 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
             class="dp-btn dp-icon-only"
             title=${panel._t("Remove")}
             aria-label=${panel._t("Remove {record}", { record: item.label })}
-            @click=${(event) => {
+            @click=${(/** @type {Event} */ event) => {
               // The button goes with its tag, so the search box takes the focus.
               const box = boxOf(event)
-              box.querySelector(".dp-picker-search").focus()
+              ;/** @type {HTMLElement} */ (box.querySelector(".dp-picker-search")).focus()
               panel._unchoose(id, item.value)
               changed(box)
             }}
@@ -420,8 +515,8 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       autocorrect="off"
       spellcheck="false"
       .value=${state.text}
-      @input=${(event) => {
-        panel._searchPicker(id, event.target.value)
+      @input=${(/** @type {Event} */ event) => {
+        panel._searchPicker(id, /** @type {HTMLInputElement} */ (event.target).value)
         panel._openPicker(id, true)
       }}
       @click=${() => panel._openPicker(id, true)}
@@ -439,7 +534,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
             aria-multiselectable=${String(many)}
             @mousedown=${
               // The search box keeps the focus, so that the results stay open.
-              (event) => event.preventDefault()
+              (/** @type {Event} */ event) => event.preventDefault()
             }
             @keydown=${onListKey}
           >
@@ -453,7 +548,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
                   role="option"
                   tabindex="-1"
                   aria-selected=${String(chosen.has(item.value))}
-                  @click=${(event) => choose(event, item)}
+                  @click=${(/** @type {Event} */ event) => choose(event, item)}
                 >
                   ${chosen.has(item.value) ? icon("check", "dp-always") : nothing}
                   <span>${item.label}</span>
@@ -472,11 +567,22 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
   </div>`
 }
 
-// The input of an association: the records to choose from, and a button to make a new one.
+/**
+ * The input of an association: the records to choose from, and a button to make a new one.
+ *
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {string} id
+ * @param {string} value  The value of the input (see `toInput`).
+ * @param {*} extra  The attributes of the input (see `renderControl`).
+ * @param {Record<string, *>|null} record
+ */
 function renderPicker(panel, field, id, value, extra, record) {
-  const association = field.association
+  const association = /** @type {Association} */ (field.association)
   const state = panel._pickerState(field, id, record)
-  const note = (event) => panel._notePick(id, event.target)
+  /** @param {Event} event */
+  const note = (event) =>
+    panel._notePick(id, /** @type {HTMLSelectElement|HTMLInputElement} */ (event.target))
   const create = association.create ? panel._renderCreateButton(field, id) : nothing
 
   if (association.input === "search" && association.select) {
@@ -493,7 +599,8 @@ function renderPicker(panel, field, id, value, extra, record) {
         placeholder=${panel._t("Search")}
         aria-label=${panel._t("Search {field}", { field: panel._labelText(field) })}
         .value=${state.text}
-        @input=${(event) => panel._searchPicker(id, event.target.value)}
+        @input=${(/** @type {Event} */ event) =>
+          panel._searchPicker(id, /** @type {HTMLInputElement} */ (event.target).value)}
         @keydown=${keepEnter}
       />`
     : nothing
@@ -516,7 +623,7 @@ function renderPicker(panel, field, id, value, extra, record) {
     </div>`
   }
 
-  const chosen = new Set(JSON.parse(value).map((item) => JSON.stringify(item)))
+  const chosen = new Set(JSON.parse(value).map((/** @type {*} */ item) => JSON.stringify(item)))
 
   return html`<div class="dp-picker">
     ${search} ${create}
@@ -549,8 +656,16 @@ function renderPicker(panel, field, id, value, extra, record) {
   </div>`
 }
 
-// The input of a file. The files that the record has show above it, each with a box that
-// takes the file away.
+/**
+ * The input of a file. The files that the record has show above it, each with a box that
+ * takes the file away.
+ *
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {string} id
+ * @param {Record<string, *>|null} record
+ * @param {*} extra  The attributes of the input (see `renderControl`).
+ */
 function renderFileInput(panel, field, id, record, extra) {
   const old = fileRefs(record?.[field.name])
   // A list can lose one of its files only when the write can name the files that stay.
@@ -600,6 +715,16 @@ function renderFileInput(panel, field, id, record, extra) {
   </div>`
 }
 
+/**
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {string} id
+ * @param {string|boolean} value  The value of the input (see `toInput`). Only a checkbox has a
+ *   boolean.
+ * @param {boolean} invalid
+ * @param {Record<string, *>|null} record
+ * @param {FormOptions} options
+ */
 function renderControl(panel, field, id, value, invalid, record, options) {
   const { labelled } = options
   if (field.association?.input === "form") {
@@ -615,11 +740,11 @@ function renderControl(panel, field, id, value, invalid, record, options) {
   const extra = ref((element) => element && applyAttributes(element, attributes))
 
   if (field.association) {
-    return renderPicker(panel, field, id, value, extra, record)
+    return renderPicker(panel, field, id, /** @type {string} */ (value), extra, record)
   }
 
   if (field.options && field.multiple) {
-    const chosen = new Set(JSON.parse(value).map(String))
+    const chosen = new Set(JSON.parse(/** @type {string} */ (value)).map(String))
     return html`<div
       class="dp-checklist"
       id=${id}
@@ -659,9 +784,20 @@ function renderControl(panel, field, id, value, invalid, record, options) {
 
   const mount = TEXT_TYPES.includes(field.type) ? editorOf(field) : null
   if (mount) {
-    const format = RICH_TYPES.includes(field.type) ? field.type : "text"
+    const format = /** @type {"markdown"|"html"|"text"} */ (
+      RICH_TYPES.includes(field.type) ? field.type : "text"
+    )
     const label = panel._labelText(field)
-    const context = { format, id, label, attributes, field, record, panel, value }
+    const context = {
+      format,
+      id,
+      label,
+      attributes,
+      field,
+      record,
+      panel,
+      value: /** @type {string} */ (value),
+    }
 
     return html`<div class="dp-editor dp-editor-mounted" data-format=${format}>
       <textarea
@@ -680,7 +816,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
     // A record of a subform has the parser of its own resource.
     const { markdown } = options.subform?.resource ?? panel.resource ?? {}
 
-    return renderEditor(panel, field, id, value, extra, markdown)
+    return renderEditor(panel, field, id, /** @type {string} */ (value), extra, markdown)
   }
 
   switch (field.type) {
@@ -773,7 +909,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
 
 /**
  * @typedef {object} FormOptions
- * @property {object|null} record  The record under edit, or null for a new one.
+ * @property {Record<string, *>|null} record  The record under edit, or null for a new one.
  * @property {Record<string, string[]>} errors  By field name, or by the key of an association.
  * @property {string} idPrefix
  * @property {boolean} [labelled]  Give the input its own accessible name, for a place where it
@@ -812,6 +948,13 @@ export function renderInput(panel, field, options) {
   }
 }
 
+/**
+ * The input of one field, with its label and its errors.
+ *
+ * @param {DataPanel} panel
+ * @param {Field} field
+ * @param {FormOptions} options
+ */
 export function renderField(panel, field, options) {
   const { id, invalid, control, errors } = renderInput(panel, field, options)
   if (field.renderInput) {
@@ -844,7 +987,13 @@ export function renderField(panel, field, options) {
   </div>`
 }
 
-// A new record gets some values from the panel, not from the user (`createValues`).
+/**
+ * A new record gets some values from the panel, not from the user (`createValues`).
+ *
+ * @param {Resource} resource
+ * @param {Field} field
+ * @param {Record<string, *>|null} record
+ */
 function isFixed(resource, field, record) {
   if (record) {
     return false
@@ -862,6 +1011,7 @@ function isFixed(resource, field, record) {
  * @param {import("../core/resource.js").FieldList} list
  * @param {FormOptions} options
  * @param {string|null} [groupName]
+ * @returns {import("../lit.js").TemplateResult}
  */
 export function renderFields(panel, resource, list, options, groupName = null) {
   return html`<div class=${groupName ? "dp-group" : "dp-fields"}>
@@ -912,7 +1062,10 @@ export function renderFilter(
   blank = false,
   name = field.label,
 ) {
-  const changed = (event) => onChange(event.target.value, false)
+  /** @param {Event} event */
+  const changed = (event) =>
+    onChange(/** @type {HTMLInputElement|HTMLSelectElement} */ (event.target).value, false)
+  /** @param {*} control */
   const wrap = (control) =>
     html`<div class="dp-filter" data-filter=${field.name}>
       <label for=${id}>${field.label}</label>
@@ -922,15 +1075,21 @@ export function renderFilter(
   if (field.filter === "range") {
     const ends = splitRange(raw)
     const numeric = !["date", "datetime"].includes(field.type)
+    /** @param {number} i */
     const end = (i) => {
+      /**
+       * @param {Event} event
+       * @param {boolean} typing
+       */
       const set = (event, typing) => {
         // A number that is not complete, such as "-", has no value yet. To take it as an empty
         // end would write over what the user types.
-        if (typing && event.target.validity?.badInput) {
+        if (typing && /** @type {HTMLInputElement} */ (event.target).validity?.badInput) {
           return
         }
+        /** @type {[string, string]} */
         const now = [...ends]
-        now[i] = event.target.value
+        now[i] = /** @type {HTMLInputElement} */ (event.target).value
         onChange(joinRange(...now), typing)
       }
 
@@ -944,8 +1103,8 @@ export function renderFilter(
           // "12." is "12" for the input: to write "12" into it again would take the point away.
           live(ends[i])
         }
-        @input=${(event) => set(event, true)}
-        @change=${(event) => set(event, false)}
+        @input=${(/** @type {Event} */ event) => set(event, true)}
+        @change=${(/** @type {Event} */ event) => set(event, false)}
       />`
     }
 
@@ -999,7 +1158,8 @@ export function renderFilter(
         spellcheck="false"
         enterkeyhint="search"
         .value=${raw}
-        @input=${(event) => onChange(event.target.value, true)}
+        @input=${(/** @type {Event} */ event) =>
+          onChange(/** @type {HTMLInputElement} */ (event.target).value, true)}
         @change=${changed}
       />`
 

@@ -2,15 +2,17 @@
 // and does not warn that it is a bundle.
 
 const FLAG = "litDisableBundleWarning"
-const had = Object.hasOwn(globalThis, FLAG)
-const before = globalThis[FLAG]
-globalThis[FLAG] = true
+// TypeScript does not know the flag as a part of the page.
+const page = /** @type {Record<string, *>} */ (globalThis)
+const had = Object.hasOwn(page, FLAG)
+const before = page[FLAG]
+page[FLAG] = true
 
 /** Leave the flag as the page had it: a page can load a Lit of its own. */
 export function restore() {
   if (had) {
-    globalThis[FLAG] = before
+    page[FLAG] = before
   } else {
-    delete globalThis[FLAG]
+    delete page[FLAG]
   }
 }

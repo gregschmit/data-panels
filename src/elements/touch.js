@@ -8,6 +8,10 @@ const MOVE_PX = 10
 // How long after a long press the click that ends it can come.
 const CLICK_MS = 400
 
+/**
+ * @param {HTMLElement} tip
+ * @param {HTMLElement} button
+ */
 function place(tip, button) {
   const rect = button.getBoundingClientRect()
   const left = rect.left + rect.width / 2 - tip.offsetWidth / 2

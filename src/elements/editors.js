@@ -36,6 +36,10 @@ import { AsyncDirective, directive, noChange } from "../lit.js"
 // Attributes that an editor must not take from the configuration (see `applyAttributes`).
 const KEPT = ["id", "name", "form", "formaction", "type"]
 
+/**
+ * @param {Element} element
+ * @param {Record<string, *>|null|undefined} attributes
+ */
 function setAttributes(element, attributes) {
   for (const [key, value] of Object.entries(attributes ?? {})) {
     const name = key.toLowerCase()
@@ -51,6 +55,10 @@ function setAttributes(element, attributes) {
   }
 }
 
+/**
+ * @param {string} name
+ * @param {string} what
+ */
 function missing(name, what) {
   throw new Error(`data-panels: the editor "${name}" needs ${what} in the page`)
 }
@@ -149,12 +157,12 @@ export function tinymce(options = {}) {
       promotion: false,
       ...options,
       target,
-      setup: (made) => {
+      setup: (/** @type {*} */ made) => {
         editor = made
         made.on("change input undo redo ExecCommand", () => change(made.getContent()))
         options.setup?.(made)
       },
-      init_instance_callback: (made) => {
+      init_instance_callback: (/** @type {*} */ made) => {
         ready = true
         // The form can go away before the editor is ready.
         if (gone) {
@@ -231,7 +239,7 @@ export function codemirror(parts = {}) {
         parent: host,
         extensions: [
           extensions,
-          EditorView.updateListener.of((update) => {
+          EditorView.updateListener.of((/** @type {*} */ update) => {
             if (update.docChanged) {
               change(update.state.doc.toString())
             }
@@ -294,7 +302,7 @@ export function lexical(parts) {
 
     const editor = core.createEditor({
       namespace: "data-panels",
-      onError: (error) => console.error(error),
+      onError: (/** @type {unknown} */ error) => console.error(error),
       ...config,
       nodes: [richText.HeadingNode, richText.QuoteNode, ...(config.nodes ?? [])],
     })
@@ -322,16 +330,18 @@ export function lexical(parts) {
       { discrete: true, tag: "history-merge" },
     )
     stops.push(
-      editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves }) => {
-        if (!dirtyElements.size && !dirtyLeaves.size) {
-          return
-        }
+      editor.registerUpdateListener(
+        (/** @type {*} */ { editorState, dirtyElements, dirtyLeaves }) => {
+          if (!dirtyElements.size && !dirtyLeaves.size) {
+            return
+          }
 
-        editorState.read(() => {
-          const empty = !core.$getRoot().getTextContent().trim()
-          change(empty ? "" : html.$generateHtmlFromNodes(editor, null))
-        })
-      }),
+          editorState.read(() => {
+            const empty = !core.$getRoot().getTextContent().trim()
+            change(empty ? "" : html.$generateHtmlFromNodes(editor, null))
+          })
+        },
+      ),
     )
 
     return {
@@ -381,6 +391,7 @@ export function editorOf(field) {
 }
 
 class MountedEditor extends AsyncDirective {
+  /** @param {{element?: Element}} part */
   constructor(part) {
     super(part)
     /** @type {HTMLElement|null} */
@@ -404,10 +415,18 @@ class MountedEditor extends AsyncDirective {
     this.toEditor = () => this.focus()
   }
 
+  /**
+   * @param {EditorMount} _mount
+   * @param {Omit<EditorContext, "host"|"change">} _context
+   */
   render(_mount, _context) {
     return noChange
   }
 
+  /**
+   * @param {{element?: Element}} part
+   * @param {[EditorMount, Omit<EditorContext, "host"|"change">]} values
+   */
   update(part, [mount, context]) {
     const host = /** @type {HTMLElement} */ (part.element)
     const same = this.host === host && this.mount === mount
@@ -474,6 +493,7 @@ class MountedEditor extends AsyncDirective {
 
   start() {
     const { host, store, context, turn } = this
+    /** @param {*} value  An editor can give a value that is no text. */
     const change = (value) => {
       const text = value === null || value === undefined ? "" : String(value)
       // An editor that the panel took away can still tell of a change. The text is of the

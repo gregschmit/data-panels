@@ -3,6 +3,7 @@
 
 import { html } from "../lit.js"
 
+/** @type {Record<string, string>} */
 const PATHS = {
   plus: "M12 5v14M5 12h14",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
