@@ -20,7 +20,8 @@ The first version for use. Version 0.0.1 only held the name on npm.
 - Extra actions on a record, on the selected records and on the collection, with a question
   first when the action asks for one.
 - Associations: a list, an input that searches, a subform, and a nested panel. An association
-  that the API takes only as nested records gets a subform by itself.
+  that the API takes only as nested records, with fields that the API names, gets a subform by
+  itself.
 - Edit one field at a time in the detail view (`inlineEdit`).
 - Load the record for Show and Edit when the list leaves fields out (`fetchRecord`).
 - Live updates over a WebSocket or server-sent events (`live`), and a load at an interval

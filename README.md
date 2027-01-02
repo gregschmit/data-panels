@@ -198,7 +198,8 @@ panel.config = { pagination: { params: { cursor: "cursor" } } }
 ```
 
 `pagination.keys.next` names another place for it, such as `meta.after`. It can also be a function
-from the response to the cursor, for a cursor that looks like a link.
+from the response to the cursor, for a cursor that looks like a link. A blank value, or `false`,
+tells the panel that this page is the last.
 
 The panel does both by itself when the OpenAPI document lists `offset` or `cursor` and no page
 number, as the `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework do.
@@ -238,7 +239,8 @@ then shows the same records. `urlState: true` takes the name from the `id` of th
 `urlState: "users"` gives it. The name tells the panels of one page apart, so give each panel a
 name of its own: two panels with one name (or with no name) write over each other. The panel
 changes the address in place: it adds no entry to the history of the browser. A choice goes by
-its value. A list with cursors keeps no page there, because a cursor is no page that an address
+its value. A choice with a blank value goes by its label, and only a list that filters in the
+browser (`clientSide`) reads it. A list with cursors keeps no page there, because a cursor is no page that an address
 can name.
 
 ### Columns
@@ -329,8 +331,9 @@ The form edits an association in one of three ways:
   API in one write with that record. The defaults are those of Rails nested attributes:
   `emails_attributes: [{ id: 3, email: "…" }, { id: 4, _destroy: true }]`. The API must send the
   associated records in full, not only their keys. This is the default when the description of
-  the API says that a write takes the association only as nested records, as Rails REST Framework
-  does for a `has_one` with `accepts_nested_attributes_for`.
+  the API says that a write takes the association only as nested records and names the fields
+  of those records, as Rails REST Framework does for a `has_one` with
+  `accepts_nested_attributes_for`.
 
 ### Live updates
 
