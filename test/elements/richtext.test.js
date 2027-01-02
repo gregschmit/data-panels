@@ -4,6 +4,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import markdownit from "markdown-it"
+
 import {
   click,
   createMockApi,
@@ -17,9 +19,10 @@ import {
 } from "../support/panel.js"
 
 const { cleanHtml, editors } = await import("../../src/index.js")
-const { MARKS, continueList, prefixLines, wrapSelection } =
-  await import("../../src/elements/editor.js")
-const { richText } = await import("../../src/elements/rich.js")
+const { isRich, markdownParser, richContent, richText } = await import("../../src/elements/rich.js")
+
+// The page has loaded markdown-it, which the package does not bring.
+globalThis.markdownit = markdownit
 
 // The HTML of the clean content of a text.
 function clean(html) {
@@ -35,22 +38,14 @@ const shown = (panel) => panel.querySelector(".dp-view-row .dp-show")
 const editorOf = (panel, name) =>
   form(panel).querySelector(`[name="${name}"]`).closest(".dp-editor")
 const dialog = (panel) => panel.querySelector(":scope > dialog.dp-inline-dialog")
-// Select a part of the text of a text box, by the text itself.
-function select(input, part) {
-  const start = input.value.indexOf(part)
-  input.setSelectionRange(start, start + part.length)
-}
-const apply = (value, part, edit) => {
-  const start = part === null ? value.length : value.indexOf(part)
-  const end = part === null ? start : start + part.length
-  const { from, to, text: put, start: a, end: b } = edit({ value, start, end })
-  const next = value.slice(0, from) + put + value.slice(to)
-
-  return [next, next.slice(a, b)]
-}
 const config = { src: "/api/articles", listFields: ["title", "body", "notes"] }
-// The editor with a preview only: the user changes the text as the API stores it.
-const textOnly = { ...config, fieldConfig: { body: { visual: false } } }
+// The HTML of the clean content of the value of a field.
+function content(type, value, markdown = undefined) {
+  const box = document.createElement("div")
+  box.append(richContent(type, value, markdown))
+
+  return box.innerHTML
+}
 // The last request that changed a record: the list loads again after it.
 const saved = () => mock.calls.findLast((call) => call.method !== "GET")
 const savedAs = () => `${saved().method} ${saved().path}`
@@ -231,7 +226,8 @@ test("runs no script of a rich text", async () => {
   assert.equal(panel.querySelectorAll("[onclick], [onerror]").length, 0)
   assert.equal(notes.querySelector("a").getAttribute("href"), null)
   assert.equal(notes.querySelector("img").getAttribute("src"), null)
-  assert.doesNotMatch(panel.innerHTML, /javascript:/)
+  // The parser of the page makes no link of such an address: the text shows as it is.
+  assert.equal(panel.querySelectorAll('[href^="javascript:" i], [src^="javascript:" i]').length, 0)
 })
 
 test("keeps the content of a detail view when the panel shows again", async () => {
@@ -243,129 +239,6 @@ test("keeps the content of a detail view when the panel shows again", async () =
   await settle(panel)
 
   assert.ok(shown(panel).querySelector(".dp-rich h1") === heading, "the same node")
-})
-
-test("puts marks around the selection, and takes them away", () => {
-  const bold = (state) => wrapSelection(state, "**", "**")
-
-  assert.deepEqual(apply("a word here", "word", bold), ["a **word** here", "word"])
-  assert.deepEqual(apply("a **word** here", "word", bold), ["a word here", "word"])
-  assert.deepEqual(apply("a **word** here", "**word**", bold), ["a word here", "word"])
-  assert.deepEqual(apply("text", null, bold), ["text****", ""])
-  assert.deepEqual(apply("a word", "word", MARKS.markdown.italic), ["a _word_", "word"])
-  assert.deepEqual(apply("a word", "word", MARKS.markdown.code), ["a `word`", "word"])
-  assert.deepEqual(apply("one\ntwo", "one\ntwo", MARKS.markdown.code), [
-    "```\none\ntwo\n```",
-    "one\ntwo",
-  ])
-  assert.deepEqual(apply("a word", "word", MARKS.html.bold), ["a <strong>word</strong>", "word"])
-  assert.deepEqual(apply("a <em>word</em>", "word", MARKS.html.italic), ["a word", "word"])
-  assert.deepEqual(apply("Title", "Title", MARKS.html.heading), ["<h2>Title</h2>", "Title"])
-  assert.deepEqual(apply("a\nb", "a\nb", MARKS.html.code), ["<pre><code>a\nb</code></pre>", "a\nb"])
-})
-
-test("puts a mark before each line of the selection, and takes it away", () => {
-  const { bullets, numbers, quote, heading } = MARKS.markdown
-
-  assert.deepEqual(apply("one\ntwo\nthree", "two", bullets), ["one\n- two\nthree", "- two"])
-  assert.deepEqual(apply("one\ntwo", "ne\ntw", bullets), ["- one\n- two", "- one\n- two"])
-  assert.deepEqual(apply("- one\n- two", "one\n- two", bullets), ["one\ntwo", "one\ntwo"])
-  assert.deepEqual(apply("one\n\ntwo", "one\n\ntwo", numbers), [
-    "1. one\n\n2. two",
-    "1. one\n\n2. two",
-  ])
-  assert.deepEqual(apply("1. one\n2. two", "1. one\n2. two", numbers), ["one\ntwo", "one\ntwo"])
-  assert.deepEqual(apply("one", null, quote), ["> one", "> one"])
-  assert.deepEqual(apply("> one", "one", quote), ["one", "one"])
-  assert.deepEqual(apply("Title", null, heading), ["## Title", "## Title"])
-  assert.deepEqual(apply("### Title", "Title", heading), ["Title", "Title"])
-  // A line with no text takes the mark when it is alone.
-  assert.deepEqual(apply("", null, bullets), ["- ", "- "])
-  // A selection that ends at the start of a line does not take that line.
-  assert.deepEqual(apply("one\ntwo", "one\n", bullets), ["- one\ntwo", "- one"])
-  assert.deepEqual(
-    apply("a\nb", "a\nb", (state) => prefixLines(state, /^x /, (i) => `${i}: `)),
-    ["0: a\n1: b", "0: a\n1: b"],
-  )
-  assert.deepEqual(apply("one\ntwo", "one\ntwo", MARKS.html.bullets), [
-    "<ul>\n  <li>one</li>\n  <li>two</li>\n</ul>",
-    "<ul>\n  <li>one</li>\n  <li>two</li>\n</ul>",
-  ])
-  assert.deepEqual(apply("one", "one", MARKS.html.numbers), [
-    "<ol>\n  <li>one</li>\n</ol>",
-    "<ol>\n  <li>one</li>\n</ol>",
-  ])
-})
-
-test("takes a list away with its button, and changes its kind with the other button", () => {
-  const twice = (text, first, second) => {
-    const [made, selected] = apply(text, text, first)
-
-    return apply(made, selected, second)[0]
-  }
-  const { html, markdown } = MARKS
-
-  assert.equal(twice("one\ntwo", html.bullets, html.bullets), "one\ntwo")
-  assert.equal(twice("one\ntwo", html.numbers, html.numbers), "one\ntwo")
-  assert.equal(
-    twice("one\ntwo", html.bullets, html.numbers),
-    "<ol>\n  <li>one</li>\n  <li>two</li>\n</ol>",
-  )
-  assert.equal(twice("one", html.numbers, html.bullets), "<ul>\n  <li>one</li>\n</ul>")
-  // Lines that are no items of one list get a list around them.
-  assert.equal(
-    apply("<ul>\nfree\n</ul>", "<ul>\nfree\n</ul>", html.bullets)[0],
-    "<ul>\n  <li><ul></li>\n  <li>free</li>\n  <li></ul></li>\n</ul>",
-  )
-
-  assert.equal(twice("one\ntwo", markdown.bullets, markdown.numbers), "1. one\n2. two")
-  assert.equal(twice("one\n\ntwo", markdown.numbers, markdown.bullets), "- one\n\n- two")
-  assert.equal(twice("one\ntwo", markdown.bullets, markdown.bullets), "one\ntwo")
-  // A line with no mark among the items is an item with a list in it.
-  assert.equal(apply("- one\ntwo", "- one\ntwo", markdown.numbers)[0], "1. - one\n2. two")
-})
-
-test("writes a link around the selection, with the address to type selected", () => {
-  assert.deepEqual(apply("see this", "this", MARKS.markdown.link), [
-    "see [this](https://)",
-    "https://",
-  ])
-  assert.deepEqual(apply("see ", null, MARKS.markdown.link), ["see [](https://)", "https://"])
-  assert.deepEqual(apply("https://x.test", "https://x.test", MARKS.markdown.link), [
-    "[](https://x.test)",
-    "",
-  ])
-  assert.deepEqual(apply("see this", "this", MARKS.html.link), [
-    'see <a href="https://">this</a>',
-    "https://",
-  ])
-  assert.deepEqual(apply('https://x.test/?a="b"&c', 'https://x.test/?a="b"&c', MARKS.html.link), [
-    '<a href="https://x.test/?a=&quot;b&quot;&amp;c">https://x.test/?a="b"&c</a>',
-    'https://x.test/?a="b"&c',
-  ])
-})
-
-test("starts the next item of a list at the Enter key", () => {
-  const enter = (value) => apply(value, null, continueList)[0]
-
-  assert.equal(enter("- one"), "- one\n- ")
-  assert.equal(enter("text\n  * one"), "text\n  * one\n  * ")
-  assert.equal(enter("1. one"), "1. one\n2. ")
-  assert.equal(enter("9) one"), "9) one\n10) ")
-  assert.equal(enter("- [x] done"), "- [x] done\n- [ ] ")
-  // An item with no text ends the list.
-  assert.equal(enter("- one\n- "), "- one\n")
-  assert.equal(enter("1. "), "")
-  assert.equal(continueList({ value: "text", start: 4, end: 4 }), null)
-  assert.equal(continueList({ value: "- one", start: 2, end: 5 }), null, "a selection")
-  // The text after the cursor goes to the new item.
-  assert.deepEqual(continueList({ value: "- one two", start: 5, end: 5 }), {
-    from: 5,
-    to: 5,
-    text: "\n- ",
-    start: 8,
-    end: 8,
-  })
 })
 
 test("has an editor for a rich text field in the form", async () => {
@@ -381,149 +254,155 @@ test("has an editor for a rich text field in the form", async () => {
     "<h2>Risks</h2><p>The date is <strong>not</strong> fixed.</p>",
   )
 
-  const bar = body.querySelector("[role=toolbar]")
   const input = body.querySelector("textarea")
-  assert.equal(bar.getAttribute("aria-label"), "Formatting")
-  // The bar is for the text box, and for the view that takes its place in the visual mode.
-  assert.equal(bar.getAttribute("aria-controls"), `${input.id} ${input.id}-visual`)
-  assert.ok(body.querySelector(".dp-editor-preview").id === `${input.id}-visual`)
+  const toggle = body.querySelector(".dp-editor-toggle")
+  const preview = body.querySelector(".dp-editor-preview")
   assert.ok(form(panel).querySelector(`label[for="${input.id}"]`), "the label of the field")
-  assert.deepEqual(
-    [...bar.querySelectorAll("button")].map((button) => [text(button), button.tabIndex]),
-    [
-      ["Bold", 0],
-      ["Italic", -1],
-      ["Heading", -1],
-      ["Link", -1],
-      ["Bulleted list", -1],
-      ["Numbered list", -1],
-      ["Quote", -1],
-      ["Code", -1],
-      ["Visual", -1],
-    ],
-  )
-  none(body.querySelector("[data-action=preview]"))
+  // The one button of the editor: the panel has no button that changes the text.
+  assert.deepEqual([...body.querySelectorAll("button")].map(text), ["Preview"])
+  assert.equal(toggle.type, "button")
+  assert.equal(toggle.getAttribute("aria-pressed"), "false")
+  assert.equal(toggle.getAttribute("aria-controls"), preview.id)
+  assert.equal(preview.getAttribute("role"), "group")
+  assert.equal(preview.getAttribute("aria-label"), "Preview")
+  assert.ok(preview.hidden)
+  none(body.querySelector("[contenteditable]"))
 })
 
-test("changes the text with the buttons of the editor, and saves it", async () => {
-  const panel = await mount("/api/articles", config)
-  let inputs = 0
+test("has a plain text box for Markdown when the page has no parser", async (t) => {
+  const panel = await mount("/api/articles", { ...config, markdown: false })
 
-  await click(panel, rows(panel)[0], "Edit")
-  const body = editorOf(panel, "body")
-  const input = body.querySelector("textarea")
-  form(panel).addEventListener("input", () => inputs++)
-  input.value = "Some words here"
-  select(input, "words")
-  body.querySelector("[data-action=mark-bold]").click()
-  assert.equal(input.value, "Some **words** here")
-  assert.equal(input.value.slice(input.selectionStart, input.selectionEnd), "words")
-  assert.equal(inputs, 1, "the form knows of the change")
-  assert.ok(document.activeElement === input)
-
-  select(input, "Some **words** here")
-  body.querySelector("[data-action=mark-quote]").click()
-  assert.equal(input.value, "> Some **words** here")
-
-  const notes = editorOf(panel, "notes").querySelector("textarea")
-  notes.value = "New"
-  select(notes, "New")
-  editorOf(panel, "notes").querySelector("[data-action=mark-italic]").click()
-  assert.equal(notes.value, "<em>New</em>")
-
+  await click(panel, rows(panel)[1], "Edit")
+  const input = form(panel).querySelector('textarea[name="body"]')
+  none(input.closest(".dp-editor"))
+  assert.ok(input.value.startsWith("## Steps"))
+  assert.ok(form(panel).querySelector(`label[for="${input.id}"]`), "the label of the field")
+  // HTML needs no parser.
+  assert.ok(editorOf(panel, "notes").querySelector(".dp-editor-toggle"))
+  input.value = "Changed"
   await submit(panel, form(panel))
-  assert.equal(savedAs(), "PATCH /api/articles/1")
-  assert.deepEqual(saved().body, { body: "> Some **words** here", notes: "<em>New</em>" })
-  assert.equal(cells(rows(panel)[0])[1], "Some words here")
+  assert.deepEqual(saved().body, { body: "Changed" })
+
+  // A page that did not load markdown-it has no parser either.
+  delete globalThis.markdownit
+  t.after(() => (globalThis.markdownit = markdownit))
+  const bare = await mount("/api/articles", config)
+  await click(bare, rows(bare)[1], "Edit")
+  none(form(bare).querySelector('textarea[name="body"]').closest(".dp-editor"))
 })
 
-test("takes the keys of bold, italic and link, and the Enter key in a list", async () => {
-  const panel = await mount("/api/articles", config)
-  const key = (input, init) => {
-    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })
-    input.dispatchEvent(event)
+test("shows Markdown as text when the page has no parser", async () => {
+  mock.api = createMockApi()
+  mock.api.articles[1].body = `# Long\n\n${"word ".repeat(40)}`
+  const panel = await mount("/api/articles", { ...config, markdown: false })
 
-    return event.defaultPrevented
+  // The table has the first words, with the marks as they are.
+  assert.match(cells(rows(panel)[1])[1], /^# Long (word )+wor…$/)
+  assert.equal(cells(rows(panel)[1])[1].length, 81)
+
+  await click(panel, rows(panel)[0], "Show")
+  const body = shown(panel).querySelector(".dp-text")
+  assert.ok(body.textContent.startsWith("# Welcome\n\nThis text is **Markdown**."))
+  assert.equal(body.children.length, 0)
+  // The notes are HTML: they show with their marks.
+  assert.equal(shown(panel).querySelectorAll(".dp-rich").length, 1)
+  assert.equal(text(shown(panel).querySelector(".dp-rich strong")), "HTML")
+})
+
+test("takes the parser that the page gives, and cleans what it makes", async () => {
+  const shout = (value) => `<h3 onclick="alert(1)">${value.toUpperCase()}</h3><script>x()</script>`
+  const panel = await mount("/api/articles", { ...config, markdown: shout })
+
+  assert.equal(cells(rows(panel)[0])[1].slice(0, 9), "# WELCOME")
+  await click(panel, rows(panel)[0], "Show")
+  const heading = shown(panel).querySelector(".dp-rich h3")
+  assert.ok(heading.textContent.startsWith("# WELCOME"))
+  none(heading.getAttribute("onclick"))
+  none(panel.querySelector("script"))
+
+  // The preview of the form reads the text with the same parser.
+  await click(panel, rows(panel)[1], "Edit")
+  const body = editorOf(panel, "body")
+  body.querySelector("textarea").value = "new"
+  body.querySelector(".dp-editor-toggle").click()
+  assert.equal(body.querySelector(".dp-editor-preview").innerHTML, "<h3>NEW</h3>")
+})
+
+test("knows the parsers of Markdown that a page can give", (t) => {
+  const own = markdownParser(undefined)
+  assert.equal(own("**b**").trim(), "<p><strong>b</strong></p>")
+  assert.ok(markdownParser(null) === own, "one parser of markdown-it for the page")
+
+  const upper = (value) => value.toUpperCase()
+  assert.ok(markdownParser(upper) === upper)
+  // A parser of markdown-it, with the settings of the page.
+  const given = markdownit({ breaks: true })
+  assert.equal(markdownParser(given)("a\nb").trim(), "<p>a<br>\nb</p>")
+  assert.ok(markdownParser(given) === markdownParser(given))
+  assert.equal(content("markdown", "a\nb", given), "<p>a<br>\nb</p>\n")
+  assert.equal(content("markdown", "a\nb"), "<p>a\nb</p>\n")
+
+  // A parser that lets HTML through: the panel still cleans it.
+  const open = markdownit({ html: true })
+  assert.equal(
+    content("markdown", '<b onclick="x()">a</b><script>x()</script>', open),
+    "<p><strong>a</strong></p>\n",
+  )
+
+  none(markdownParser(false))
+  none(markdownParser("markdown-it"))
+  none(markdownParser({}))
+  assert.ok(isRich({ type: "markdown" }))
+  assert.ok(!isRich({ type: "markdown" }, false))
+  assert.ok(isRich({ type: "html" }, false))
+  assert.ok(!isRich({ type: "text" }))
+
+  delete globalThis.markdownit
+  t.after(() => (globalThis.markdownit = markdownit))
+  none(markdownParser(undefined))
+  assert.ok(!isRich({ type: "markdown" }))
+  assert.ok(markdownParser(upper) === upper)
+  // One text, read in three ways: each parser has its own values.
+  assert.equal(content("markdown", "*a*"), "*a*")
+  assert.equal(content("markdown", "*a*", upper), "*A*")
+  assert.equal(content("markdown", "*a*", given), "<p><em>a</em></p>\n")
+  assert.equal(content("html", "*a*"), "*a*")
+  assert.equal(richText("markdown", "# Title", 80, false), "# Title")
+})
+
+test("shows the text as it is when the parser fails", (t) => {
+  const warn = t.mock.method(console, "warn", () => {})
+  const broken = () => {
+    throw new Error("no")
   }
+  const silent = () => undefined
 
-  await click(panel, rows(panel)[0], "Edit")
-  const input = editorOf(panel, "body").querySelector("textarea")
-  input.value = "word"
-  select(input, "word")
-  assert.ok(key(input, { key: "b", ctrlKey: true }))
-  assert.equal(input.value, "**word**")
-  assert.ok(key(input, { key: "I", metaKey: true }))
-  assert.equal(input.value, "**_word_**")
-  assert.ok(key(input, { key: "k", ctrlKey: true }))
-  assert.equal(input.value, "**_[word](https://)_**")
-  // Another key with Ctrl, and a key of the editor with Alt, are of the browser.
-  assert.ok(!key(input, { key: "s", ctrlKey: true }))
-  assert.ok(!key(input, { key: "b", ctrlKey: true, altKey: true }))
-  assert.ok(!key(input, { key: "b" }))
-
-  input.value = "- one"
-  input.setSelectionRange(5, 5)
-  assert.ok(key(input, { key: "Enter" }))
-  assert.equal(input.value, "- one\n- ")
-  assert.ok(!key(input, { key: "Enter", shiftKey: true }))
-  input.value = "plain"
-  input.setSelectionRange(5, 5)
-  assert.ok(!key(input, { key: "Enter" }))
-
-  // HTML has no list that the Enter key goes on with.
-  const notes = editorOf(panel, "notes").querySelector("textarea")
-  notes.value = "- one"
-  notes.setSelectionRange(5, 5)
-  assert.ok(!key(notes, { key: "Enter" }))
-})
-
-test("goes from button to button of the bar with the arrow keys", async () => {
-  const panel = await mount("/api/articles", config)
-  const key = (target, name) =>
-    target.dispatchEvent(
-      new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
-    )
-
-  await click(panel, rows(panel)[0], "Edit")
-  const buttons = [...editorOf(panel, "body").querySelectorAll("[role=toolbar] button")]
-  buttons[0].focus()
-  key(buttons[0], "ArrowRight")
-  assert.ok(document.activeElement === buttons[1])
-  assert.deepEqual(buttons.map((button) => button.tabIndex).slice(0, 3), [-1, 0, -1])
-  key(buttons[1], "End")
-  assert.ok(document.activeElement === buttons.at(-1))
-  key(buttons.at(-1), "ArrowRight")
-  assert.ok(document.activeElement === buttons[0], "around to the start")
-  key(buttons[0], "ArrowLeft")
-  assert.ok(document.activeElement === buttons.at(-1))
-  key(buttons.at(-1), "Home")
-  assert.ok(document.activeElement === buttons[0])
+  assert.equal(content("markdown", "# <b>Title</b>", broken), "# &lt;b&gt;Title&lt;/b&gt;")
+  assert.equal(content("markdown", "# Title", silent), "# Title")
+  assert.equal(richText("markdown", "# Title", 80, broken), "# Title")
+  assert.equal(warn.mock.calls.length, 1, "one warning for the page")
+  assert.match(warn.mock.calls[0].arguments[0], /parser of Markdown failed/)
 })
 
 test("shows a preview of the text, and goes back to the text", async () => {
-  const panel = await mount("/api/articles", textOnly)
+  const panel = await mount("/api/articles", config)
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
   const input = body.querySelector("textarea")
   const preview = body.querySelector(".dp-editor-preview")
-  const toggle = body.querySelector("[data-action=preview]")
+  const toggle = body.querySelector(".dp-editor-toggle")
   input.value = "# Title\n\n<script>alert(1)</script> [x](javascript:alert(2))"
   assert.ok(preview.hidden)
-  assert.equal(text(toggle), "Preview")
-  none(body.querySelector(".dp-editor-link"), "no row for a link: the preview does not change")
-  none(preview.getAttribute("role"))
 
   toggle.click()
   assert.equal(toggle.getAttribute("aria-pressed"), "true")
-  assert.equal(body.dataset.mode, "preview")
   assert.notEqual(preview.contentEditable, "true")
   assert.ok(input.hidden)
   assert.ok(!preview.hidden)
   assert.equal(text(preview.querySelector("h1")), "Title")
   none(preview.querySelector("script"))
   none(preview.querySelector("a"))
-  assert.equal(body.querySelectorAll("button:disabled").length, 8)
 
   // The panel can show again: the preview stays.
   panel.requestUpdate()
@@ -536,41 +415,56 @@ test("shows a preview of the text, and goes back to the text", async () => {
   assert.ok(!input.hidden)
   assert.ok(preview.hidden)
   assert.equal(preview.childNodes.length, 0)
-  assert.equal(body.querySelectorAll("button:disabled").length, 0)
+
+  // The preview is of the text as it is now.
+  input.value = "## Other"
+  toggle.click()
+  assert.equal(text(preview.querySelector("h2")), "Other")
+  none(preview.querySelector("h1"))
 
   // The form sends the text also from the preview.
-  toggle.click()
   await submit(panel, form(panel))
-  assert.deepEqual(saved().body, { body: input.value })
+  assert.deepEqual(saved().body, { body: "## Other" })
 })
 
-test("keeps one button of the bar for the Tab key, also in the preview", async () => {
-  const panel = await mount("/api/articles", textOnly)
-  const stops = (editor) =>
-    [...editor.querySelectorAll("[role=toolbar] button")]
-      .filter((button) => button.tabIndex === 0 && !button.disabled)
-      .map(text)
+test("shows a preview of HTML, with nothing that can run", async () => {
+  const panel = await mount("/api/articles", { ...config, markdown: false })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const notes = editorOf(panel, "notes")
+  const preview = notes.querySelector(".dp-editor-preview")
+  notes.querySelector("textarea").value =
+    '<h2 onclick="alert(1)">Title</h2><script>alert(2)</script><a href="javascript:x()">x</a>'
+  notes.querySelector(".dp-editor-toggle").click()
+
+  assert.equal(preview.innerHTML, "<h2>Title</h2><a>x</a>")
+})
+
+test("goes back to the text box at a click on the label of the field", async () => {
+  const panel = await mount("/api/articles", config)
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
-  const toggle = body.querySelector("[data-action=preview]")
-  assert.deepEqual(stops(body), ["Bold"])
-  body.querySelector("[data-action=mark-quote]").click()
-  assert.deepEqual(stops(body), ["Quote"])
+  const input = body.querySelector("textarea")
+  const toggle = body.querySelector(".dp-editor-toggle")
   toggle.click()
-  assert.deepEqual(stops(body), ["Preview"])
-  toggle.click()
-  assert.deepEqual(stops(body), ["Preview"])
+  assert.ok(input.hidden)
+
+  form(panel).querySelector(`label[for="${input.id}"]`).click()
+  assert.ok(!input.hidden)
+  assert.ok(body.querySelector(".dp-editor-preview").hidden)
+  assert.equal(toggle.getAttribute("aria-pressed"), "false")
+  assert.ok(document.activeElement === input)
 })
 
 test("shows the new text of the record in a preview that the user did not touch", async () => {
   mock.api = createMockApi()
-  const panel = await mount("/api/articles", textOnly)
+  const panel = await mount("/api/articles", config)
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
   const preview = body.querySelector(".dp-editor-preview")
-  body.querySelector("[data-action=preview]").click()
+  body.querySelector(".dp-editor-toggle").click()
   assert.equal(text(preview.querySelector("h1")), "Welcome")
   const shown = preview.firstChild
 
@@ -589,13 +483,13 @@ test("shows the new text of the record in a preview that the user did not touch"
 test("leaves the preview when the browser refuses the text", async () => {
   const panel = await mount("/api/articles", {
     ...config,
-    fieldConfig: { body: { visual: false, inputOptions: { required: true } } },
+    fieldConfig: { body: { inputOptions: { required: true } } },
   })
 
   await click(panel, rows(panel)[0], "Edit")
   const body = editorOf(panel, "body")
   const input = body.querySelector("textarea")
-  const toggle = body.querySelector("[data-action=preview]")
+  const toggle = body.querySelector(".dp-editor-toggle")
   assert.ok(input.required)
   toggle.click()
   assert.ok(input.hidden)
@@ -703,7 +597,7 @@ test("puts the editor of the page in the form, and sends its text", async () => 
   assert.ok(store.hidden)
   assert.equal(store.id, "")
   // The other rich text field has the editor of the panel.
-  assert.ok(editorOf(panel, "body").querySelector("[role=toolbar]"))
+  assert.ok(editorOf(panel, "body").querySelector(".dp-editor-toggle"))
 
   let inputs = 0
   form(panel).addEventListener("input", () => inputs++)
@@ -856,8 +750,8 @@ test("keeps the editor of the panel for a field that says so, and for a name it 
 
   await click(panel, rows(panel)[0], "Edit")
   assert.equal(editor.contexts.length, 0)
-  assert.ok(editorOf(panel, "notes").querySelector("[role=toolbar]"))
-  assert.ok(editorOf(panel, "body").querySelector("[role=toolbar]"))
+  assert.ok(editorOf(panel, "notes").querySelector(".dp-editor-toggle"))
+  assert.ok(editorOf(panel, "body").querySelector(".dp-editor-toggle"))
   assert.ok(
     warn.mock.calls.some(
       (call) => call.arguments[0] === 'data-panels: "nothing" is no editor of `editors`',

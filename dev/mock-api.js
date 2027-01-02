@@ -43,8 +43,8 @@ const ARTICLES = [
     body: [
       "# Welcome",
       "",
-      "This text is **Markdown**. The panel shows it with its _marks_, and the form has an",
-      "editor for it, with no other library.",
+      "This text is **Markdown**. The panel shows it with its _marks_, and the form has a",
+      "text box for it, with a preview.",
       "",
       "- Lists, with [links](https://example.com)",
       "- `code`, and ~~struck~~ text",

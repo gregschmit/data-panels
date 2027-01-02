@@ -11,6 +11,8 @@
     <script type="importmap">
       { "imports": { "data-panels": "../src/index.js" } }
     </script>
+    <!-- The parser of Markdown. The package does not bring one: the page loads it. -->
+    <script src="../dev/vendor/editors/markdown-it/markdown-it.js"></script>
     <script type="module" src="../dev/demo.js"></script>
   </head>
   <body>
@@ -20,21 +22,20 @@
 
       <p class="demo-lead">
         A field of the type <code>markdown</code> or <code>html</code> is rich text. The table shows
-        its first words, the detail view shows it with its marks, and the form has an editor for it:
-        a bar of buttons, the text, and a visual mode. The panel brings all of this, with no other
-        library.
+        its first words, the detail view shows it with its marks, and the form has a text box with a
+        <b>Preview</b>. The package has no parser of Markdown: this page loads
+        <a href="https://github.com/markdown-it/markdown-it">markdown-it</a>, and the panel finds
+        it. For an editor that shows the text as the reader sees it, see
+        <a href="editors.html">Editors</a>.
       </p>
 
       <h2>Markdown, and the HTML of Action Text</h2>
       <p>
         This API says that <code>body</code> is Markdown and that <code>notes</code> is the rich
         text of Action Text, which is HTML. Open a record with <b>Show</b>, then change it with
-        <b>Edit</b>. A click on a value of the table opens its editor in a dialog. The record
+        <b>Edit</b>: the text box has the text as the API keeps it, and <b>Preview</b> shows it as
+        the page will. A click on a value of the table opens its text box in a dialog. The record
         <b>Not safe</b> has scripts in both texts: they show as text, or not at all.
-      </p>
-      <p>
-        The editor opens with the text as the API keeps it. <b>Visual</b> shows the text as the
-        reader sees it, and the user changes it there, with the same buttons and keys.
       </p>
       <data-panel id="articles"></data-panel>
       <script type="module" class="shown">
@@ -45,19 +46,36 @@
         }
       </script>
 
-      <h2>The visual mode first, or not at all</h2>
+      <h2>A parser with the settings of the page</h2>
       <p>
-        <code>visual: "first"</code> opens the form with the text as the reader sees it. Change a
-        word of one paragraph, then look at the text with <b>Visual</b>: the other paragraphs are as
-        they were written. <code>visual: false</code> gives the editor a preview in place of the
-        visual mode.
+        The <code>markdown</code> option takes a parser of markdown-it, or a function that gives the
+        HTML of a text. Here each line break of the text is a line break of the page, and an address
+        is a link. The panel cleans what the parser makes, so a parser that lets HTML through is
+        safe too.
       </p>
-      <data-panel id="visual"></data-panel>
+      <data-panel id="parser"></data-panel>
       <script type="module" class="shown">
-        document.querySelector("#visual").config = {
+        document.querySelector("#parser").config = {
+          src: "/api/articles",
+          listFields: ["title", "body"],
+          markdown: markdownit({ breaks: true, linkify: true, html: true }),
+          canCreate: false,
+          canDelete: false,
+        }
+      </script>
+
+      <h2>No parser</h2>
+      <p>
+        A page that loads no parser gets what <code>markdown: false</code> gives here: Markdown is
+        text. The detail view shows it with its lines, and the form has a plain text box. HTML needs
+        no parser, so the notes keep their marks and their preview.
+      </p>
+      <data-panel id="text"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#text").config = {
           src: "/api/articles",
           listFields: ["title", "body", "notes"],
-          fieldConfig: { body: { visual: "first" }, notes: { visual: false } },
+          markdown: false,
           canCreate: false,
           canDelete: false,
         }
@@ -83,13 +101,14 @@
 
       <h2>Markdown in a cell of the table</h2>
       <p>
-        A renderer can show the whole text in the table. <code>markdownToHtml</code> gives the HTML
-        of a Markdown text, and <code>cleanHtml</code> gives the nodes of HTML that are safe to
-        show.
+        A renderer can show the whole text in the table. <code>cleanHtml</code> gives the nodes of
+        HTML that are safe to show: here, of the HTML that the parser of the page makes.
       </p>
       <data-panel id="cells"></data-panel>
       <script type="module" class="shown">
-        import { cleanHtml, markdownToHtml } from "data-panels"
+        import { cleanHtml } from "data-panels"
+
+        const parser = markdownit()
 
         document.querySelector("#cells").config = {
           src: "/api/articles",
@@ -97,7 +116,7 @@
           fieldConfig: {
             body: {
               render: (record, { html }) =>
-                html`<div class="dp-rich">${cleanHtml(markdownToHtml(record.body))}</div>`,
+                html`<div class="dp-rich">${cleanHtml(parser.render(record.body ?? ""))}</div>`,
             },
           },
           canCreate: false,

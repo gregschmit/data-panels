@@ -3,8 +3,35 @@
 // The API is not the page. Its HTML is never put into the page as it came: the browser reads
 // it into a document that runs nothing, and only the elements and the attributes that this
 // module knows are made again for the page.
+//
+// The package has no parser of Markdown. The page gives one (the `markdown` option), or loads
+// markdown-it. With none, Markdown is text.
 
-import { IMAGE_SCHEMES, markdownToHtml, safeUrl } from "../core/markdown.js"
+/** The schemes of a link in rich text. An address with no scheme is of the site of the page. */
+const LINK_SCHEMES = ["http:", "https:", "mailto:", "tel:"]
+/** The schemes of an image in rich text. */
+const IMAGE_SCHEMES = ["http:", "https:"]
+
+/**
+ * The address, or null when its scheme is not one of the given: a link must never run a script
+ * (`javascript:`).
+ *
+ * @param {*} url
+ * @param {string[]} [schemes]
+ * @returns {string|null}
+ */
+export function safeUrl(url, schemes = LINK_SCHEMES) {
+  if (typeof url !== "string") {
+    return null
+  }
+
+  try {
+    // The parser of the browser decides what the scheme is, as it does for the link.
+    return schemes.includes(new URL(url, "http://localhost/").protocol) ? url : null
+  } catch {
+    return null
+  }
+}
 
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
 
@@ -74,23 +101,14 @@ const ATTRIBUTES = {
   details: { open: anyText },
 }
 
-// Attributes that say nothing to this page, which sets them itself or does not read them.
-// The text that an editor writes back keeps them.
-const STORED = {
-  a: { rel: anyText, target: oneOf("_blank", "_self", "_parent", "_top") },
-  img: { loading: oneOf("lazy", "eager") },
-}
-
 // Elements in elements, as deep as this. The text of a deeper one stays, with no elements.
 const MAX_DEPTH = 64
 
 /**
  * @param {Element} source
- * @param {boolean} page  True for content that the page shows. False for content that goes
- *   back to the API: it gets nothing that the source does not have.
  * @returns {HTMLElement|null}  Null: the element is left out, and its content stays.
  */
-function cleanElement(source, page) {
+function cleanElement(source) {
   const tag = source.localName
   if (!ELEMENTS.has(tag)) {
     return null
@@ -104,31 +122,31 @@ function cleanElement(source, page) {
 
     const box = document.createElement("input")
     box.type = "checkbox"
-    box.disabled = page || source.hasAttribute("disabled")
+    box.disabled = true
     box.defaultChecked = source.hasAttribute("checked")
     return box
   }
 
   const element = document.createElement(RENAMED[tag] ?? tag)
-  const permitted = { ...ATTRIBUTES["*"], ...ATTRIBUTES[tag], ...(page ? null : STORED[tag]) }
+  const permitted = { ...ATTRIBUTES["*"], ...ATTRIBUTES[tag] }
   for (const [name, permits] of Object.entries(permitted)) {
     const value = source.getAttribute(name)
     if (value !== null && permits(value)) {
       element.setAttribute(name, value)
     }
   }
-  if (page && tag === "a" && element.hasAttribute("href")) {
+  if (tag === "a" && element.hasAttribute("href")) {
     // The page of the link learns nothing of this page.
     element.setAttribute("rel", "noopener noreferrer")
   }
-  if (page && tag === "img") {
+  if (tag === "img") {
     element.setAttribute("loading", "lazy")
   }
 
   return element
 }
 
-function copyClean(from, to, depth, page) {
+function copyClean(from, to, depth) {
   for (const node of from.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
       to.append(document.createTextNode(node.data))
@@ -147,11 +165,11 @@ function copyClean(from, to, depth, page) {
       continue
     }
 
-    const element = cleanElement(source, page)
+    const element = cleanElement(source)
     if (element && element.localName !== "input") {
-      copyClean(source, element, depth + 1, page)
+      copyClean(source, element, depth + 1)
     } else if (!element) {
-      copyClean(source, to, depth + 1, page)
+      copyClean(source, to, depth + 1)
     }
     if (element) {
       to.append(element)
@@ -167,21 +185,6 @@ function copyClean(from, to, depth, page) {
  * @returns {DocumentFragment}  Nodes of the document of the page.
  */
 export function cleanHtml(html) {
-  return clean(html, true)
-}
-
-/**
- * The content of HTML that an editor of the panel gives back to the API: what `cleanHtml`
- * keeps, with nothing that the page adds for itself.
- *
- * @param {*} html
- * @returns {DocumentFragment}
- */
-export function keptHtml(html) {
-  return clean(html, false)
-}
-
-function clean(html, page) {
   const fragment = document.createDocumentFragment()
   if (html === null || html === undefined || html === "") {
     return fragment
@@ -189,7 +192,7 @@ function clean(html, page) {
 
   // A document of the parser runs no script and loads no image.
   const parsed = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html")
-  copyClean(parsed.body, fragment, 0, page)
+  copyClean(parsed.body, fragment, 0)
 
   return fragment
 }
@@ -215,30 +218,112 @@ function wordsOf(node, parts) {
   }
 }
 
-/** True for a field whose value is rich text: Markdown, or HTML. */
-export function isRich(field) {
-  return field.type === "markdown" || field.type === "html"
+// The function for each parser that a page gave, and for markdown-it as a page loaded it.
+const parsers = new WeakMap()
+
+/**
+ * The function that makes HTML of Markdown, or null when the page has none.
+ *
+ * @param {*} given  The `markdown` option: a function of the text that gives HTML, or a thing
+ *   with such a function as its `render` (markdown-it). False: Markdown is text. Not set:
+ *   markdown-it, when the page has loaded it.
+ * @returns {((text: string) => string)|null}
+ */
+export function markdownParser(given) {
+  if (given === false) {
+    return null
+  }
+
+  // The script of markdown-it gives the page `markdownit`, which makes a parser.
+  const own = given === null || given === undefined
+  const source = own ? globalThis.markdownit : given
+  const renders = typeof source?.render === "function"
+  if (typeof source !== "function" && !renders) {
+    return null
+  }
+
+  let parser = parsers.get(source)
+  if (!parser) {
+    const made = own ? source() : source
+    parser = own || renders ? (text) => made.render(text) : made
+    parsers.set(source, parser)
+  }
+
+  return parser
+}
+
+/**
+ * True for a field whose value the panel shows as rich text: HTML, and Markdown when the page
+ * has a parser for it.
+ *
+ * @param {{type: string}} field
+ * @param {*} [markdown]  The `markdown` option.
+ */
+export function isRich(field, markdown) {
+  return field.type === "html" || (field.type === "markdown" && markdownParser(markdown) !== null)
 }
 
 // The last values that the panel showed, and their clean content. A table makes each cell again
-// when the panel changes.
+// when the panel changes. Each parser has its own values: two can read one text in two ways.
 const MEMORY = 200
-const known = new Map()
+const ofHtml = new Map()
+const ofText = new Map()
+const ofParser = new WeakMap()
+let warned = false
+
+// The HTML of a Markdown text, or null for a parser that fails.
+function parsed(parser, text) {
+  try {
+    const result = parser(text)
+    if (typeof result === "string") {
+      return result
+    }
+    throw new TypeError("the parser gave no text")
+  } catch (error) {
+    if (!warned) {
+      warned = true
+      console.warn("data-panels: the parser of Markdown failed. The text shows as it is.", error)
+    }
+
+    return null
+  }
+}
+
+function contentOf(type, text, parser) {
+  const source = type === "html" ? text : parser && parsed(parser, text)
+  if (typeof source === "string") {
+    return cleanHtml(source)
+  }
+
+  // Markdown that no parser read is text.
+  const fragment = document.createDocumentFragment()
+  if (text) {
+    fragment.append(text)
+  }
+
+  return fragment
+}
 
 /** @returns {{content: DocumentFragment, words: string}} */
-function read(type, value) {
+function read(type, value, markdown) {
   const text = value === null || value === undefined ? "" : String(value)
-  const key = `${type}\n${text}`
-  let entry = known.get(key)
+  const parser = type === "markdown" ? markdownParser(markdown) : null
+  let values = type === "html" ? ofHtml : ofText
+  if (parser) {
+    values = ofParser.get(parser) ?? new Map()
+    ofParser.set(parser, values)
+  }
+
+  let entry = values.get(text)
   if (!entry) {
-    const content = cleanHtml(type === "markdown" ? markdownToHtml(text) : text)
+    const content = contentOf(type, text, parser)
     const parts = []
     wordsOf(content, parts)
     entry = { content, words: parts.join("").replace(/\s+/g, " ").trim() }
-    if (known.size >= MEMORY) {
-      known.delete(known.keys().next().value)
+    if (values.size >= MEMORY) {
+      values.delete(values.keys().next().value)
     }
-    known.set(key, entry)
+    values.set(text, entry)
   }
 
   return entry
@@ -249,10 +334,11 @@ function read(type, value) {
  *
  * @param {"markdown"|"html"} type
  * @param {*} value
+ * @param {*} [markdown]  The `markdown` option.
  * @returns {DocumentFragment}  A copy: the caller can put it in the page.
  */
-export function richContent(type, value) {
-  return /** @type {DocumentFragment} */ (read(type, value).content.cloneNode(true))
+export function richContent(type, value, markdown) {
+  return /** @type {DocumentFragment} */ (read(type, value, markdown).content.cloneNode(true))
 }
 
 /** @type {Intl.Segmenter|null|undefined} */
@@ -264,9 +350,10 @@ let segmenter
  * @param {"markdown"|"html"} type
  * @param {*} value
  * @param {number} [limit]  The most characters. A longer text ends with "…".
+ * @param {*} [markdown]  The `markdown` option.
  */
-export function richText(type, value, limit = Infinity) {
-  const { words } = read(type, value)
+export function richText(type, value, limit = Infinity, markdown = undefined) {
+  const { words } = read(type, value, markdown)
   if (words.length <= limit) {
     return words
   }

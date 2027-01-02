@@ -24,8 +24,7 @@ export * as format from "./core/format.js"
 // For custom renderers: `render: (record) => html\`<b>${record.name}</b>\``.
 export { html, nothing } from "./lit.js"
 
-// Rich text: the HTML of a Markdown text, and the content of an HTML text that is safe to show.
-export { markdownToHtml } from "./core/markdown.js"
+// Rich text: the content of an HTML text that is safe to show.
 export { cleanHtml } from "./elements/rich.js"
 // Editors of other projects, for the text of a field (see the `editors` option).
 export { editors, trix, lexxy, tinymce, quill, codemirror, lexical } from "./elements/editors.js"

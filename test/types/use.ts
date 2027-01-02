@@ -10,7 +10,6 @@ import {
   format,
   html,
   lexical,
-  markdownToHtml,
   nothing,
   quill,
   tinymce,
@@ -29,7 +28,7 @@ import type {
   SummaryRowConfig,
   Words,
 } from "data-panels"
-import { describeOpenAPI, mergeConfig, phrase, phraseCount, safeUrl } from "data-panels/core"
+import { describeOpenAPI, mergeConfig, phrase, phraseCount } from "data-panels/core"
 import de from "data-panels/words/de"
 
 // The tag gives the element.
@@ -219,8 +218,7 @@ const rich: Config = {
   fieldConfig: {
     body: { type: "markdown", editor: codemirror() },
     notes: { type: "html", editor: tinymce({ menubar: false }) },
-    summary: { type: "html", editor: false, visual: "first" },
-    plain: { type: "markdown", visual: false },
+    summary: { type: "html", editor: false },
     other: { editor: quill({ theme: "bubble" }) },
     last: { editor: bare },
   },
@@ -231,9 +229,13 @@ const wrong: EditorMount = (value: string) => value
 lexical()
 // @ts-expect-error  A field has one editor.
 const two: FieldConfig = { editor: ["trix"] }
-// @ts-expect-error  The visual mode is on, off, or first.
-const mode: FieldConfig = { visual: "last" }
-const markup: string = markdownToHtml("# Title")
-const content: DocumentFragment = cleanHtml(markup)
-const address: string | null = safeUrl("https://example.com")
-void [rich, wrong, two, mode, content, address]
+// The parser of Markdown: a function, a parser of markdown-it, or none.
+const parsers: Config[] = [
+  { markdown: (text) => `<p>${text}</p>` },
+  { markdown: { render: (text: string) => text } },
+  { markdown: false },
+]
+// @ts-expect-error  A parser gives HTML as text.
+const noParser: Config = { markdown: (text: string) => text.length }
+const content: DocumentFragment = cleanHtml("<h1>Title</h1>")
+void [rich, wrong, two, parsers, noParser, content]

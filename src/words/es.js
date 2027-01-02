@@ -76,20 +76,7 @@ export default {
   "count": "recuento",
 
   // The editor of rich text.
-  "Formatting": "Formato",
-  "Bold": "Negrita",
-  "Italic": "Cursiva",
-  "Heading": "Título",
-  "Link": "Enlace",
-  "Bulleted list": "Lista con viñetas",
-  "Numbered list": "Lista numerada",
-  "Quote": "Cita",
-  "Code": "Código",
   "Preview": "Vista previa",
-  "Visual": "Visual",
-  "Address of the link": "Dirección del enlace",
-  "This text has parts that the visual editor cannot keep. Change it as text.":
-    "Este texto tiene partes que el editor visual no puede conservar. Edítelo como texto.",
 
   // What the panel says of its state.
   "Loading": "Cargando",

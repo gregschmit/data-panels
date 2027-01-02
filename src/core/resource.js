@@ -102,8 +102,6 @@ import { phrase } from "./words.js"
  * @property {string|import("../elements/editors.js").EditorMount|null} editor  The editor of the text
  *   of the field, in place of the input of the panel: a name of `editors`, or a function that
  *   puts an editor in the page.
- * @property {boolean|"first"} visual  For rich text in the editor of the panel: the user can
- *   change the text as the reader sees it. `"first"`: the form opens that way.
  * @property {boolean} inlineEdit  The user can change the value in place. See `inlineEdit` in
  *   `DEFAULTS`.
  * @property {boolean} inlinePencil  A pencil button opens the input of `inlineEdit`.
@@ -180,9 +178,6 @@ import { phrase } from "./words.js"
  * @property {(context: *) => Content} [renderInput]  For the form.
  * @property {string|import("../elements/editors.js").EditorMount|false} [editor]  The editor of the
  *   text of this field (see the `editors` option). False: the input of the panel.
- * @property {boolean|"first"} [visual]  For rich text in the editor of the panel. False: the
- *   user changes the text as the API stores it only, and a button shows a preview. `"first"`:
- *   the form opens with the text as the reader sees it.
  * @property {boolean} [inlineEdit]  The answer of this field to `inlineEdit` of the panel.
  * @property {boolean} [inlinePencil]  The answer of this field to `inlinePencil` of the panel.
  * @property {InlineModalConfig} [inlineModal]  The answer of this field to `inlineModal` of
@@ -427,6 +422,15 @@ export const DEFAULTS = {
    * @type {Record<string, string|import("../elements/editors.js").EditorMount>}
    */
   editors: {},
+  /**
+   * The parser of Markdown, which the package does not bring: a function of the text that
+   * gives HTML, or a thing with such a function as its `render` (a parser of markdown-it).
+   * The panel cleans the HTML. Not set: markdown-it, when the page has loaded it. With no
+   * parser, and with false, Markdown is text.
+   *
+   * @type {((text: string) => string)|{render: (text: string) => string}|false|null}
+   */
+  markdown: null,
 
   canShow: true,
   canCreate: true,
@@ -1353,7 +1357,6 @@ export function buildResource(config, schema = null, sample = null) {
       renderShow: fromConfig.renderShow ?? null,
       renderInput: fromConfig.renderInput ?? null,
       editor: (fromConfig.editor ?? (Object.hasOwn(editors, type) ? editors[type] : null)) || null,
-      visual: fromConfig.visual === "first" ? "first" : fromConfig.visual !== false,
       inlineEdit: Boolean(fromConfig.inlineEdit ?? config.inlineEdit),
       inlinePencil: Boolean(fromConfig.inlinePencil ?? config.inlinePencil),
       // An editor of rich text needs more room than the cell of a table has.
@@ -1742,6 +1745,7 @@ export function inheritedConfig(resource, src) {
     csrf: same ? resource.csrf : false,
     fetch: resource.fetch,
     confirm: resource.confirm,
+    markdown: resource.markdown,
     words: resource.words,
     locale: resource.locale ?? null,
     // The table of the resource already has the defaults that it wants.

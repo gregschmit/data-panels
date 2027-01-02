@@ -78,20 +78,7 @@ export default {
   "count": "Anzahl",
 
   // The editor of rich text.
-  "Formatting": "Formatierung",
-  "Bold": "Fett",
-  "Italic": "Kursiv",
-  "Heading": "Überschrift",
-  "Link": "Link",
-  "Bulleted list": "Aufzählung",
-  "Numbered list": "Nummerierte Liste",
-  "Quote": "Zitat",
-  "Code": "Code",
   "Preview": "Vorschau",
-  "Visual": "Visuell",
-  "Address of the link": "Adresse des Links",
-  "This text has parts that the visual editor cannot keep. Change it as text.":
-    "Dieser Text enthält Teile, die der visuelle Editor nicht beibehalten kann. Bearbeiten Sie ihn als Text.",
 
   // What the panel says of its state.
   "Loading": "Lädt",

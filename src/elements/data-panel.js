@@ -146,8 +146,7 @@ const RETRY_MS = 5000
 const DOTS = [".", ".."]
 
 const CONTROLS =
-  "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), " +
-  '.dp-editor-preview[tabindex="0"], .dp-editor-host'
+  "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), .dp-editor-host"
 // What does its own work at a click, inside a value that a click can also edit.
 const INTERACTIVE =
   "a[href], button, input:not(:disabled), select, textarea, label, summary, audio, video, " +

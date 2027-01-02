@@ -404,6 +404,18 @@ test("fills a template from a record", () => {
   })
 })
 
+test("gives a nested panel the parser of Markdown of its panel", () => {
+  const parser = { render: (text) => text }
+  const resource = buildResource(mergeConfig(DEFAULTS, { src: "/api/users", markdown: parser }))
+  const none = buildResource(mergeConfig(DEFAULTS, { src: "/api/users", markdown: false }))
+
+  // The parser of a page is one thing: the panel makes no copy of it.
+  assert.equal(resource.markdown, parser)
+  assert.equal(inheritedConfig(resource, "/api/emails").markdown, parser)
+  assert.equal(inheritedConfig(none, "/api/emails").markdown, false)
+  assert.equal(DEFAULTS.markdown, null)
+})
+
 test("gives the headers only to a panel for the same origin", () => {
   const resource = buildResource(
     mergeConfig(DEFAULTS, { src: "/api/users", headers: { Authorization: "x" } }),

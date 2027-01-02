@@ -26,14 +26,6 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   check: "M5 12.5l4.5 4.5L19 7.5",
   bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
-  bold: "M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z",
-  italic: "M10 5h8M6 19h8M14 5l-4 14",
-  heading: "M6 5v14M18 5v14M6 12h12",
-  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  bullets: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
-  numbers: "M10 6h10M10 12h10M10 18h10M4 5.5L5.5 4.5v4M4 15.5a1.4 1.4 0 1 1 2.4 1L4 19.5h3",
-  quote: "M5 5v14M10 8h9M10 12h9M10 16h6",
-  code: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14",
 }
 
 /** The names of the bundled icons. An action can use one: `{ name: "ban", icon: "bolt" }`. */

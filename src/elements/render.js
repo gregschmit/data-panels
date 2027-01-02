@@ -4,7 +4,7 @@ import { guard, html, live, nothing, ref, repeat } from "../lit.js"
 import { renderEditor } from "./editor.js"
 import { editorOf, mountEditor } from "./editors.js"
 import { icon } from "./icons.js"
-import { isRich, richContent, richText } from "./rich.js"
+import { isRich, markdownParser, richContent, richText } from "./rich.js"
 import {
   booleanText,
   fileRefs,
@@ -29,6 +29,8 @@ const EXCERPT = 80
 
 // The types whose input is a text box: an editor can take the place of it.
 const TEXT_TYPES = ["string", "text", "markdown", "html", "json", "object", "array"]
+// The types whose text has marks.
+const RICH_TYPES = ["markdown", "html"]
 
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -212,12 +214,22 @@ export function renderValue(panel, resource, field, record, detail = false) {
     return renderFiles(field, value, detail)
   }
   // The label of a choice is the value to show, also for a choice of rich text.
-  if (isRich(field) && !field.options && typeof value === "string") {
+  if (RICH_TYPES.includes(field.type) && !field.options && typeof value === "string") {
     const type = /** @type {"markdown"|"html"} */ (field.type)
-    // A cell of the table has the first words. The detail view has the text with its marks.
-    return detail
-      ? html`<div class="dp-rich">${guard([type, value], () => richContent(type, value))}</div>`
-      : richText(type, value, EXCERPT)
+    const { markdown } = resource
+    // A cell of the table has the first words.
+    if (!detail) {
+      return richText(type, value, EXCERPT, markdown)
+    }
+    // Markdown that the page has no parser for is text, with its lines.
+    if (!isRich(field, markdown)) {
+      return html`<div class="dp-text">${value}</div>`
+    }
+
+    // The detail view has the text with its marks. A page can load its parser late.
+    return html`<div class="dp-rich">
+      ${guard([type, value, markdownParser(markdown)], () => richContent(type, value, markdown))}
+    </div>`
   }
 
   return formatValue(field, value, resource)
@@ -645,7 +657,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
 
   const mount = TEXT_TYPES.includes(field.type) ? editorOf(field) : null
   if (mount) {
-    const format = isRich(field) ? field.type : "text"
+    const format = RICH_TYPES.includes(field.type) ? field.type : "text"
     const label = panel._labelText(field)
     const context = { format, id, label, attributes, field, record, panel, value }
 
@@ -662,10 +674,12 @@ function renderControl(panel, field, id, value, invalid, record, options) {
     </div>`
   }
 
+  // Markdown that the page has no parser for has the text box of plain text.
+  if (isRich(field, panel.resource?.markdown)) {
+    return renderEditor(panel, field, id, value, extra)
+  }
+
   switch (field.type) {
-    case "markdown":
-    case "html":
-      return renderEditor(panel, field, id, value, extra)
     case "file":
       return renderFileInput(panel, field, id, record, extra)
     case "boolean":
@@ -719,6 +733,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
         ${extra}
       />`
     case "text":
+    case "markdown":
     case "json":
     case "object":
     case "array":

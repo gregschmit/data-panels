@@ -2,18 +2,18 @@
 // of a page works as the page shows it.
 
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
 import { access, readdir, readFile } from "node:fs/promises"
 import { test } from "node:test"
 
+import markdownit from "markdown-it"
+
 import { PAGES } from "../../dev/pages.js"
-import { BUNDLES, COPIES } from "../../scripts/editors.js"
+import { BUNDLES, COPIES, isReady } from "../../scripts/editors.js"
 import * as format from "../../src/core/format.js"
 import de from "../../src/words/de.js"
 import { defaults, html, mount } from "../support/panel.js"
 
-const { cleanHtml, codemirror, lexical, markdownToHtml, tinymce } =
-  await import("../../src/index.js")
+const { cleanHtml, codemirror, lexical, tinymce } = await import("../../src/index.js")
 
 const ROOT = new URL("../../", import.meta.url)
 const DEV = new URL("dev/", ROOT)
@@ -27,12 +27,13 @@ const IMPORTS = {
   cleanHtml,
   codemirror,
   lexical,
-  markdownToHtml,
   tinymce,
+  // The page of rich text loads markdown-it with a script, which gives the page this name.
+  markdownit,
 }
 // The editors of other projects are not in the repository: `scripts/editors.js` collects them.
 const EDITORS = "dev/vendor/editors/"
-const COLLECTED = existsSync(new URL(`${EDITORS}ready.json`, ROOT))
+const COLLECTED = isReady()
 const PLACES = [...Object.keys(BUNDLES), ...COPIES.map(([, place]) => place)]
 const collects = (name) =>
   Object.hasOwn(BUNDLES, name) ||

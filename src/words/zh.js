@@ -75,20 +75,7 @@ export default {
   "count": "计数",
 
   // The editor of rich text.
-  "Formatting": "格式",
-  "Bold": "粗体",
-  "Italic": "斜体",
-  "Heading": "标题",
-  "Link": "链接",
-  "Bulleted list": "项目符号列表",
-  "Numbered list": "编号列表",
-  "Quote": "引用",
-  "Code": "代码",
   "Preview": "预览",
-  "Visual": "可视化",
-  "Address of the link": "链接地址",
-  "This text has parts that the visual editor cannot keep. Change it as text.":
-    "此文本包含可视化编辑器无法保留的部分。请以文本方式修改。",
 
   // What the panel says of its state.
   "Loading": "加载中",

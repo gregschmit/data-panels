@@ -3,7 +3,6 @@
 //
 // Usage: npm run dev   (PORT=8080 by default)
 
-import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, join, normalize, sep } from "node:path"
@@ -25,15 +24,15 @@ const TYPES = {
 
 const api = createMockApi({ bulk: true, images: true })
 
-// One page of the demo shows editors of other projects. They are development dependencies, and
-// the first start of the server collects their files.
-if (!existsSync(join(ROOT, "dev", "vendor", "editors", "ready.json"))) {
-  try {
-    const { collectEditors } = await import("../scripts/editors.js")
+// Two pages of the demo show editors and a parser of Markdown of other projects. They are
+// development dependencies, and the server collects their files when it does not have them.
+try {
+  const { collectEditors, isReady } = await import("../scripts/editors.js")
+  if (!isReady()) {
     await collectEditors()
-  } catch (error) {
-    console.warn(`The page of the editors has no editors: ${error.message}`)
   }
+} catch (error) {
+  console.warn(`The demo has no editors of other projects: ${error.message}`)
 }
 
 // The open streams of `/api/events`. Each write to the mock API sends them a message, for the

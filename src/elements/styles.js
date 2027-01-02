@@ -1335,7 +1335,13 @@ const CSS = `
     text-align: right;
   }
 
-  /* The editor of rich text: a bar of buttons, then the text, or its preview. */
+  /* Text with its lines, as the API has it. */
+  data-panel .dp-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* The editor of rich text: the button of the preview, then the text, or its preview. */
   data-panel .dp-editor {
     border: 1px solid var(--_dp-control-border);
     border-radius: var(--_dp-radius);
@@ -1346,27 +1352,17 @@ const CSS = `
   }
   data-panel .dp-editor-bar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.1em;
+    justify-content: flex-end;
     padding: 0.2em 0.3em;
     border-block-end: 1px solid var(--_dp-border);
     background-color: var(--_dp-surface);
     border-start-start-radius: var(--_dp-radius);
     border-start-end-radius: var(--_dp-radius);
   }
-  data-panel .dp-editor-bar > .dp-btn {
-    justify-content: center;
-    min-width: 2em;
-    min-height: 2em;
-    color: var(--_dp-fg);
-  }
-  data-panel .dp-editor-bar > .dp-btn:disabled {
-    opacity: 0.45;
-  }
   data-panel .dp-editor-toggle {
-    margin-inline-start: auto;
+    min-height: 2em;
     padding-inline: 0.6em;
+    color: var(--_dp-fg);
   }
   data-panel .dp-editor > .dp-editor-input {
     display: block;
@@ -1387,51 +1383,6 @@ const CSS = `
     box-sizing: border-box;
     min-height: 8em;
     padding: 0.55em 0.7em;
-  }
-  /* In the visual mode the user writes in the view. With the spaces of the text kept, the
-     browser writes each space that the user types as a plain space. */
-  data-panel .dp-editor-preview[contenteditable="true"] {
-    cursor: text;
-    white-space: pre-wrap;
-    border-end-start-radius: var(--_dp-radius);
-    border-end-end-radius: var(--_dp-radius);
-  }
-  /* The view of a text box that is off looks as that text box does. */
-  data-panel .dp-editor-preview[aria-disabled="true"] {
-    opacity: 0.6;
-  }
-  /* The address of a link, and the reason that a text does not change in the visual mode. */
-  data-panel .dp-editor-link,
-  data-panel .dp-editor-note {
-    margin: 0;
-    padding: 0.3em;
-    border-block-end: 1px solid var(--_dp-border);
-  }
-  data-panel .dp-editor-link {
-    display: flex;
-    align-items: center;
-    gap: 0.3em;
-  }
-  data-panel .dp-editor-link > .dp-control {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  /* The address is wrong when the row says so, not when the text of the field is. */
-  data-panel .dp-invalid .dp-editor-link > .dp-control {
-    border-color: var(--_dp-control-border);
-  }
-  data-panel .dp-editor-link > .dp-control[aria-invalid="true"] {
-    border-color: var(--_dp-danger);
-  }
-  data-panel .dp-editor-link > .dp-btn {
-    flex: none;
-    justify-content: center;
-    min-width: 2em;
-    min-height: 2em;
-  }
-  data-panel .dp-editor-note {
-    padding-inline: 0.7em;
-    font-size: 0.9em;
   }
   data-panel .dp-invalid .dp-editor:not(.dp-editor-mounted),
   data-panel .dp-invalid .dp-editor-host {
@@ -1454,7 +1405,6 @@ const CSS = `
   /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
   @media (pointer: coarse) {
     data-panel .dp-editor > .dp-editor-input,
-    data-panel .dp-editor-preview[contenteditable="true"],
     data-panel .dp-editor-host > [contenteditable].dp-control {
       font-size: max(1em, 16px);
     }

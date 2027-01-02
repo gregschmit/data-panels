@@ -77,20 +77,7 @@ export default {
   "count": "nombre",
 
   // The editor of rich text.
-  "Formatting": "Mise en forme",
-  "Bold": "Gras",
-  "Italic": "Italique",
-  "Heading": "Titre",
-  "Link": "Lien",
-  "Bulleted list": "Liste à puces",
-  "Numbered list": "Liste numérotée",
-  "Quote": "Citation",
-  "Code": "Code",
   "Preview": "Aperçu",
-  "Visual": "Visuel",
-  "Address of the link": "Adresse du lien",
-  "This text has parts that the visual editor cannot keep. Change it as text.":
-    "Ce texte contient des parties que l’éditeur visuel ne peut pas conserver. Modifiez-le en mode texte.",
 
   // What the panel says of its state.
   "Loading": "Chargement",
