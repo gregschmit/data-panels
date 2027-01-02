@@ -1169,7 +1169,8 @@ load) has it at the end of its header.
 - With no automatic updates, the place has a Refresh button.
 - With `autoRefreshSeconds` or `live`, the records load by themselves, so the place has a
   status button and no Refresh button. `canRefresh: true` keeps the Refresh button too, and
-  `canRefresh: false` takes it away from every panel.
+  `canRefresh: false` takes it away from every panel. After a load that failed, such a panel
+  has the Refresh button until the records load: the next automatic load can be far away.
 
 The status button shows the state of the server by its icon and its color, and says it when
 the pointer is over it, with what a click does:
@@ -1184,12 +1185,15 @@ the pointer is over it, with what a click does:
 A short message beside the button says what the click did.
 
 The server does not answer when a request of the panel fails with no response (no network, or
-no server), or with the status 502, 503 or 504 of a proxy. Then:
+no server), or with the status 502, 503 or 504 of a proxy. The newest request tells the state:
+an answer that comes late, to an older request, changes nothing. Then:
 
-- The header says so, and the status button shows it. Each try gives no new error message.
+- The status button shows it, and the header says so where it has room. Each try gives no new
+  error message.
 - The buttons that need the server stop: New, Show, Edit, Delete, the actions, Save, the pages,
-  the order and the scopes. With `clientSide`, the pages and the order go on. The records stay,
-  and so does an open form with its text. The search and the filters stay too.
+  the order and the scopes. An open menu of actions closes, and a question that is open cannot
+  be confirmed. With `clientSide`, the pages and the order go on. The records stay, and so does
+  an open form with its text. The search and the filters stay too.
 - The panel asks again every 5 seconds, or at the interval of `autoRefreshSeconds` when that is
   shorter, and when the browser says that the network is back. Not during a pause: a pause
   stops every request that the panel makes by itself.
@@ -1198,6 +1202,9 @@ no server), or with the status 502, 503 or 504 of a proxy. Then:
 The panel sends `dp-connection` with `{ up: false }` and then `{ up: true }`. A panel with no
 automatic updates does not follow the state of its server: it says that the request failed,
 and the user tries again.
+
+A server that gave no answer at the start gave no schema (see `schema`). Each panel then asks
+for the schema again before it loads the records, until the server answers.
 
 ### Words and locale
 
@@ -1279,8 +1286,9 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 `--dp-border`, `--dp-control-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`,
 `--dp-radius`, `--dp-font-family`, `--dp-font-size`, `--dp-search-width` (the width of the
 search box, `11em` by default) and `--dp-show-width` (the greatest width of the dialog of a
-record, `76em` by default), and a `-bg` and `-fg` pair for each of `--dp-info`,
-`--dp-success`, `--dp-warning` and `--dp-error`.
+record, `76em` by default), a `-bg` and `-fg` pair for each of `--dp-info`, `--dp-success`,
+`--dp-warning` and `--dp-error`, and `--dp-status-up` and `--dp-status-lost` (the colors of the
+status button for a server that answers, and for a lost connection of `live`).
 
 ### Element
 
@@ -1369,7 +1377,8 @@ The demo is in `dev`: `index.html` is its first page, and `examples` has a page 
 subject. To add a page, write it there and name it in `dev/pages.js`, which is the menu. A
 script with the class `shown` gives one panel its configuration, and the page shows the text of
 that script below the panel. A test runs each of those scripts. The Advanced button of the
-demo makes each answer of the API late, to show the panels with a slow API.
+demo makes each answer of the API late, to show the panels with a slow API, and cuts the
+connection, to show them with no server.
 
 Two pages of the demo use other projects: editors (Trix, Lexxy, TinyMCE, Quill, CodeMirror,
 Lexical), and the parser markdown-it. They are development dependencies, and the package has

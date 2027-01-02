@@ -6,11 +6,17 @@
   button. It has a Refresh button with no word. With `autoRefreshSeconds` or `live` it has a
   status button in its place, which shows the state of the server, and a click on it pauses
   the automatic updates. The header has no Refresh button and no Pause button any more.
-  `canRefresh: true` keeps the Refresh button beside the status button.
+  `canRefresh: true` keeps the Refresh button beside the status button. After a load that
+  failed, a panel with automatic updates has the Refresh button until the records load.
 - A panel with automatic updates knows when its server gives no answer. It says so, stops the
   buttons that need the server, and asks again until the server answers. It sends
-  `dp-connection`. It does not send `dp-error` for each of those tries.
-- The records load at once when the user ends a pause of `autoRefreshSeconds`.
+  `dp-connection`. It does not send `dp-error` for each of those tries. The theme has
+  `--dp-status-up` and `--dp-status-lost` for the colors of the status button.
+- The records load at once when the user ends a pause of the automatic updates.
+- A panel that got no answer to its request for the schema asks for the schema again before
+  it loads the records, until the server answers. In 0.1.0 such a panel went on with no
+  schema until the page loaded again.
+- A tooltip, and a menu, stays clear of the scroll bar of the page.
 - The detail view of a record has a row for each value, with a line between two rows, and a
   dim word in the place of a value that is not there. An object in `showFields` makes a
   section with a title. `showSide` puts fields in a side panel, which is beside the sections
