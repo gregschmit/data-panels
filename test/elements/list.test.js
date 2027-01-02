@@ -115,9 +115,10 @@ test("filters on the server with the filters that the user adds", async () => {
   assert.equal(document.activeElement, status, "the new filter is ready for its value")
   assert.equal(box.querySelector("[role=listbox]"), null)
   assert.deepEqual(labels(), ["Status", "Add filter"])
+  // A request takes no blank value, so the choice with one is not in the list.
   assert.deepEqual(
     [...status.options].map((option) => text(option)),
-    ["Any", "Unknown", "Online", "Offline", "Busy"],
+    ["Any", "Online", "Offline", "Busy"],
   )
   await change(panel, status, "1")
   assert.equal(sent(), "GET /api/users?status=online")
@@ -1472,4 +1473,105 @@ test("shows every column when the width would leave none", async (t) => {
   })
 
   assert.deepEqual(headings(panel), ["ID", "Login"])
+})
+
+test("filters by a choice with a blank value in the browser only", async () => {
+  const panel = await mount("/api/users", { clientSide: true, filterFields: ["status"] })
+  await addFilter(panel, "Status")
+  const status = panel.querySelector(".dp-filters select")
+
+  assert.deepEqual(
+    [...status.options].map((option) => text(option)),
+    ["Any", "Unknown", "Online", "Offline", "Busy"],
+  )
+  await change(panel, status, "0")
+  assert.equal(count(panel), "15 Total")
+})
+
+test("filters by a field that no other list names", async () => {
+  const panel = await mount("/api/users", {
+    fields: ["id", "login"],
+    filterFields: ["status"],
+  })
+  assert.deepEqual(headings(panel), ["ID", "Login"])
+
+  await addFilter(panel, "Status")
+  await change(panel, panel.querySelector(".dp-filters select"), "1")
+  assert.equal(sent(), "GET /api/users?status=online")
+})
+
+test("finds a filter to add when the label of its field is no text", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["status", "login"],
+    fieldConfig: { status: { label: { toString: () => "[template]" } } },
+  })
+  await click(panel, header(panel), "Filter")
+  const box = panel.querySelector(".dp-filter-add")
+  const input = box.querySelector("input")
+  assert.equal(input.getAttribute("aria-controls"), box.querySelector("[role=listbox]").id)
+  input.value = "stat"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  await settle(panel)
+
+  const options = [...box.querySelectorAll("[role=option]")]
+  assert.equal(options.length, 1)
+  assert.equal(options[0].getAttribute("aria-selected"), "false")
+})
+
+test("does not count a filter that the user added and gave no value", async () => {
+  const panel = await mount("/api/users", { filterFields: ["status", "login"] })
+  const uses = () => JSON.parse(localStorage.getItem("data-panels:filters:/api/users"))
+
+  const remove = async (name) => {
+    panel.querySelector(`[data-filter=${name}] [data-action=remove-filter]`).click()
+    await settle(panel)
+  }
+
+  await addFilter(panel, "Login")
+  assert.deepEqual(uses(), { login: 1 })
+  await remove("login")
+  assert.deepEqual(uses(), {})
+
+  // A filter that the user gave a value counts.
+  await addFilter(panel, "Status")
+  await change(panel, panel.querySelector(".dp-filters select"), "1")
+  await remove("status")
+  assert.deepEqual(uses(), { status: 1 })
+})
+
+test("shows no pager for the only page of a list with cursors", async () => {
+  const { api } = byCursor({ "": { next: null, results: [{ id: 1 }] } })
+  const panel = await mount("/things", {
+    schema: false,
+    pagination: { params: { cursor: "cursor" } },
+    fetch: api,
+  })
+
+  assert.equal(count(panel), "1 Total")
+  assert.equal(panel.querySelector("[aria-current=page]"), null)
+})
+
+test("reads the next page of a list from the key that the page names", async () => {
+  const calls = []
+  const api = async (url) => {
+    const after = new URL(url, location.href).searchParams.get("after")
+    calls.push(after)
+    const body = after
+      ? { data: [{ id: 2 }], meta: { next_cursor: null } }
+      : { data: [{ id: 1 }], meta: { next_cursor: "abc" } }
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/things", {
+    schema: false,
+    pagination: {
+      params: { cursor: "after" },
+      keys: { results: "data", next: "meta.next_cursor" },
+    },
+    fetch: api,
+  })
+
+  await click(panel, footer(panel), "Next")
+  assert.deepEqual(calls, [null, "abc"])
+  assert.equal(cells(rows(panel)[0])[0], "2")
+  assert.ok(!button(footer(panel), "Next"))
 })

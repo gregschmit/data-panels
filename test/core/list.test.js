@@ -5,6 +5,8 @@ import { test } from "node:test"
 import {
   cleanFilter,
   cycleSort,
+  filterFromUrl,
+  filterToUrl,
   formatSort,
   listQuery,
   localList,
@@ -456,4 +458,42 @@ test("sends the start of a day by the clock of that day", (t) => {
     seen_lte: "2026-10-09T02:59:59.999Z",
   })
   assert.equal(new Date(sent("0099-06-01..").seen_gte).getFullYear(), 99)
+})
+
+test("writes a choice to the address by its value, and reads it again", () => {
+  const field = {
+    options: [
+      { value: "", label: "Unknown" },
+      { value: "online", label: "Online" },
+      { value: 3, label: "Three" },
+    ],
+  }
+
+  assert.equal(filterToUrl(field, "1"), "online")
+  assert.equal(filterToUrl(field, "2"), "3")
+  assert.equal(filterToUrl(field, "0"), "Unknown", "a blank value goes by its label")
+  assert.equal(filterToUrl(field, "9"), "9")
+  assert.equal(filterToUrl({}, "bob"), "bob")
+
+  assert.equal(filterFromUrl(field, "online"), "1")
+  assert.equal(filterFromUrl(field, "3"), "2")
+  assert.equal(filterFromUrl(field, "Unknown"), "0")
+  assert.equal(filterFromUrl(field, "gone"), "")
+  assert.equal(filterFromUrl({}, "bob"), "bob")
+  assert.equal(filterFromUrl({ ...field, filter: "range" }, "1..2"), "1..2")
+})
+
+test("tells from the key of the page if a page has a next one", () => {
+  const resource = buildResource(
+    mergeConfig({
+      src: "/a",
+      pagination: { keys: { results: "data", next: "meta.next_cursor" } },
+    }),
+  )
+  const page = (next) =>
+    parseList({ data: [{ id: 1 }], meta: { next_cursor: next } }, resource, { page: 1 }).page
+
+  assert.equal(page("abc").hasNext, true)
+  assert.equal(page(null).hasNext, false)
+  assert.equal(page("abc").pageSize, 1, "a page with a next one is full")
 })

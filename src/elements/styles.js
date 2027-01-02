@@ -343,9 +343,14 @@ const CSS = `
   data-panel .dp-filter-control,
   data-panel .dp-range {
     display: flex;
+    /* Two dates do not fit side by side in a narrow place: the second goes below. */
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.3em;
     min-width: 0;
+  }
+  data-panel .dp-range > input[type="date"] {
+    min-width: 9.5em;
   }
   data-panel .dp-filter-control > .dp-control,
   data-panel .dp-range > .dp-control {
@@ -426,6 +431,10 @@ const CSS = `
       data-panel.dp-wide > .dp-body > .dp-filters-side {
         translate: 2em 0;
         opacity: 0;
+      }
+      /* The filters come in from the outer edge of the panel. */
+      data-panel.dp-wide:dir(rtl) > .dp-body > .dp-filters-side {
+        translate: -2em 0;
       }
     }
   }

@@ -286,3 +286,47 @@ test("cleans a value of the address when a record makes its filter a range", asy
   assert.ok(rows(panel).length > 0)
   assert.equal(location.search, "?p.filter.age=..30")
 })
+
+test("keeps a choice in the address by its value, not by its place in the list", async () => {
+  const config = { urlState: "p", filterFields: ["status"] }
+  const panel = await mount("/api/users", config)
+  await click(panel, header(panel), "Filter")
+  await click(panel, panel.querySelector(".dp-filter-add"), "Status")
+  await change(panel, panel.querySelector(".dp-filters select"), "2")
+  assert.equal(sent(), "GET /api/users?status=offline")
+  assert.equal(location.search, "?p.filter.status=offline")
+
+  // The address gives the same filter to a new panel, and its list shows the choice.
+  panel.remove()
+  const again = await mount("/api/users", config)
+  assert.equal(sent(), "GET /api/users?status=offline")
+  assert.equal(again.querySelector(".dp-filters select").value, "2")
+  assert.equal(location.search, "?p.filter.status=offline")
+
+  // A choice that the field does not have is no filter.
+  again.remove()
+  history.replaceState(null, "", "/?p.filter.status=gone")
+  const none = await mount("/api/users", config)
+  assert.equal(sent(), "GET /api/users")
+  assert.equal(location.search, "")
+
+  // In the browser, a choice with a blank value goes by its label.
+  none.remove()
+  history.replaceState(null, "", "/?p.filter.status=Unknown")
+  const local = await mount("/api/users", { ...config, clientSide: true })
+  assert.equal(local.querySelector(".dp-filters select").value, "0")
+  assert.equal(location.search, "?p.filter.status=Unknown")
+})
+
+test("keeps no page in the address for a list with cursors", async () => {
+  const panel = await mount("/api/drf/users/?paging=cursor", {
+    schema: false,
+    fields: ["id"],
+    urlState: "p",
+    pagination: { params: { cursor: "cursor" } },
+  })
+
+  await click(panel, footer(panel), "Next")
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
+  assert.equal(location.search, "")
+})

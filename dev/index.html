@@ -8,6 +8,10 @@
       :root {
         color-scheme: light dark;
       }
+      /* A long address in the text must not make a narrow page wider. */
+      code {
+        overflow-wrap: anywhere;
+      }
       /* With no server, each window has a mock API of its own. */
       :root:not([data-api="server"]) .server {
         display: none;

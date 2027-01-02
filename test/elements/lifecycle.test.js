@@ -391,3 +391,19 @@ test("opens one connection when the panel leaves and returns two times in a row"
     [true, false],
   )
 })
+
+test("frees the Export button of a panel that left the page during an export", async () => {
+  const panel = await mount("/api/users", { canExport: true })
+  const release = hold((call) => call.method === "GET")
+  button(header(panel), "Export").click()
+  await tick(panel)
+  assert.equal(button(header(panel), "Export").disabled, true)
+
+  panel.remove()
+  document.body.append(panel)
+  await tick(panel)
+  assert.equal(button(header(panel), "Export").disabled, false)
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+  release()
+  await settle(panel)
+})

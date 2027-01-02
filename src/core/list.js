@@ -79,6 +79,47 @@ export function filterValue(field, raw) {
 }
 
 /**
+ * The value of a filter as the address of the page has it. For a choice it is the value of
+ * the choice, not its place in the list: the list can change. A choice with a blank value goes
+ * by its label.
+ *
+ * @param {Field} field
+ * @param {string} raw
+ * @returns {string}
+ */
+export function filterToUrl(field, raw) {
+  const option = field.options && field.filter !== "range" ? field.options[Number(raw)] : null
+  if (!option) {
+    return raw
+  }
+
+  return isBlank(option.value) ? String(option.label ?? "") : String(option.value)
+}
+
+/**
+ * The value of a filter from the address of the page (see `filterToUrl`). A choice that the
+ * field does not have gives no filter.
+ *
+ * @param {Field} field
+ * @param {string} text
+ * @returns {string}
+ */
+export function filterFromUrl(field, text) {
+  if (!field.options || field.filter === "range") {
+    return text
+  }
+
+  let index = field.options.findIndex(
+    (option) => !isBlank(option.value) && String(option.value) === text,
+  )
+  if (index < 0) {
+    index = field.options.findIndex((option) => option.label === text)
+  }
+
+  return index < 0 ? "" : String(index)
+}
+
+/**
  * The two ends of the value of a range filter, which is `from..to`. A value with no `..` is
  * both ends.
  *
@@ -268,7 +309,7 @@ export function nextCursor(payload, param, key = "next") {
     return isBlank(own) ? null : String(own)
   }
 
-  const next = payload !== null && typeof payload === "object" ? dig(payload, key) : null
+  const next = nextOf(payload, key)
   if (typeof next === "number") {
     return String(next)
   }
@@ -285,6 +326,15 @@ export function nextCursor(payload, param, key = "next") {
   } catch {
     return null
   }
+}
+
+// What a page says of the page after it: a link, a cursor, or nothing.
+function nextOf(payload, key) {
+  if (payload === null || typeof payload !== "object") {
+    return null
+  }
+
+  return (typeof key === "function" ? key(payload) : dig(payload, key ?? "next")) ?? null
 }
 
 function toInt(value) {
@@ -335,13 +385,14 @@ export function parseList(payload, resource, state) {
 
   const count = toInt(dig(payload, keys.count))
   const page = toInt(dig(payload, keys.page)) ?? state.page ?? 1
+  const more = !isBlank(nextOf(payload, keys.next))
 
   // Django REST Framework gives only `next` and `previous`, so derive the rest where possible.
   // A page that has a next page is full, so its length is the page size. The server can use a
   // smaller size than the requested one.
   let pageSize = toInt(dig(payload, keys.pageSize))
   if (!pageSize) {
-    pageSize = payload.next ? records.length : (state.seenPageSize ?? state.pageSize)
+    pageSize = more ? records.length : (state.seenPageSize ?? state.pageSize)
   }
 
   let totalPages = toInt(dig(payload, keys.totalPages))
@@ -361,7 +412,7 @@ export function parseList(payload, resource, state) {
       pageSize: pageSize || null,
       totalPages,
       hasPrevious: page > 1,
-      hasNext: totalPages !== null ? page < totalPages : Boolean(payload.next),
+      hasNext: totalPages !== null ? page < totalPages : more,
     },
   }
 }

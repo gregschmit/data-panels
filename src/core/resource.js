@@ -520,9 +520,12 @@ export function buildResource(config, schema = null, sample = null) {
     exportFields: config.exportFields,
   }
 
-  // A field that only a list names must still exist.
+  // A field that only a list names must still exist. So must a field that only filters, when
+  // the fields are known. When the first record will tell them, its filter waits for that
+  // record, because the type of the field decides what the filter sends.
+  const decided = Boolean(config.fields) || Object.keys(known).length > 0
   const allNames = new Set(names)
-  for (const list of Object.values(lists)) {
+  for (const list of [...Object.values(lists), decided ? config.filterFields : null]) {
     flatten(list || []).forEach((name) => allNames.add(name))
   }
 

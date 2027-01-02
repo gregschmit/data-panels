@@ -1,6 +1,6 @@
 // Templates for field values and for form inputs.
 
-import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
+import { html, live, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { icon } from "./icons.js"
 import { booleanText, formatValue, isBlank, summarize } from "../core/format.js"
 import { joinRange, splitRange } from "../core/list.js"
@@ -644,6 +644,7 @@ export function renderFilter(
   remove = nothing,
   given = null,
   picker = null,
+  blank = false,
 ) {
   const changed = (event) => onChange(event.target.value, false)
   const wrap = (control) =>
@@ -657,6 +658,11 @@ export function renderFilter(
     const numeric = !["date", "datetime"].includes(field.type)
     const end = (i) => {
       const set = (event, typing) => {
+        // A number that is not complete, such as "-", has no value yet. To take it as an empty
+        // end would write over what the user types.
+        if (typing && event.target.validity?.badInput) {
+          return
+        }
         const now = [...ends]
         now[i] = event.target.value
         onChange(joinRange(...now), typing)
@@ -668,7 +674,10 @@ export function renderFilter(
         class="dp-control"
         id=${i ? nothing : id}
         aria-label=${phrase(words, i ? "rangeTo" : "rangeFrom", { field: field.label })}
-        .value=${ends[i]}
+        .value=${
+          // "12." is "12" for the input: to write "12" into it again would take the point away.
+          live(ends[i])
+        }
         @input=${(event) => set(event, true)}
         @change=${(event) => set(event, false)}
       />`
@@ -686,9 +695,10 @@ export function renderFilter(
   let choices = given
   if (field.options) {
     choices = field.options
-      .map((option, i) => ({ value: String(i), label: option.label }))
+      .map((option, i) => ({ value: String(i), label: option.label, blank: isBlank(option.value) }))
       // A choice with no name is the blank of the form: "Any" would sit beside an empty line.
-      .filter((choice) => choice.label !== "")
+      // A request takes no blank value, so only a list in the browser can filter by one.
+      .filter((choice) => choice.label !== "" && (blank || !choice.blank))
   } else if (field.type === "boolean") {
     choices = [
       { value: "true", label: booleanText(field, true, words) },

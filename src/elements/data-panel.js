@@ -17,6 +17,8 @@ import {
 import {
   cleanFilter,
   cycleSort,
+  filterFromUrl,
+  filterToUrl,
   formatSort,
   listQuery,
   localList,
@@ -454,6 +456,8 @@ export class DataPanel extends LitElement {
       }
     }
     this._endLoad()
+    // An export stops with the leave (see `_export`).
+    this._exporting = false
     this._stopTimer()
     this._stopLive()
     this._stopTyping()
@@ -874,7 +878,11 @@ export class DataPanel extends LitElement {
   // The filters of the address with values that their inputs can show.
   _cleanFilters(filters) {
     return filters
-      .map(([name, raw]) => [name, cleanFilter(this._resource.fields[name], raw)])
+      .map(([name, raw]) => {
+        const field = this._resource.fields[name]
+
+        return [name, cleanFilter(field, filterFromUrl(field, raw))]
+      })
       .filter(([, raw]) => !isBlank(raw))
   }
 
@@ -904,10 +912,16 @@ export class DataPanel extends LitElement {
 
     const config = this._config
     const sort = formatSort(this._sort)
-    const filters = Object.entries(this._filters).filter(([, raw]) => !isBlank(raw))
+    const filters = Object.entries(this._filters)
+      .filter(([, raw]) => !isBlank(raw))
+      .map(([name, raw]) => [name, filterToUrl(this._resource.fields[name] ?? {}, raw)])
     const firstPage = config.pagination.initialPage || 1
+    // A list with cursors has no page that an address can name.
     const search = writeUrlState(location.search, prefix, {
-      page: this._page && this._page.page !== firstPage ? this._page.page : null,
+      page:
+        this._page && this._page.page !== firstPage && !this._resource.pagination.params.cursor
+          ? this._page.page
+          : null,
       pageSize:
         this._wantPageSize && this._wantPageSize !== config.pagination.pageSize[0]
           ? this._wantPageSize
@@ -972,7 +986,7 @@ export class DataPanel extends LitElement {
 
     // The place of a later page is a count of records. The API can give smaller pages than the
     // panel asks for, so only a first page shows their size.
-    if (offset && (state.page || 1) > 1 && !state.seenPageSize) {
+    if (offset && !cursor && (state.page || 1) > 1 && !state.seenPageSize) {
       const start = { ...state, page: 1 }
       const result = await this._request(collectionUrl(resource), {
         query: listQuery(resource, start),
@@ -1215,8 +1229,8 @@ export class DataPanel extends LitElement {
         this._alert = { type: "error", message: error?.message || String(error) }
       }
     } finally {
-      // A new setup can have an export of its own by now.
-      if (setupId === this._setupId) {
+      // A new setup, or the panel after it came back, can have an export of its own by now.
+      if (!stale()) {
         this._exporting = false
       }
     }
@@ -1900,6 +1914,7 @@ export class DataPanel extends LitElement {
 
   async _removeFilter(name) {
     const valued = !isBlank(this._filters[name])
+    const added = this._addedFilters.includes(name)
     const { [name]: gone, ...filters } = this._filters
     this._filters = filters
     this._addedFilters = this._addedFilters.filter((item) => item !== name)
@@ -1908,6 +1923,15 @@ export class DataPanel extends LitElement {
     if (this._frequentFilters.includes(name)) {
       this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
       this._filterUses((uses) => delete uses[name])
+    } else if (added && !valued && this._resource.frequentFilters > 0) {
+      // A filter that the user added and gave no value was of no use: that add does not count.
+      this._filterUses((uses) => {
+        if (uses[name] > 1) {
+          uses[name]--
+        } else {
+          delete uses[name]
+        }
+      })
     }
     // The button goes with its filter.
     await this.updateComplete
@@ -2694,6 +2718,10 @@ export class DataPanel extends LitElement {
     if (!field.association.many) {
       this._setChosen(picker, [item.value])
       picker.open = false
+      // The search is over: the next one starts with every record.
+      clearTimeout(picker.timer)
+      picker.text = ""
+      picker.search = ""
     } else if (chosen.includes(item.value)) {
       this._setChosen(
         picker,
@@ -3831,6 +3859,7 @@ export class DataPanel extends LitElement {
             remove,
             picker ? null : this._filterChoices(field, raw),
             picker,
+            resource.clientSide,
           )
         },
       )}
@@ -3912,7 +3941,12 @@ export class DataPanel extends LitElement {
     const text = state.text.trim().toLowerCase()
     const matches = names
       .map((name) => resource.fields[name])
-      .filter((field) => field.label.toLowerCase().includes(text))
+      // A label can be a template of the page: then the name of the field is what matches.
+      .filter((field) =>
+        (typeof field.label === "string" ? field.label : humanize(field.name, resource.inflections))
+          .toLowerCase()
+          .includes(text),
+      )
     const open = (text = state.text) => (this._filterAdd = { text, open: true })
     const close = () => (this._filterAdd = { ...this._filterAdd, open: false })
     const boxOf = (event) => event.currentTarget.closest(".dp-filter-add")
@@ -3970,7 +4004,7 @@ export class DataPanel extends LitElement {
         id=${id}
         role="combobox"
         aria-expanded=${String(state.open)}
-        aria-controls=${listId}
+        aria-controls=${state.open ? listId : nothing}
         aria-autocomplete="list"
         autocomplete="off"
         .value=${state.text}
@@ -3997,6 +4031,7 @@ export class DataPanel extends LitElement {
                     type="button"
                     class="dp-menu-item"
                     role="option"
+                    aria-selected="false"
                     tabindex="-1"
                     @click=${() => this._addFilter(field.name)}
                   >
@@ -4423,6 +4458,10 @@ export class DataPanel extends LitElement {
   _renderPages(resource, page) {
     // With no total, the server can only say whether there are more pages.
     if (page.totalPages === null) {
+      if (!page.hasPrevious && !page.hasNext) {
+        return nothing
+      }
+
       return html`
         ${
           page.hasPrevious

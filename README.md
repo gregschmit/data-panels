@@ -237,7 +237,7 @@ With `urlState`, the panel keeps its page, order, search and filters in the addr
 then shows the same records. `urlState: true` takes the name from the `id` of the element, and
 `urlState: "users"` gives it. The name tells the panels of one page apart, so give each panel a
 name of its own: two panels with one name (or with no name) write over each other. The panel
-changes the address in place: it adds no entry to the history of the browser.
+changes the address in place: it adds no entry to the history of the browser. A choice goes by its value. A list with cursors keeps no page there, because a cursor is no page that an address can name.
 
 ### Actions
 
@@ -263,7 +263,8 @@ panel.config = {
 An action takes `name`, `label`, `method` (default `POST`), `path` (default: the name), `confirm`,
 `danger`, `icon`, `inline`, `hidden`, `batch`, `refresh` (load the records again afterward) and
 `run`. The icons are bundled: `plus`, `eye`, `pencil`, `trash`, `refresh`, `pause`, `play`, `help`,
-`filter`, `search`, `more`, `check`, `close` and `bolt`.
+`filter`, `columns`, `download`, `search`, `more`, `check`, `close`, `up`, `down`, `left`, `right`
+and `bolt`.
 
 ### Associations
 
