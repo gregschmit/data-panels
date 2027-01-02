@@ -63,6 +63,8 @@
   Storage, or as what a function of the page gives. The panel knows the attachments of Rails
   REST Framework, a `binary` format in OpenAPI, and the file fields of Django REST Framework.
   It also reads the form of a write (`multipart/form-data`) that stands beside its JSON.
+- A subform has an input for a file of its records, when the write carries the file as a value
+  of JSON (`upload: "base64"`, `"rrf"` or a function).
 - The panel reads the words that stand beside a `$ref` in OpenAPI 3.1, such as a title or
   `readOnly`.
 - In the list of the Columns button, a drag of the handle of a row moves the column.

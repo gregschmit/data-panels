@@ -34,7 +34,9 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
       the panel must clean it before it shows it.
-- [ ] A file input in a subform, and a preview of an image.
+- [ ] A preview of an image, in the detail view and beside the file input.
+- [ ] A file input in a subform for a write of parts (`upload: "multipart"`). Today a subform
+      has a file input only when the file goes as a value of JSON.
 - [ ] A subform inside a subform. Today a subform has one level.
 
 ## Frameworks

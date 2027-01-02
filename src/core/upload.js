@@ -85,31 +85,69 @@ export function toFormData(body) {
 }
 
 /**
+ * The records of a subform in the body of a write.
+ *
+ * @typedef {object} Subform
+ * @property {string} key  The name of the records in the body.
+ * @property {Field[]} fields  The fields of one record.
+ * @property {string} pk  The field that has the key of a record.
+ * @property {object[]} records  The records that the owner has now.
+ */
+
+// Give each file of a set of values the form of its field. A file with no field, such as one
+// of `createValues`, stays a file.
+async function encodeFiles(values, fields, record) {
+  const result = { ...values }
+  for (const [key, value] of Object.entries(result)) {
+    if (![].concat(value).some(isFile)) {
+      continue
+    }
+
+    // A write has the files of a field under the name that `readForm` gives them.
+    const field = fields.find(
+      (item) => item.type === "file" && (item.association?.param ?? item.name) === key,
+    )
+    const encode = (item) => (field && isFile(item) ? encodeFile(field, item, record) : item)
+    result[key] = Array.isArray(value) ? await Promise.all(value.map(encode)) : await encode(value)
+  }
+
+  return result
+}
+
+/**
  * Give each file in the body of a write the form of its field (see `upload` in `Field`). When a
  * file stays a file, the body becomes the parts of a form.
  *
  * @param {Record<string, *>} body  From `readForm`.
  * @param {Field[]} fields  The fields of the form.
  * @param {object|null} [record]  The record under edit, or null for a new one.
+ * @param {Subform[]} [subforms]  The records in the body that can have files of their own.
  * @returns {Promise<Record<string, *>|FormData>}
  */
-export async function encodeUploads(body, fields, record = null) {
-  const result = { ...body }
-  let files = false
-  for (const [key, value] of Object.entries(result)) {
-    if (![].concat(value).some(isFile)) {
-      continue
-    }
+export async function encodeUploads(body, fields, record = null, subforms = []) {
+  const result = await encodeFiles(body, fields, record)
 
-    // A write has the files of a field under the name that `readForm` gives them. A file with
-    // no field, such as one of `createValues`, stays a file.
-    const field = fields.find(
-      (item) => item.type === "file" && (item.association?.param ?? item.name) === key,
-    )
-    const encode = (item) => (field && isFile(item) ? encodeFile(field, item, record) : item)
-    result[key] = Array.isArray(value) ? await Promise.all(value.map(encode)) : await encode(value)
-    files ||= [].concat(result[key]).some(isFile)
+  for (const { key, fields: own, pk, records } of subforms) {
+    const encode = (item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return item
+      }
+
+      const id = item[pk]
+      const blank = id === null || id === undefined || id === ""
+      const old = blank ? null : records.find((one) => String(one?.[pk]) === String(id))
+
+      return encodeFiles(item, own, old ?? null)
+    }
+    const value = result[key]
+    if (Array.isArray(value)) {
+      result[key] = await Promise.all(value.map(encode))
+    } else if (value) {
+      result[key] = await encode(value)
+    }
   }
+
+  const files = Object.values(result).some((value) => [].concat(value).some(isFile))
 
   return files ? toFormData(result) : result
 }

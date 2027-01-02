@@ -440,6 +440,44 @@ test("gives its form to a file under the name of the write, and keeps a file wit
   assert.equal(form.get("logo").name, "hi.txt")
 })
 
+test("gives its form to the file of a record inside the write", async () => {
+  const hi = file("Hi.", "hi.txt")
+  const seen = []
+  const upload = (chosen, { record }) => {
+    seen.push(record?.email ?? null)
+    return `stored-${chosen.name}`
+  }
+  const own = Object.values(resourceOf({ scan: { type: "file", upload } }).fields)
+  const records = [{ id: 3, email: "bob@example.com" }]
+  const emails = { key: "emails_attributes", fields: own, pk: "id", records }
+
+  // Many records: one that the owner has, and a new one.
+  const many = { name: "Bob", emails_attributes: [{ id: "3", scan: hi }, { scan: hi }, null] }
+  assert.deepEqual(await encodeUploads(many, [], null, [emails]), {
+    name: "Bob",
+    emails_attributes: [{ id: "3", scan: "stored-hi.txt" }, { scan: "stored-hi.txt" }, null],
+  })
+  assert.deepEqual(seen, ["bob@example.com", null])
+
+  // One record, and no record.
+  const one = { ...emails, key: "email_attributes" }
+  assert.deepEqual(await encodeUploads({ email_attributes: { scan: hi } }, [], null, [one]), {
+    email_attributes: { scan: "stored-hi.txt" },
+  })
+  assert.deepEqual(await encodeUploads({ email_attributes: null }, [], null, [one]), {
+    email_attributes: null,
+  })
+  assert.deepEqual(await encodeUploads({ name: "Bob" }, [], null, [one]), { name: "Bob" })
+
+  // A file of the owner that goes as a part makes a form. The records are one part of JSON.
+  const { fields } = resourceOf({ avatar: { type: "file" } })
+  const body = { avatar: hi, emails_attributes: [{ scan: hi }] }
+  const form = await encodeUploads(body, [fields.avatar], null, [emails])
+  assert.equal(form instanceof FormData, true)
+  assert.equal(form.get("avatar").name, "hi.txt")
+  assert.equal(form.get("emails_attributes"), '[{"scan":"stored-hi.txt"}]')
+})
+
 test("reads a large file in parts", async () => {
   const { fields } = resourceOf({ text: { type: "file", upload: "base64" } })
   const bytes = new Uint8Array(100_000).map((_, i) => i % 251)

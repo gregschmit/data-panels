@@ -450,7 +450,7 @@ test("gives no box to remove a file that the record must have, or cannot name", 
   assert.deepEqual(write().form, [["photo", { name: "new.png", type: "image/png", text: "P" }]])
 })
 
-test("leaves a file out of a subform", async () => {
+test("leaves a file out of a subform when the write carries it as a part of a form", async () => {
   const panel = await mount("/api/users", {
     fieldConfig: {
       emails: {
@@ -469,4 +469,61 @@ test("leaves a file out of a subform", async () => {
   const subform = editForm(panel).querySelector("[data-dp-item]")
   assert.ok(subform.querySelector("[name=email]"))
   assert.equal(subform.querySelector("input[type=file]"), null)
+})
+
+test("sends the file of a record of a subform as a value of JSON", async () => {
+  const seen = []
+  const subform = (upload) => ({
+    fieldConfig: {
+      emails: {
+        association: {
+          input: "form",
+          form: {
+            recordTitle: "Email",
+            fields: ["id", "email", "scan"],
+            fieldConfig: { scan: { type: "file", upload } },
+          },
+        },
+      },
+    },
+  })
+  const items = (panel) => [...editForm(panel).querySelectorAll("[data-dp-item]")]
+
+  // As text.
+  const panel = await mount("/api/users", subform("base64"))
+  await click(panel, rows(panel)[1], "Edit")
+  assert.equal(items(panel).length, 2)
+  choose(items(panel)[1], "scan", file("Scan.", "scan.txt"))
+  await submit(panel, editForm(panel))
+  assert.equal(
+    write().headers["content-type"] ?? write().headers["Content-Type"],
+    "application/json",
+  )
+  assert.deepEqual(write().body, {
+    emails_attributes: [{ id: 4, scan: `data:text/plain;base64,${base64("Scan.")}` }],
+  })
+
+  // As what a function of the page gives. The function gets the record of the subform, and a
+  // new record has none.
+  const stored = await mount(
+    "/api/users",
+    subform(async (chosen, { field, record }) => {
+      seen.push([chosen.name, field.name, record?.email ?? null])
+      return `stored-${chosen.name}`
+    }),
+  )
+  await click(stored, rows(stored)[1], "Edit")
+  choose(items(stored)[0], "scan", file("A.", "a.txt"))
+  await click(stored, editForm(stored), "Add Email")
+  fill(items(stored)[2], "email", "new@example.com")
+  choose(items(stored)[2], "scan", file("B.", "b.txt"))
+  await submit(stored, editForm(stored))
+  assert.deepEqual(write().body.emails_attributes, [
+    { id: 3, scan: "stored-a.txt" },
+    { email: "new@example.com", scan: "stored-b.txt" },
+  ])
+  assert.deepEqual(seen, [
+    ["a.txt", "scan", "bob2@example.com"],
+    ["b.txt", "scan", null],
+  ])
 })

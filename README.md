@@ -602,7 +602,11 @@ part, so that the API sees the change. The records of a subform go as JSON in on
 Rails and Django REST Framework do not read: for a form that has a subform and a file, use
 another `upload`.
 
-A subform has no file input. drf-spectacular describes a file as a URL, unless its
+A subform has a file input when the write carries the file as a value of JSON: with
+`upload: "base64"`, `"rrf"` or a function. A form of parts has no common name for the file of
+a record inside the write, so with `"multipart"` the subform leaves the field out.
+
+drf-spectacular describes a file as a URL, unless its
 `COMPONENT_SPLIT_REQUEST` setting is on: set the type in `fieldConfig`, or let the panel read the
 `OPTIONS` metadata.
 

@@ -2378,8 +2378,18 @@ export class DataPanel extends LitElement {
    * @returns {Promise<{body: Record<string, *>|FormData}|{error: string}>}
    */
   async _encode(body, fields, record) {
+    // The records of a subform can have files of their own.
+    const subforms = fields
+      .filter((field) => field.association?.input === "form")
+      .map((field) => ({
+        key: field.association.nested.param,
+        pk: field.association.pk,
+        fields: Object.values(this._subResource(field).fields),
+        records: [].concat(record?.[field.name] ?? []).filter(isObject),
+      }))
+
     try {
-      return { body: await encodeUploads(body, fields, record) }
+      return { body: await encodeUploads(body, fields, record, subforms) }
     } catch (error) {
       return { error: String(error?.message || error) }
     }
@@ -3553,8 +3563,9 @@ export class DataPanel extends LitElement {
         item.association?.param !== foreignKey &&
         // One level of subforms keeps the form readable.
         item.association?.input !== "form" &&
-        // A write of the owner has no common form for the file of a record inside it.
-        item.type !== "file",
+        // A record inside a write has a place for a file only as a value of JSON (see
+        // `upload`): a form of parts has no common name for it.
+        (item.type !== "file" || item.upload !== "multipart"),
     )
   }
 
