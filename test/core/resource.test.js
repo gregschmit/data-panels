@@ -5,8 +5,10 @@ import {
   buildResource,
   collectionUrl,
   DEFAULTS,
+  fillTemplate,
   memberUrl,
   mergeConfig,
+  nestedConfig,
   recordPermits,
 } from "../../src/core/resource.js"
 
@@ -48,7 +50,7 @@ test("builds the fields from a schema, with the configuration on top", () => {
 
   assert.equal(resource.url, "/api/users")
   assert.equal(resource.trailingSlash, true)
-  assert.deepEqual(resource.baseQuery, { team: "3" })
+  assert.deepEqual(resource.baseQuery, [["team", "3"]])
   assert.equal(resource.title, "Users")
   assert.deepEqual(Object.keys(resource.fields), ["id", "login", "token", "manager", "score"])
   assert.equal(resource.fields.login.label, "Username")
@@ -66,7 +68,7 @@ test("builds the fields from a schema, with the configuration on top", () => {
     delete: false,
     refresh: true,
   })
-  assert.equal(resource.updateMethod, "PUT")
+  assert.equal(resource.endpoints.update.method, "PUT")
 })
 
 test("infers the fields from a record when nothing names them", () => {
@@ -115,4 +117,173 @@ test("lets a record refuse an action", () => {
   assert.equal(recordPermits(resource, { "can_update?": false }, "update"), false)
   assert.equal(recordPermits(resource, { "can_update?": false }, "delete"), true)
   assert.equal(recordPermits(resource, {}, "update"), true)
+})
+
+test("merges sets of named parts, and ignores a set that is not an object", () => {
+  const config = mergeConfig(
+    { renderers: { boolean: 1 }, fieldConfig: { a: { label: "A" } }, pagination: null },
+    {
+      renderers: { date: 2 },
+      fieldConfig: { a: { type: "integer" }, b: {} },
+      endpoints: { delete: { method: "POST", path: "remove" } },
+      pagination: false,
+    },
+  )
+
+  assert.deepEqual(config.renderers, { boolean: 1, date: 2 })
+  assert.deepEqual(config.fieldConfig, { a: { label: "A", type: "integer" }, b: {} })
+  assert.deepEqual(config.endpoints.delete, { method: "POST", path: "remove" })
+  assert.deepEqual(config.endpoints.create, { method: "POST", path: "" })
+  assert.deepEqual(config.pagination.pageSize, [])
+  assert.equal(DEFAULTS.endpoints.delete.method, "DELETE", "the defaults do not change")
+})
+
+test("keeps the fields of the records when the configuration names only some", () => {
+  const config = mergeConfig({ src: "/a", fieldConfig: { balance: { format: {} } } })
+  const resource = buildResource(config, null, { id: 1, login: "a", balance: "1" })
+
+  assert.deepEqual(Object.keys(resource.fields), ["id", "login", "balance"])
+})
+
+test("lets the configuration make the primary key editable", () => {
+  const config = mergeConfig({
+    src: "/a",
+    pkField: "sku",
+    fieldConfig: { sku: { readonly: false } },
+  })
+
+  assert.equal(buildResource(config, null, { sku: "x" }).fields.sku.readonly, false)
+  assert.equal(buildResource(mergeConfig({ src: "/a" }), null, { id: 1 }).fields.id.readonly, true)
+})
+
+test("turns on the sorting, the search and the filters that the schema declares", () => {
+  const base = { fields: { name: { type: "string" }, status: { type: "string" } } }
+  const config = mergeConfig({ src: "/a" })
+
+  const declared = buildResource(config, {
+    ...base,
+    queryParams: ["ordering", "search", "status", "page"],
+  })
+  assert.equal(declared.sortable, true)
+  assert.equal(declared.fields.name.sortable, true)
+  assert.equal(declared.searchable, true)
+  assert.deepEqual(declared.filterFields, ["status"])
+
+  const silent = buildResource(config, base)
+  assert.equal(silent.sortable, false)
+  assert.equal(silent.searchable, false)
+  assert.deepEqual(silent.filterFields, [])
+
+  const any = buildResource(mergeConfig({ src: "/a", sortable: false }), {
+    ...base,
+    anyQuery: true,
+  })
+  assert.equal(any.sortable, false, "the configuration wins")
+  assert.equal(any.searchable, true)
+})
+
+test("adds the actions that the schema lists, unless the configuration hides them", () => {
+  const schema = {
+    fields: {},
+    extraActions: [
+      { name: "ping", label: "Ping", method: "GET", member: false },
+      { name: "ban", label: "Ban", method: "POST", member: true },
+      { name: "purge", label: "Purge", method: "POST", member: true },
+    ],
+  }
+  const memberActions = [
+    { name: "ban", label: "Ban user", confirm: "Sure?" },
+    { name: "purge", hidden: true },
+  ]
+  const resource = buildResource(mergeConfig({ src: "/a", memberActions }), schema)
+
+  assert.deepEqual(
+    resource.collectionActions.map((action) => action.name),
+    ["ping"],
+  )
+  // The configuration changes parts of an action that the schema lists.
+  assert.deepEqual(resource.memberActions, [
+    { name: "ban", label: "Ban user", confirm: "Sure?", method: "POST", member: true },
+  ])
+
+  const none = buildResource(mergeConfig({ src: "/a", discoverActions: false }), schema)
+  assert.deepEqual(none.collectionActions, [])
+})
+
+test("describes an association from the schema and the configuration", () => {
+  const found = (many, param) => ({ many, param, pk: "id" })
+  const schema = {
+    fields: {
+      manager: { type: "object", association: found(false, "manager_id") },
+      emails: { type: "array", association: found(true, "email_ids") },
+      phone: { type: "object", association: found(false, null) },
+    },
+  }
+  const config = mergeConfig({
+    src: "/api/users",
+    fieldConfig: {
+      manager: { association: { src: "/api/users", create: true } },
+      emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+      phone: { association: { kind: "hasOne", nestedSrc: "/api/users/{id}/phone" } },
+    },
+  })
+  const resource = buildResource(config, schema)
+  const { manager, emails, phone } = resource.fields
+
+  assert.equal(manager.association.select, true)
+  assert.deepEqual(manager.association.create, {})
+  assert.equal(manager.readonly, false)
+  assert.equal(emails.association.select, false, "the emails belong to the user")
+  assert.equal(emails.readonly, true)
+  assert.equal(phone.readonly, true)
+
+  const record = { id: 7 }
+  const byFilter = nestedConfig(resource, emails, record)
+  assert.equal(byFilter.src, "/api/emails")
+  assert.deepEqual(byFilter.query, { user_id: 7 })
+  assert.deepEqual(byFilter.createValues, { user_id: 7 })
+
+  const byPath = nestedConfig(resource, phone, record)
+  assert.equal(byPath.src, "/api/users/7/phone")
+  assert.equal(byPath.singular, true)
+
+  assert.equal(nestedConfig(resource, manager, record), null)
+})
+
+test("takes an association from the configuration alone", () => {
+  // Django REST Framework sends the primary keys, and takes them under the same name.
+  const keys = buildResource(
+    mergeConfig({
+      src: "/api/users/",
+      fieldConfig: {
+        manager: { association: { kind: "belongsTo", src: "/api/users/" } },
+        teams: { association: { kind: "habtm", src: "/api/teams/" } },
+      },
+    }),
+    null,
+    { id: 1, manager: 3, teams: [1, 2] },
+  )
+  assert.equal(keys.fields.manager.association.param, "manager")
+  assert.equal(keys.fields.teams.association.param, "teams")
+  assert.equal(keys.fields.teams.association.many, true)
+  assert.equal(keys.fields.teams.readonly, false)
+
+  const records = buildResource(
+    mergeConfig({
+      src: "/a",
+      fieldConfig: { manager: { association: { kind: "belongsTo", src: "/u" } } },
+    }),
+    null,
+    { id: 1, manager: { id: 3 } },
+  )
+  assert.equal(records.fields.manager.association.param, "manager_id")
+})
+
+test("fills a template from a record", () => {
+  assert.equal(fillTemplate("/api/users/{id}/emails", { id: 7 }), "/api/users/7/emails")
+  assert.equal(fillTemplate("/a/{slug}", { slug: "a b/c" }), "/a/a%20b%2Fc")
+  assert.deepEqual(fillTemplate({ user_id: "{id}", kind: "x" }, { id: 7 }), {
+    user_id: 7,
+    kind: "x",
+  })
 })

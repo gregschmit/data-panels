@@ -75,18 +75,19 @@ test("sends only what the user changed", () => {
   const inputs = { login: "bob", age: "31", balance: "5.00", is_admin: false, state: "1" }
   assert.deepEqual(readForm(editable, inputs, record), { body: { age: 31 }, errors: {} })
 
-  // An API that replaces the record gets every input.
+  // An API that replaces the record gets every value. An untouched one goes back as it came.
   assert.deepEqual(readForm(editable, inputs, record, true).body, {
     login: "bob",
     age: 31,
     balance: "5.00",
     is_admin: false,
-    state: 3,
+    state: "archived",
   })
 
-  // A new record leaves the untouched inputs to the server's defaults.
+  // A new record leaves the untouched inputs to the server's defaults. A checkbox with no known
+  // default is sent as it shows.
   assert.deepEqual(readForm(editable, { login: "carol", age: "", is_admin: false }, null), {
-    body: { login: "carol" },
+    body: { login: "carol", is_admin: false },
     errors: {},
   })
 
@@ -117,4 +118,112 @@ test("reads the errors of Django REST Framework", () => {
   })
   assert.deepEqual(parseErrors({ detail: "Not found." }, []), { base: [], fields: {} })
   assert.deepEqual(parseErrors(null, []), { base: [], fields: {} })
+})
+
+test("sends an untouched value back whole, for an API that replaces the record", () => {
+  const record = {
+    id: 1,
+    login: null,
+    day_start: "08:12:45",
+    seen_at: "2026-11-12T21:30:23.456Z",
+    is_admin: null,
+  }
+  const editable = formFields(resource, ["login", "day_start", "seen_at", "is_admin"])
+  const inputs = Object.fromEntries(
+    editable.map((field) => [field.name, toInput(field, record[field.name])]),
+  )
+
+  // The inputs hold less: no seconds, and no difference between null and blank.
+  assert.equal(inputs.day_start, "08:12")
+  assert.deepEqual(readForm(editable, inputs, record, true).body, {
+    login: null,
+    day_start: "08:12:45",
+    seen_at: "2026-11-12T21:30:23.456Z",
+    is_admin: null,
+  })
+})
+
+test("sends a default that only the configuration knows", () => {
+  const schema = {
+    fields: {
+      role: { type: "string", default: "member" },
+      plan: { type: "string" },
+      active: { type: "boolean", default: true },
+      admin: { type: "boolean" },
+    },
+  }
+  const config = mergeConfig({ src: "/a", fieldConfig: { plan: { default: "free" } } })
+  const editable = formFields(buildResource(config, schema), ["role", "plan", "active", "admin"])
+  const inputs = Object.fromEntries(
+    editable.map((field) => [field.name, toInput(field, field.default)]),
+  )
+
+  // The server applies `role` and `active` by itself.
+  assert.deepEqual(readForm(editable, inputs, null).body, { plan: "free", admin: false })
+})
+
+test("rejects a whole number that JavaScript cannot hold", () => {
+  assert.equal(fromInput(fields.age, "9007199254740993").error, "is too large")
+})
+
+test("reads and writes the keys of an association", () => {
+  const schema = {
+    fields: {
+      manager: { type: "object", association: { many: false, param: "manager_id", pk: "id" } },
+      teams: { type: "array", association: { many: true, param: "team_ids", pk: "id" } },
+    },
+  }
+  const config = mergeConfig({
+    src: "/a",
+    fieldConfig: {
+      manager: { association: { src: "/users" } },
+      teams: { association: { src: "/teams" } },
+    },
+  })
+  const { manager, teams } = buildResource(config, schema).fields
+
+  assert.equal(manager.readonly, false)
+  assert.equal(toInput(manager, { id: 3, login: "a" }), "3")
+  assert.equal(toInput(manager, 3), "3", "an API can send only the key")
+  assert.equal(toInput(manager, null), "")
+  assert.equal(toInput(teams, [{ id: 2 }, { id: 10 }]), "[10,2]", "the order does not matter")
+  assert.deepEqual(fromInput(manager, ""), { value: null })
+
+  const record = { id: 1, manager: { id: 3 }, teams: [{ id: 2 }] }
+  assert.deepEqual(readForm([manager, teams], { manager: "4", teams: "[2]" }, record), {
+    body: { manager_id: 4 },
+    errors: {},
+  })
+  assert.deepEqual(readForm([manager, teams], { manager: "3", teams: "[2,5]" }, record).body, {
+    team_ids: [2, 5],
+  })
+})
+
+test("reads a list of options", () => {
+  const options = [
+    { value: "mon", label: "Monday" },
+    { value: "tue", label: "Tuesday" },
+  ]
+  const config = mergeConfig({
+    src: "/a",
+    fieldConfig: { days: { type: "array", multiple: true, options } },
+  })
+  const { days } = buildResource(config).fields
+
+  assert.equal(days.readonly, false)
+  assert.equal(toInput(days, ["tue"]), "[1]")
+  assert.deepEqual(fromInput(days, "[0,1]"), { value: ["mon", "tue"] })
+})
+
+test("reads errors under a field named like a message, or under another key", () => {
+  assert.deepEqual(parseErrors({ message: ["is required"] }, []), {
+    base: [],
+    fields: { message: ["is required"] },
+  })
+
+  const data = { error: "Invalid.", fields: { login: ["is required"] } }
+  assert.deepEqual(parseErrors(data, [], "fields"), {
+    base: [],
+    fields: { login: ["is required"] },
+  })
 })

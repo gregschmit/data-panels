@@ -2,6 +2,7 @@
 
 export { request, buildUrl } from "./http.js"
 export { isOpenAPI, describeOpenAPI } from "./openapi.js"
+export { isDRFMetadata, describeDRF } from "./drf.js"
 export {
   DEFAULTS,
   defaults,
@@ -11,7 +12,19 @@ export {
   collectionUrl,
   memberUrl,
   recordPermits,
+  fillTemplate,
+  inheritedConfig,
+  nestedConfig,
 } from "./resource.js"
-export { parseSort, formatSort, cycleSort, listQuery, parseList, pageWindow } from "./list.js"
-export { toInput, fromInput, readForm, parseErrors } from "./form.js"
+export {
+  parseSort,
+  formatSort,
+  cycleSort,
+  filterValue,
+  listQuery,
+  parseList,
+  localList,
+  pageWindow,
+} from "./list.js"
+export { toInput, fromInput, readForm, parseErrors, associationIds, setInput } from "./form.js"
 export * as format from "./format.js"

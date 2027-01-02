@@ -9,12 +9,30 @@
         color-scheme: light dark;
       }
       body {
-        background-color: light-dark(white, black);
-        color: light-dark(black, white);
-        font-family: sans-serif;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0.75rem;
+        background-color: light-dark(white, #101114);
+        color: light-dark(#1b1d21, #e8eaed);
+        font-family: system-ui, sans-serif;
+      }
+      h2 {
+        margin-top: 2.5rem;
       }
       #mode {
         float: right;
+      }
+      .phone {
+        max-width: 390px;
+        padding: 0.5rem;
+        border: 1px solid light-dark(#c9ccd1, #3d4148);
+        border-radius: 1rem;
+      }
+      /* A theme is a few custom properties. */
+      .green {
+        --dp-accent: light-dark(#0f766e, #5eead4);
+        --dp-radius: 0;
+        --dp-font-family: Georgia, serif;
       }
     </style>
   </head>
@@ -36,36 +54,74 @@
     </div>
 
     <h2>Kitchen sink</h2>
+    <p>
+      Search, filters, selection, in-place editing in the detail view, extra actions, and
+      associations: a user has a manager, teams and emails.
+    </p>
     <data-panel id="users" src="/api/users"></data-panel>
 
     <h2>No configuration</h2>
-    <p>The fields, labels and actions come from the API's <code>OPTIONS</code> response.</p>
+    <p>
+      The fields, labels and actions come from the <code>OPTIONS</code> response of the API. The
+      address has a fixed filter: <code>/api/users?is_admin=true</code>.
+    </p>
     <data-panel src="/api/users?is_admin=true"></data-panel>
 
     <h2>Singular resource</h2>
-    <data-panel src="/api/account"></data-panel>
+    <data-panel src="/api/account" config='{"inlineEdit": true}'></data-panel>
 
-    <h2>Django REST Framework format</h2>
-    <data-panel
-      src="/api/drf/users/"
-      config='{"title": "Users", "sortable": true, "pagination": {"pageSize": [5, 10]}}'
-    ></data-panel>
+    <h2>Small screen</h2>
+    <p>
+      A narrow panel shows icons in place of words, and cards in place of table rows. Press and hold
+      a button to see what it does.
+    </p>
+    <div class="phone">
+      <data-panel id="phone" src="/api/users"></data-panel>
+    </div>
 
-    <h2>Plain array</h2>
-    <data-panel
-      src="/api/plain/users"
-      config='{"fields": ["id", "login", "is_admin", "age"], "canCreate": false}'
-    ></data-panel>
+    <h2>Django REST Framework</h2>
+    <p>
+      The labels and choices come from the framework's own <code>OPTIONS</code> answer. The
+      associations are bare keys, so the configuration says where their records are.
+    </p>
+    <data-panel id="drf" src="/api/drf/users/"></data-panel>
+
+    <h2>In the browser</h2>
+    <p>
+      This API returns a plain array with every record. The panel sorts, searches, filters and pages
+      it with no more requests.
+    </p>
+    <data-panel id="plain" src="/api/plain/users"></data-panel>
+
+    <h2>An API with conventions of its own</h2>
+    <p>
+      No schema, a page under <code>data</code> and <code>meta</code>, <code>sort</code> and
+      <code>dir</code> parameters, <code>PUT</code> to update, and a <code>POST</code> to delete.
+    </p>
+    <data-panel id="generic" class="green" src="/api/generic/users"></data-panel>
 
     <script type="module">
       import { html, format } from "/src/index.js"
 
       document.querySelector("#users").config = {
-        pagination: { pageSize: [5, 2, 10, 20, 50] },
-        autoRefreshSeconds: 4,
-        sortable: true,
+        recordTitle: "User",
+        pagination: { pageSize: [5, 10, 20, 50] },
+        autoRefreshSeconds: 30,
         initialSort: "-id",
-        listFields: ["id", "login", "name", "is_admin", "age", "balance", "status", "worth"],
+        listFields: [
+          "id",
+          "login",
+          "name",
+          "is_admin",
+          "age",
+          "balance",
+          "status",
+          "worth",
+          "teams",
+        ],
+        filterFields: ["status", "is_admin", "age"],
+        selectable: true,
+        inlineEdit: true,
         fieldConfig: {
           is_admin: { format: { style: "badge", true: "Yes", false: "No" } },
           balance: {
@@ -81,10 +137,100 @@
                 ? html`<span class="dp-badge dp-badge-info">High</span>`
                 : format.formatNumber(record.balance / 100, { maximumFractionDigits: 1 }),
           },
+          // Choose one of the users.
+          manager: { association: { src: "/api/users" } },
+          // Choose some of the teams, or make a new one.
+          teams: { association: { src: "/api/teams", create: { recordTitle: "Team" } } },
+          // The emails of a user, in a panel of their own.
+          emails: {
+            association: {
+              kind: "hasMany",
+              src: "/api/emails",
+              foreignKey: "user_id",
+              panel: { recordTitle: "Email", listFields: ["email", "is_primary"] },
+            },
+          },
         },
-        updateFields: ["login", "name", { Details: ["age", "balance", "status", "is_admin"] }],
-        memberActions: [{ name: "promote", label: "Promote", confirm: "Make this user an admin?" }],
+        updateFields: [
+          "login",
+          "name",
+          { Details: ["age", "balance", "status", "is_admin"] },
+          { Relations: ["manager", "teams"] },
+        ],
+        // The API lists `promote` already. This adds a question, and makes it work on a selection.
+        memberActions: [{ name: "promote", confirm: "Make this user an admin?", batch: true }],
+        collectionActions: [
+          {
+            name: "count",
+            label: "Count admins",
+            run: ({ panel }) =>
+              `${panel.records.filter((record) => record.is_admin).length} admins on this page.`,
+          },
+        ],
         help: html`This is a test panel of <strong>users</strong>.`,
+      }
+
+      document.querySelector("#phone").config = {
+        recordTitle: "User",
+        listFields: ["login", "name", "status", "is_admin"],
+        filterFields: ["status"],
+        inlineEdit: true,
+        pagination: { pageSize: 4 },
+        help: "Press and hold a button to see its name.",
+      }
+
+      document.querySelector("#drf").config = {
+        title: "Users",
+        recordTitle: "User",
+        sortable: true,
+        searchable: true,
+        filterFields: ["status"],
+        pagination: { pageSize: [5, 10] },
+        listFields: ["id", "login", "name", "status", "manager", "teams"],
+        fieldConfig: {
+          manager: {
+            displayFields: ["login"],
+            association: { kind: "belongsTo", src: "/api/drf/users/" },
+          },
+          teams: { association: { kind: "habtm", src: "/api/drf/teams/" } },
+        },
+      }
+
+      document.querySelector("#plain").config = {
+        schema: false,
+        clientSide: true,
+        fields: ["id", "login", "name", "is_admin", "age", "status"],
+        filterFields: ["is_admin", "status"],
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false,
+        pagination: { pageSize: [10, 25] },
+      }
+
+      document.querySelector("#generic").config = {
+        schema: false,
+        title: "Users",
+        fields: ["id", "login", "name", "age"],
+        canCreate: false,
+        sortable: true,
+        sortParam: ([key]) => (key ? { sort: key.field, dir: key.desc ? "desc" : "asc" } : {}),
+        searchable: true,
+        searchParam: "q",
+        errorsKey: "fields",
+        endpoints: {
+          update: { method: "PUT" },
+          delete: { method: "POST", path: "remove" },
+        },
+        pagination: {
+          pageSize: 5,
+          params: { pageSize: "per_page" },
+          keys: {
+            results: "data",
+            count: "meta.total",
+            page: "meta.page",
+            pageSize: "meta.per_page",
+          },
+        },
       }
 
       // Try any API: `?src=...`.
@@ -92,7 +238,7 @@
       if (src) {
         const custom = document.querySelector("#custom")
         custom.hidden = false
-        custom.querySelector("data-panel").config = { src, sortable: true }
+        custom.querySelector("data-panel").config = { src }
       }
 
       const mode = document.querySelector("#mode")

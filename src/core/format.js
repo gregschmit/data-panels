@@ -149,6 +149,9 @@ export function summarize(field, record) {
  * @param {*} value
  */
 export function formatValue(field, value) {
+  if (field.options && Array.isArray(value)) {
+    return value.map((item) => formatValue(field, item)).join(", ")
+  }
   if (field.options) {
     const index = optionIndex(field, value)
     if (index !== -1) {

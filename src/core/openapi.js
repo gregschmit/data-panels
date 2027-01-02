@@ -22,8 +22,19 @@
  * @property {boolean} [writeOnly]
  * @property {boolean} [required]
  * @property {Option[]} [options]
+ * @property {boolean} [multiple]  The value is a list of options.
  * @property {*} [default]
  * @property {string[]} [displayFields]  For an association: the sub-fields that identify a record.
+ * @property {SchemaAssociation} [association]
+ */
+
+/**
+ * What a schema says about a field that holds other records.
+ *
+ * @typedef {object} SchemaAssociation
+ * @property {boolean} many
+ * @property {string|null} param  The key that takes the primary keys in a write, e.g. `user_id`.
+ * @property {string} pk  The primary key of the associated records.
  */
 
 /**
@@ -45,6 +56,10 @@
  * @property {{list: boolean, create: boolean, show: boolean, update: boolean, delete: boolean}} can
  * @property {"PATCH"|"PUT"} updateMethod
  * @property {ExtraAction[]} extraActions
+ * @property {string[]|null} queryParams  The query parameters of the list, when the document
+ *   names them.
+ * @property {boolean} anyQuery  True for an API that sorts, searches and filters by any field
+ *   with no declared parameters (Rails REST Framework).
  */
 
 const METHODS = ["get", "post", "put", "patch", "delete"]
@@ -123,6 +138,23 @@ function successSchema(doc, operation) {
   return code ? contentSchema(doc, responses[code]) : null
 }
 
+// The properties that a page of records has beside the records.
+const PAGE_KEYS = new Set([
+  "count",
+  "total",
+  "total_count",
+  "total_items",
+  "total_pages",
+  "page",
+  "page_size",
+  "per_page",
+  "next",
+  "previous",
+  "links",
+  "meta",
+  "pagination",
+])
+
 // Find the schema of one record. The input can be the record, a list of them, or a page of them.
 function recordSchema(doc, schema, depth = 0) {
   schema = deref(doc, schema)
@@ -146,10 +178,12 @@ function recordSchema(doc, schema, depth = 0) {
     return null
   }
 
-  // A page of records holds them in one array property.
+  // A page of records holds them in one array property. A record can have such a property too
+  // (an order has `items`), so the other properties must all be about paging.
   for (const key of ["results", "data", "items"]) {
     const list = deref(doc, schema.properties[key])
-    if (list?.type === "array") {
+    const others = Object.keys(schema.properties).filter((name) => name !== key)
+    if (list?.type === "array" && others.every((name) => PAGE_KEYS.has(name))) {
       const item = recordSchema(doc, list.items, depth + 1)
       if (item) {
         return item
@@ -203,8 +237,25 @@ function schemaField(doc, name, rawProperty, required) {
   const options = fieldOptions(property)
   if (options) field.options = options
 
+  // A list of options, such as a multiple choice.
+  if (field.type === "array" && !options) {
+    const itemOptions = fieldOptions(deref(doc, property.items) || {})
+    if (itemOptions) {
+      field.options = itemOptions
+      field.multiple = true
+    }
+  }
+
   const displayFields = property["x-rrf-association_fields"]
   if (Array.isArray(displayFields)) field.displayFields = displayFields
+
+  if (property["x-rrf-kind"] === "association") {
+    field.association = {
+      many: field.type === "array",
+      param: property["x-rrf-id_field"] || null,
+      pk: property["x-rrf-association_pk"] || "id",
+    }
+  }
 
   return field
 }
@@ -252,15 +303,32 @@ export function describeOpenAPI(doc, src) {
   // A singular resource does everything on one path.
   const record = member || collection
 
-  const schema =
+  // What the API accepts for a record can differ from what it returns for one.
+  const bodySchema = (operation) => recordSchema(doc, contentSchema(doc, operation?.requestBody))
+  const create = bodySchema(collection.post)
+  const writes = [create, bodySchema(record.patch), bodySchema(record.put)].filter(Boolean)
+  const read =
     recordSchema(doc, successSchema(doc, record.get)) ||
-    recordSchema(doc, contentSchema(doc, collection.post?.requestBody)) ||
     recordSchema(doc, successSchema(doc, collection.get)) ||
-    recordSchema(doc, contentSchema(doc, (record.patch || record.put)?.requestBody))
+    writes[0]
 
+  const required = (create || read)?.required || []
   const fields = {}
-  for (const [name, property] of Object.entries(schema?.properties || {})) {
-    fields[name] = schemaField(doc, name, property, schema.required || [])
+  for (const [name, property] of Object.entries(read?.properties || {})) {
+    fields[name] = schemaField(doc, name, property, required)
+  }
+
+  const writable = new Set(writes.flatMap((write) => Object.keys(write.properties || {})))
+  for (const write of writes) {
+    for (const [name, property] of Object.entries(write.properties || {})) {
+      // A field that the API takes but never returns, such as a password.
+      fields[name] ??= { ...schemaField(doc, name, property, required), writeOnly: true }
+    }
+  }
+  for (const [name, field] of Object.entries(fields)) {
+    if (writes.length && !writable.has(name)) {
+      field.readonly = true
+    }
   }
 
   let pkField = doc["x-rrf-primary_key"] || null
@@ -282,7 +350,19 @@ export function describeOpenAPI(doc, src) {
     },
     updateMethod: record.patch || !record.put ? "PATCH" : "PUT",
     extraActions: extraActions(doc, found.base, memberKey),
+    queryParams: queryParams(doc, collection),
+    anyQuery: Object.keys(doc).some((key) => key.startsWith("x-rrf-")),
   }
+}
+
+// The names of the query parameters that the document declares for the list.
+function queryParams(doc, collection) {
+  const names = [...(collection.parameters || []), ...(collection.get?.parameters || [])]
+    .map((parameter) => deref(doc, parameter))
+    .filter((parameter) => parameter?.in === "query" && parameter.name)
+    .map((parameter) => parameter.name)
+
+  return names.length ? names : null
 }
 
 function escapeRegExp(string) {

@@ -11,19 +11,27 @@
 /**
  * @typedef {object} RequestOptions
  * @property {string} [method]
- * @property {Record<string, *>} [query]  Blank values are left out.
+ * @property {Record<string, *>|Array<[string, *]>} [query]  Blank values are left out.
  * @property {*} [body]  Sent as JSON.
  * @property {Record<string, string>} [headers]
  * @property {typeof fetch} [fetch]
  * @property {AbortSignal} [signal]
  */
 
-/** Append query parameters to a URL. Null, undefined and empty-string values are left out. */
+/**
+ * Append query parameters to a URL. Null, undefined and empty-string values are left out. A list
+ * of values repeats the parameter.
+ *
+ * @param {string} url
+ * @param {Record<string, *>|Array<[string, *]>} [query]
+ */
 export function buildUrl(url, query = {}) {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== null && value !== undefined && value !== "") {
-      params.append(key, String(value))
+  for (const [key, value] of Array.isArray(query) ? query : Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== null && item !== undefined && item !== "") {
+        params.append(key, String(item))
+      }
     }
   }
 

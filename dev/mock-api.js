@@ -1,6 +1,7 @@
 // A small in-memory API for the demo page and for the tests. It answers in the formats of Rails
-// REST Framework (`/api/users`, `/api/account`), of Django REST Framework (`/api/drf/users/`), and
-// of an API with no conventions at all (`/api/plain/users`).
+// REST Framework (`/api/users`, `/api/teams`, `/api/emails`, `/api/account`), of Django REST
+// Framework (`/api/drf/...`), and of APIs with other conventions (`/api/plain/users`,
+// `/api/generic/users`).
 //
 // It works on Fetch API `Request` and `Response` objects, so that tests can use it as `fetch`.
 
@@ -10,9 +11,14 @@ const { Response, URL } = globalThis
 const FIRST_NAMES = ["Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan"]
 const LAST_NAMES = ["Smith", "Jones", "Nguyen", "Garcia", "Kim", "Okafor", "Rossi"]
 const STATUSES = ["", "online", "offline", "busy"]
+const TEAMS = ["Support", "Sales", "Engineering", "Design"]
 
-function seedUsers(count) {
-  return Array.from({ length: count }, (_, i) => {
+// The query parameters that are not filters.
+const RESERVED = ["search", "q", "ordering", "sort", "dir", "page", "page_size", "per_page"]
+
+function seed(count) {
+  const teams = TEAMS.map((name, i) => ({ id: i + 1, name }))
+  const users = Array.from({ length: count }, (_, i) => {
     const first = FIRST_NAMES[i % FIRST_NAMES.length]
     const last = LAST_NAMES[i % LAST_NAMES.length]
     return {
@@ -25,67 +31,141 @@ function seedUsers(count) {
       status: STATUSES[i % STATUSES.length],
       last_reviewed_on: `2026-${String((i % 12) + 1).padStart(2, "0")}-15`,
       created_at: new Date(Date.UTC(2026, 0, 1 + i, 9, 30)).toISOString(),
-      manager: i ? { id: 1, login: "alice1" } : null,
+      manager_id: i ? 1 : null,
+      team_ids: i % 3 === 0 ? [1, 3] : [(i % TEAMS.length) + 1],
     }
   })
+  const emails = users.flatMap((user) => [
+    { id: user.id * 2 - 1, user_id: user.id, email: `${user.login}@example.com`, is_primary: true },
+    { id: user.id * 2, user_id: user.id, email: `${user.login}@work.example`, is_primary: false },
+  ])
+
+  return { users, teams, emails }
+}
+
+const ref = (name) => ({ $ref: `#/components/schemas/${name}` })
+
+// An operation that takes and returns the given schema.
+function operations(name) {
+  const body = { content: { "application/json": { schema: ref(name) } } }
+  const ok = { responses: { 200: { description: "Success", ...body } } }
+
+  return { ok, write: { ...ok, requestBody: body } }
+}
+
+function association(title, type, className, idField, fields) {
+  return {
+    title,
+    type,
+    "x-rrf-kind": "association",
+    "x-rrf-reflection": { class_name: className },
+    "x-rrf-association_pk": "id",
+    "x-rrf-association_fields": fields,
+    "x-rrf-id_field": idField,
+  }
+}
+
+const SCHEMAS = {
+  User: {
+    type: "object",
+    required: ["id", "login"],
+    properties: {
+      id: { title: "ID", type: "integer", readOnly: true },
+      login: { title: "Login", type: "string", default: "" },
+      name: { title: "Name", type: "string", default: "" },
+      is_admin: { title: "Is Admin", type: "boolean" },
+      age: { title: "Age", type: "integer" },
+      balance: { title: "Balance", type: "decimal" },
+      status: {
+        title: "Status",
+        type: "string",
+        default: "",
+        oneOf: [
+          { const: "", title: "Unknown" },
+          { const: "online", title: "Online" },
+          { const: "offline", title: "Offline" },
+          { const: "busy", title: "Busy" },
+        ],
+      },
+      last_reviewed_on: { title: "Last Reviewed On", type: "date" },
+      created_at: { title: "Created At", type: "datetime", readOnly: true },
+      manager: association("Manager", "object", "User", "manager_id", ["id", "login"]),
+      teams: association("Teams", "array", "Team", "team_ids", ["id", "name"]),
+      emails: association("Emails", "array", "Email", "email_ids", ["id", "email"]),
+    },
+  },
+  Team: {
+    type: "object",
+    required: ["id", "name"],
+    properties: {
+      id: { title: "ID", type: "integer", readOnly: true },
+      name: { title: "Name", type: "string", default: "" },
+    },
+  },
+  Email: {
+    type: "object",
+    required: ["id", "email"],
+    properties: {
+      id: { title: "ID", type: "integer", readOnly: true },
+      user_id: { title: "User ID", type: "integer" },
+      email: { title: "Email", type: "string", default: "" },
+      is_primary: { title: "Is Primary", type: "boolean" },
+    },
+  },
 }
 
 // The part of the document that Rails REST Framework returns from `OPTIONS`.
-function openapi(url, { singular = false } = {}) {
-  const record = { $ref: "#/components/schemas/User" }
-  const json = { content: { "application/json": { schema: record } } }
-  const ok = { responses: { 200: { description: "Success", ...json } } }
-  const write = { ...ok, requestBody: json }
-
+function openapi(name, title, { singular = false, extra = {} } = {}) {
+  const { ok, write } = operations(name)
   const paths = singular
     ? { "/": { get: ok, patch: write, put: write } }
     : {
         "/": { get: ok, post: write },
         "/{id}": { get: ok, patch: write, put: write, delete: ok },
-        "/{id}/promote": { post: { ...ok, summary: "Promote" } },
+        ...extra,
       }
 
   return {
     openapi: "3.1.1",
-    info: { title: singular ? "Account" : "Users" },
-    servers: [{ url }],
+    info: { title },
     paths,
-    components: {
-      schemas: {
-        User: {
-          type: "object",
-          required: ["id", "login"],
-          properties: {
-            id: { title: "ID", type: "integer", readOnly: true },
-            login: { title: "Login", type: "string", default: "" },
-            name: { title: "Name", type: "string", default: "" },
-            is_admin: { title: "Is Admin", type: "boolean" },
-            age: { title: "Age", type: "integer" },
-            balance: { title: "Balance", type: "decimal" },
-            status: {
-              title: "Status",
-              type: "string",
-              default: "",
-              oneOf: [
-                { const: "", title: "Unknown" },
-                { const: "online", title: "Online" },
-                { const: "offline", title: "Offline" },
-                { const: "busy", title: "Busy" },
-              ],
-            },
-            last_reviewed_on: { title: "Last Reviewed On", type: "date" },
-            created_at: { title: "Created At", type: "datetime", readOnly: true },
-            manager: {
-              title: "Manager",
-              type: "object",
-              "x-rrf-association_fields": ["id", "login"],
-            },
-          },
-        },
-      },
-    },
+    components: { schemas: { [name]: SCHEMAS[name] } },
     "x-rrf-primary_key": "id",
   }
+}
+
+// What Django REST Framework returns from `OPTIONS`.
+const DRF_METADATA = {
+  name: "User List",
+  description: "",
+  renders: ["application/json", "text/html"],
+  parses: ["application/json"],
+  actions: {
+    POST: {
+      id: { type: "integer", required: false, read_only: true, label: "ID" },
+      login: { type: "string", required: true, read_only: false, label: "Login", max_length: 150 },
+      name: { type: "string", required: false, read_only: false, label: "Name" },
+      is_admin: { type: "boolean", required: false, read_only: false, label: "Is admin" },
+      age: { type: "integer", required: false, read_only: false, label: "Age" },
+      balance: { type: "decimal", required: false, read_only: false, label: "Balance" },
+      status: {
+        type: "choice",
+        required: false,
+        read_only: false,
+        label: "Status",
+        choices: [
+          { value: "", display_name: "Unknown" },
+          { value: "online", display_name: "Online" },
+          { value: "offline", display_name: "Offline" },
+          { value: "busy", display_name: "Busy" },
+        ],
+      },
+      last_reviewed_on: { type: "date", required: false, read_only: false, label: "Reviewed on" },
+      created_at: { type: "datetime", required: false, read_only: true, label: "Created at" },
+      manager: { type: "field", required: false, read_only: false, label: "Manager" },
+      teams: { type: "field", required: false, read_only: false, label: "Teams" },
+    },
+  },
 }
 
 function json(data, status = 200) {
@@ -103,18 +183,20 @@ function compare(a, b) {
   return Number(a) - Number(b)
 }
 
-// Apply `search` and `ordering`, as both frameworks do.
-function query(users, params) {
-  let list = [...users]
+// Search, filter and sort, as both frameworks do.
+function query(rows, params, { searchFields = [], searchParam = "search" } = {}) {
+  let list = [...rows]
 
-  const search = (params.get("search") || "").toLowerCase()
+  const search = (params.get(searchParam) || "").toLowerCase()
   if (search) {
-    list = list.filter((user) => `${user.login} ${user.name}`.toLowerCase().includes(search))
+    list = list.filter((row) =>
+      searchFields.some((name) => String(row[name]).toLowerCase().includes(search)),
+    )
   }
 
   for (const [key, value] of params) {
-    if (key === "is_admin") {
-      list = list.filter((user) => String(user.is_admin) === value)
+    if (!RESERVED.includes(key) && rows[0] && key in rows[0]) {
+      list = list.filter((row) => String(row[key]) === value)
     }
   }
 
@@ -128,34 +210,114 @@ function query(users, params) {
   return list
 }
 
-function validate(users, attributes, id = null) {
-  const errors = {}
-  if ("login" in attributes || id === null) {
-    if (!attributes.login) {
-      errors.login = ["can't be blank"]
-    } else if (users.some((user) => user.login === attributes.login && user.id !== id)) {
-      errors.login = ["has already been taken"]
-    }
+// A page in the format of Rails REST Framework.
+function rrfPage(list, params) {
+  const pageSize = Math.min(Number(params.get("page_size")) || 10, 100)
+  const page = Math.max(Number(params.get("page")) || 1, 1)
+
+  return {
+    count: list.length,
+    page,
+    page_size: pageSize,
+    total_pages: Math.ceil(list.length / pageSize),
+    results: list.slice((page - 1) * pageSize, page * pageSize),
   }
-  if (attributes.age !== undefined && attributes.age !== null && attributes.age < 0) {
-    errors.age = ["must be greater than or equal to 0"]
+}
+
+// A page in the format of Django REST Framework.
+function drfPage(list, url) {
+  const pageSize = Number(url.searchParams.get("page_size")) || 10
+  const page = Math.max(Number(url.searchParams.get("page")) || 1, 1)
+  const link = (number) => {
+    const next = new URL(url)
+    next.searchParams.set("page", number)
+    return next.toString()
   }
 
-  return errors
+  return {
+    count: list.length,
+    next: page * pageSize < list.length ? link(page + 1) : null,
+    previous: page > 1 ? link(page - 1) : null,
+    results: list.slice((page - 1) * pageSize, page * pageSize),
+  }
 }
+
+const rrfInvalid = (errors) =>
+  json({ message: "Validation failed: " + Object.keys(errors).join(", "), errors }, 400)
+const drfInvalid = (errors) => json(errors, 400)
+const notFound = () => json({ message: "Not found.", detail: "Not found." }, 404)
 
 /**
  * @param {{users?: number}} [options]  How many users to start with.
- * @returns {{handle: (request: Request) => Promise<Response|null>, users: object[], account: object}}
+ * @returns {{handle: (request: Request) => Promise<Response|null>, users: object[],
+ *   teams: object[], emails: object[], account: object}}
  */
 export function createMockApi({ users: count = 57 } = {}) {
-  const users = seedUsers(count)
+  const { users, teams, emails } = seed(count)
   const account = { ...users[0], name: "Alice Smith", age: 34, status: "online" }
-  let nextId = count + 1
+  delete account.manager_id
+  delete account.team_ids
+  const nextId = { users: count + 1, teams: teams.length + 1, emails: emails.length + 1 }
 
-  function create(body) {
+  // A user as Rails REST Framework sends it: with the associated records.
+  function rrfUser(user) {
+    const { manager_id, team_ids, ...rest } = user
+    const manager = users.find((item) => item.id === manager_id)
+    const own = emails.filter((email) => email.user_id === user.id)
+
+    return {
+      ...rest,
+      manager: manager ? { id: manager.id, login: manager.login } : null,
+      teams: teams.filter((team) => team_ids.includes(team.id)),
+      "teams.count": team_ids.length,
+      emails: own.map(({ id, email }) => ({ id, email })),
+      "emails.count": own.length,
+    }
+  }
+
+  // A user as Django REST Framework sends it: with the primary keys of the associated records.
+  function drfUser(user) {
+    const { manager_id, team_ids, ...rest } = user
+    return { ...rest, manager: manager_id, teams: team_ids }
+  }
+
+  function validateUser(attributes, id = null) {
+    const errors = {}
+    if ("login" in attributes || id === null) {
+      if (!attributes.login) {
+        errors.login = ["can't be blank"]
+      } else if (users.some((user) => user.login === attributes.login && user.id !== id)) {
+        errors.login = ["has already been taken"]
+      }
+    }
+    if (attributes.age !== undefined && attributes.age !== null && attributes.age < 0) {
+      errors.age = ["must be greater than or equal to 0"]
+    }
+    if (attributes.manager_id && !users.some((user) => user.id === attributes.manager_id)) {
+      errors.manager_id = ["must exist"]
+    }
+
+    return errors
+  }
+
+  // Each framework has its own names for the keys of the associated records.
+  function userAttributes(body, style) {
+    const { manager, teams: teamList, manager_id, team_ids, ...rest } = body
+    const attributes = { ...rest }
+    if (style === "drf") {
+      if (manager !== undefined) attributes.manager_id = manager
+      if (teamList !== undefined) attributes.team_ids = teamList
+    } else {
+      if (manager_id !== undefined) attributes.manager_id = manager_id
+      if (team_ids !== undefined) attributes.team_ids = team_ids
+    }
+
+    return attributes
+  }
+
+  function createUser(attributes) {
     const user = {
-      id: nextId++,
+      id: nextId.users++,
       login: "",
       name: "",
       is_admin: false,
@@ -164,141 +326,262 @@ export function createMockApi({ users: count = 57 } = {}) {
       status: "",
       last_reviewed_on: null,
       created_at: new Date().toISOString(),
-      manager: null,
-      ...body,
+      manager_id: null,
+      team_ids: [],
+      ...attributes,
     }
     users.push(user)
 
     return user
   }
 
-  // CRUD on one user. The two frameworks differ only in how they report a validation error.
-  async function member(request, id, invalid) {
-    const user = users.find((item) => item.id === id)
+  // The list and the records of users, in the format of one framework.
+  async function usersApi(request, url, rest, style) {
+    const { method } = request
+    const serialize = style === "drf" ? drfUser : rrfUser
+    const invalid = style === "drf" ? drfInvalid : rrfInvalid
+    const [id, action] = rest
+
+    if (!id) {
+      if (method === "GET") {
+        const list = query(users, url.searchParams, { searchFields: ["login", "name"] })
+        const page = style === "drf" ? drfPage(list, url) : rrfPage(list, url.searchParams)
+        return json({ ...page, results: page.results.map(serialize) })
+      }
+      if (method === "POST") {
+        const attributes = userAttributes(await request.json(), style)
+        const errors = validateUser(attributes)
+        return Object.keys(errors).length
+          ? invalid(errors)
+          : json(serialize(createUser(attributes)), 201)
+      }
+      return json({ message: "Method not allowed." }, 405)
+    }
+
+    const user = users.find((item) => item.id === Number(id))
     if (!user) {
       return json({ message: `Couldn't find User with 'id'=${id}`, detail: "Not found." }, 404)
     }
 
-    if (request.method === "GET") {
-      return json(user)
+    if (action === "promote" && method === "POST") {
+      user.is_admin = true
+      return json({ message: `${user.login} is now an admin.` })
     }
-    if (request.method === "DELETE") {
+    if (action) {
+      return notFound()
+    }
+
+    if (method === "GET") {
+      return json(serialize(user))
+    }
+    if (method === "DELETE") {
       users.splice(users.indexOf(user), 1)
       return json(null, 204)
     }
-    if (request.method === "PATCH" || request.method === "PUT") {
-      const body = await request.json()
-      const errors = validate(users, body, id)
+    if (method === "PATCH" || method === "PUT") {
+      const attributes = userAttributes(await request.json(), style)
+      const errors = validateUser(attributes, user.id)
       if (Object.keys(errors).length) {
         return invalid(errors)
       }
-      Object.assign(user, body, { id })
-      return json(user)
+      Object.assign(user, attributes, { id: user.id })
+      return json(serialize(user))
     }
 
     return json({ message: "Method not allowed." }, 405)
   }
 
-  async function handle(request) {
-    const url = new URL(request.url)
-    const path = url.pathname.replace(/\/+$/, "")
-    const params = url.searchParams
+  // The list and the records of a simple table.
+  async function tableApi(request, url, rest, rows, { name, required, searchFields, fixed = {} }) {
     const { method } = request
+    const [id] = rest
+    const scoped = rows.filter((row) =>
+      Object.entries(fixed).every(([key, value]) => row[key] === value),
+    )
 
-    const rrfInvalid = (errors) =>
-      json({ message: "Validation failed: " + Object.keys(errors).join(", "), errors }, 400)
-
-    if (path === "/api/users") {
-      if (method === "OPTIONS") {
-        return json(openapi(url.origin + path))
+    if (!id) {
+      if (method === "GET") {
+        return json(rrfPage(query(scoped, url.searchParams, { searchFields }), url.searchParams))
       }
       if (method === "POST") {
         const body = await request.json()
-        const errors = validate(users, body)
-        return Object.keys(errors).length ? rrfInvalid(errors) : json(create(body), 201)
+        if (!body[required]) {
+          return rrfInvalid({ [required]: ["can't be blank"] })
+        }
+        const row = { id: nextId[name]++, ...body, ...fixed }
+        rows.push(row)
+        return json(row, 201)
       }
-      if (method === "GET") {
-        const list = query(users, params)
-        const pageSize = Math.min(Number(params.get("page_size")) || 10, 100)
-        const page = Math.max(Number(params.get("page")) || 1, 1)
-        return json({
-          count: list.length,
-          page,
-          page_size: pageSize,
-          total_pages: Math.ceil(list.length / pageSize),
-          results: list.slice((page - 1) * pageSize, page * pageSize),
+      return json({ message: "Method not allowed." }, 405)
+    }
+
+    const row = scoped.find((item) => item.id === Number(id))
+    if (!row) {
+      return notFound()
+    }
+    if (method === "GET") {
+      return json(row)
+    }
+    if (method === "DELETE") {
+      rows.splice(rows.indexOf(row), 1)
+      return json(null, 204)
+    }
+    if (method === "PATCH" || method === "PUT") {
+      Object.assign(row, await request.json(), { id: row.id }, fixed)
+      return json(row)
+    }
+
+    return json({ message: "Method not allowed." }, 405)
+  }
+
+  // An API with conventions of its own: other names for the page, the search and the sort, a
+  // `PUT` to update, and a `POST` to delete.
+  async function genericApi(request, url, rest) {
+    const { method } = request
+    const params = url.searchParams
+    const [id, action] = rest
+
+    if (!id && method === "GET") {
+      const list = query(users, params, { searchFields: ["login", "name"], searchParam: "q" })
+      const field = params.get("sort")
+      if (field) {
+        const sign = params.get("dir") === "desc" ? -1 : 1
+        list.sort((a, b) => compare(a[field], b[field]) * sign)
+      }
+      const perPage = Number(params.get("per_page")) || 10
+      const page = Math.max(Number(params.get("page")) || 1, 1)
+      return json({
+        data: list.slice((page - 1) * perPage, page * perPage).map(drfUser),
+        meta: { total: list.length, page, per_page: perPage },
+      })
+    }
+
+    const user = users.find((item) => item.id === Number(id))
+    if (!user) {
+      return json({ error: "No such user." }, 404)
+    }
+    if (action === "remove" && method === "POST") {
+      users.splice(users.indexOf(user), 1)
+      return json({ ok: true })
+    }
+    if (!action && method === "PUT") {
+      const body = await request.json()
+      if (!body.login) {
+        return json({ error: "Invalid.", fields: { login: ["is required"] } }, 422)
+      }
+      Object.assign(user, userAttributes(body, "drf"), { id: user.id })
+      return json(drfUser(user))
+    }
+
+    return json({ error: "Not supported." }, 405)
+  }
+
+  async function handle(request) {
+    const url = new URL(request.url)
+    const path = url.pathname.replace(/\/+$/, "")
+    const { method } = request
+    const at = (prefix) =>
+      path === prefix || path.startsWith(`${prefix}/`)
+        ? path.slice(prefix.length).split("/").filter(Boolean)
+        : null
+
+    let rest = at("/api/users")
+    if (rest) {
+      const [id, action, ...more] = rest
+      if (!id && method === "OPTIONS") {
+        return json(
+          openapi("User", "Users", {
+            extra: {
+              "/ping": { get: { summary: "Ping", responses: {} } },
+              "/{id}/promote": { post: { summary: "Promote", responses: {} } },
+            },
+          }),
+        )
+      }
+      if (id === "ping" && method === "GET") {
+        return json({ message: "pong" })
+      }
+      // The emails of one user, as a nested resource.
+      if (action === "emails") {
+        const fixed = { user_id: Number(id) }
+        if (!more.length && method === "OPTIONS") {
+          return json(openapi("Email", "Emails"))
+        }
+        return tableApi(request, url, more, emails, {
+          name: "emails",
+          required: "email",
+          searchFields: ["email"],
+          fixed,
         })
       }
+      return usersApi(request, url, rest, "rrf")
     }
 
-    const promote = path.match(/^\/api\/users\/(\d+)\/promote$/)
-    if (promote && method === "POST") {
-      const user = users.find((item) => item.id === Number(promote[1]))
-      if (!user) {
-        return json({ message: "Not found." }, 404)
+    rest = at("/api/teams")
+    if (rest) {
+      if (!rest.length && method === "OPTIONS") {
+        return json(openapi("Team", "Teams"))
       }
-      user.is_admin = true
-      return json({ message: `${user.login} is now an admin.` })
+      return tableApi(request, url, rest, teams, {
+        name: "teams",
+        required: "name",
+        searchFields: ["name"],
+      })
     }
 
-    const rrfMember = path.match(/^\/api\/users\/(\d+)$/)
-    if (rrfMember) {
-      return member(request, Number(rrfMember[1]), rrfInvalid)
+    rest = at("/api/emails")
+    if (rest) {
+      if (!rest.length && method === "OPTIONS") {
+        return json(openapi("Email", "Emails"))
+      }
+      return tableApi(request, url, rest, emails, {
+        name: "emails",
+        required: "email",
+        searchFields: ["email"],
+      })
     }
 
     if (path === "/api/account") {
       if (method === "OPTIONS") {
-        return json(openapi(url.origin + path, { singular: true }))
+        const doc = openapi("User", "Account", { singular: true })
+        const { manager, teams: _teams, emails: _emails, ...properties } = SCHEMAS.User.properties
+        doc.components.schemas.User = { ...SCHEMAS.User, properties: { ...properties, manager } }
+        return json(doc)
       }
       if (method === "GET") {
-        return json(account)
+        return json({ ...account, manager: null })
       }
       if (method === "PATCH" || method === "PUT") {
         Object.assign(account, await request.json(), { id: 1 })
-        return json(account)
+        return json({ ...account, manager: null })
       }
     }
 
-    // Django REST Framework: `count`, `next`, `previous`, `results`, and errors at the top level.
-    if (path === "/api/drf/users") {
-      if (method === "GET") {
-        const list = query(users, params)
-        const pageSize = Number(params.get("page_size")) || 10
-        const page = Math.max(Number(params.get("page")) || 1, 1)
-        const link = (number) => {
-          const next = new URL(url)
-          next.searchParams.set("page", number)
-          return next.toString()
-        }
-        return json({
-          count: list.length,
-          next: page * pageSize < list.length ? link(page + 1) : null,
-          previous: page > 1 ? link(page - 1) : null,
-          results: list.slice((page - 1) * pageSize, page * pageSize),
-        })
+    rest = at("/api/drf/users")
+    if (rest) {
+      // The real `OPTIONS` answer is not OpenAPI.
+      if (!rest.length && method === "OPTIONS") {
+        return json(DRF_METADATA)
       }
-      if (method === "POST") {
-        const body = await request.json()
-        const errors = validate(users, body)
-        return Object.keys(errors).length ? json(errors, 400) : json(create(body), 201)
-      }
-      // The real `OPTIONS` answer is not OpenAPI, so the panel must work without it.
-      if (method === "OPTIONS") {
-        return json({ name: "User List", renders: ["application/json"] })
-      }
+      return usersApi(request, url, rest, "drf")
     }
 
-    const drfMember = path.match(/^\/api\/drf\/users\/(\d+)$/)
-    if (drfMember) {
-      return member(request, Number(drfMember[1]), (errors) => json(errors, 400))
+    if (path === "/api/drf/teams" && method === "GET") {
+      return json(drfPage(query(teams, url.searchParams, { searchFields: ["name"] }), url))
     }
 
     if (path === "/api/plain/users" && method === "GET") {
-      return json(users.slice(0, 8))
+      const limit = Number(url.searchParams.get("limit")) || users.length
+      return json(users.slice(0, limit).map(drfUser))
     }
 
-    return path.startsWith("/api/") ? json({ message: "Not found." }, 404) : null
+    rest = at("/api/generic/users")
+    if (rest) {
+      return genericApi(request, url, rest)
+    }
+
+    return path.startsWith("/api/") ? notFound() : null
   }
 
-  return { handle, users, account }
+  return { handle, users, teams, emails, account }
 }

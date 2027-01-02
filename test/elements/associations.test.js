@@ -1,0 +1,311 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  button,
+  cells,
+  change,
+  click,
+  count,
+  fill,
+  header,
+  mock,
+  mount,
+  rows,
+  sent,
+  settle,
+  submit,
+  text,
+  wait,
+} from "../support/panel.js"
+
+const optionsOf = (select) => [...select.options].map((option) => text(option))
+const checked = (list) =>
+  [...list.querySelectorAll("input[type=checkbox]")]
+    .filter((box) => box.checked)
+    .map((box) => text(box.closest("label")))
+
+test("shows an association, but has no input for it without a source", async () => {
+  const panel = await mount("/api/users")
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.equal(form.querySelector("[name=manager]"), null)
+  assert.equal(form.querySelector("[data-dp-set]"), null)
+})
+
+test("chooses the record of a belongs-to association from a list", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  let form = panel.querySelector(".dp-edit form")
+  const select = form.querySelector("select[name=manager]")
+  assert.deepEqual(optionsOf(select).slice(0, 3), ["", "alice1", "bob2"])
+  assert.equal(select.value, "1", "the current record is chosen")
+  assert.equal(sent(), "GET /api/users", "the list comes from the source")
+
+  select.value = "5"
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { manager_id: 5 })
+  assert.equal(cells(rows(panel)[1])[9], "erin5")
+
+  // No record at all.
+  await click(panel, rows(panel)[1], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  form.querySelector("select[name=manager]").value = ""
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { manager_id: null })
+  assert.equal(cells(rows(panel)[1])[9], "")
+})
+
+test("searches a list of records that is too long to show whole", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const search = form.querySelector(".dp-picker-search")
+  assert.ok(search, "the source has more pages")
+
+  search.value = "heidi"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?search=heidi")
+  const select = form.querySelector("select[name=manager]")
+  assert.ok(optionsOf(select).includes("heidi8"))
+  assert.ok(optionsOf(select).includes("alice1"), "the current record stays in the list")
+
+  // What the user chose stays in the list through the next search.
+  await change(panel, select, "8")
+  search.value = "ivan"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  assert.ok(optionsOf(select).includes("heidi8"))
+  assert.ok(optionsOf(select).includes("ivan9"))
+
+  select.value = "8"
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { manager_id: 8 })
+})
+
+test("chooses the records of a many-to-many association from a checklist", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { teams: { association: { src: "/api/teams" } } },
+  })
+  assert.equal(cells(rows(panel)[1])[10], "Sales")
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const list = form.querySelector("[data-dp-set=teams]")
+  assert.equal(list.getAttribute("role"), "group")
+  assert.equal(list.getAttribute("aria-label"), "Teams")
+  assert.deepEqual([...list.querySelectorAll("label")].map(text).sort(), [
+    "Design",
+    "Engineering",
+    "Sales",
+    "Support",
+  ])
+  assert.deepEqual(checked(list), ["Sales"])
+
+  const engineering = [...list.querySelectorAll("input")].find((box) => box.value === "3")
+  await change(panel, engineering, true)
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { team_ids: [2, 3] })
+  assert.equal(cells(rows(panel)[1])[10], "Sales, Engineering")
+})
+
+test("makes a new associated record from the form, and chooses it", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: {
+      teams: { association: { src: "/api/teams", create: { recordTitle: "Team" } } },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  await click(panel, form, "New Team")
+
+  const dialog = panel.querySelector(":scope > dialog.dp-dialog")
+  assert.ok(dialog.open)
+  const inner = dialog.querySelector("data-panel")
+  assert.equal(text(inner.querySelector(".dp-title")), "New Team")
+  assert.equal(inner.querySelector("table"), null, "only the form")
+  assert.equal(
+    mock.calls.some((call) => call.method === "GET" && call.path === "/api/teams?page=1"),
+    false,
+  )
+
+  // The server's refusal shows in the dialog.
+  await submit(panel, inner.querySelector("form"))
+  assert.equal(text(inner.querySelector(".dp-invalid-text")), "can't be blank")
+
+  fill(inner.querySelector("form"), "name", "Operations")
+  await submit(panel, inner.querySelector("form"))
+  assert.deepEqual(mock.calls.findLast((call) => call.method === "POST").body, {
+    name: "Operations",
+  })
+  assert.equal(panel.querySelector("dialog.dp-dialog"), null, "the dialog closes")
+
+  const list = panel.querySelector(".dp-edit form [data-dp-set=teams]")
+  assert.deepEqual(checked(list).sort(), ["Operations", "Sales"])
+
+  await submit(panel, panel.querySelector(".dp-edit form"))
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { team_ids: [2, 5] })
+})
+
+test("closes the dialog of a new associated record on Cancel", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: { manager: { association: { src: "/api/users", create: true } } },
+  })
+
+  await click(panel, header(panel), "New")
+  await click(panel, panel.querySelector(".dp-new form"), "New Manager")
+  const inner = panel.querySelector("dialog.dp-dialog data-panel")
+  assert.ok(inner.querySelector("[name=login]"))
+
+  await click(panel, inner, "Cancel")
+  assert.equal(panel.querySelector("dialog.dp-dialog"), null)
+  assert.ok(panel.querySelector(".dp-new form"), "the form under it stays")
+})
+
+test("works with an API that sends only the keys of the associated records", async () => {
+  const panel = await mount("/api/drf/users/", {
+    fieldConfig: {
+      manager: {
+        displayFields: ["login"],
+        association: { kind: "belongsTo", src: "/api/drf/users/" },
+      },
+      teams: { association: { kind: "habtm", src: "/api/drf/teams/" } },
+    },
+  })
+
+  const second = cells(rows(panel)[1])
+  assert.equal(second[9], "alice1", "the key shows as the record that it names")
+  assert.equal(cells(rows(panel)[0])[10], "Support, Engineering")
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const select = form.querySelector("select[name=manager]")
+  assert.equal(select.value, "1")
+  const list = form.querySelector("[data-dp-set=teams]")
+  assert.deepEqual(checked(list), ["Sales"])
+
+  select.value = "3"
+  await change(
+    panel,
+    [...list.querySelectorAll("input")].find((box) => box.value === "1"),
+    true,
+  )
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/drf/users/2/")
+  // The write takes the keys under the field's own name.
+  assert.deepEqual(mock.calls.at(-2).body, { manager: 3, teams: [1, 2] })
+})
+
+test("shows the records of a has-many association in a nested panel", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: {
+      emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+    },
+  })
+  assert.equal(cells(rows(panel)[1])[11], "bob2@example.com, bob2@work.example")
+
+  await click(panel, rows(panel)[1], "Show")
+  const view = panel.querySelector(".dp-view-row .dp-show")
+  assert.equal(
+    [...view.querySelectorAll(":scope > dl > dt")].map(text).includes("Emails"),
+    false,
+    "the nested panel shows them, not the list of values",
+  )
+
+  const nested = view.querySelector(".dp-nested > data-panel")
+  assert.equal(text(nested.querySelector(".dp-title")), "Emails")
+  assert.equal(sent(), "GET /api/emails?user_id=2")
+  assert.equal(count(nested), "2 of 2 Total")
+  assert.equal(rows(panel).length, 10, "the rows of the nested panel are its own")
+
+  // A new record points at its parent by itself.
+  await click(nested, header(nested), "New")
+  const form = nested.querySelector(".dp-new form")
+  assert.equal(form.querySelector("[name=user_id]"), null)
+  fill(form, "email", "bob@new.example")
+  await submit(nested, form)
+  await settle(panel)
+
+  const post = mock.calls.findLast((call) => call.method === "POST")
+  assert.equal(post.path, "/api/emails")
+  assert.deepEqual(post.body, { email: "bob@new.example", is_primary: false, user_id: 2 })
+  assert.equal(count(nested), "3 of 3 Total")
+  assert.match(cells(rows(panel)[1])[11], /bob@new\.example$/, "the parent loads again")
+  assert.equal(
+    panel.querySelector(".dp-nested > data-panel"),
+    nested,
+    "the nested panel does not start again",
+  )
+})
+
+test("shows a nested resource in a nested panel", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: {
+      emails: {
+        association: {
+          kind: "hasMany",
+          nestedSrc: "/api/users/{id}/emails",
+          panel: { title: "Addresses", listFields: ["email"] },
+        },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[2], "Show")
+  const nested = panel.querySelector(".dp-nested > data-panel")
+  assert.equal(sent(-2), "OPTIONS /api/users/3/emails")
+  assert.equal(sent(-1), "GET /api/users/3/emails")
+  assert.equal(text(nested.querySelector(".dp-title")), "Addresses")
+  assert.deepEqual(
+    rows(nested).map((row) => cells(row)[0]),
+    ["carol3@example.com", "carol3@work.example"],
+  )
+
+  await click(nested, rows(nested)[1], "Delete")
+  await settle(panel)
+  assert.equal(
+    mock.calls.findLast((call) => call.method === "DELETE").path,
+    "/api/users/3/emails/6",
+  )
+  assert.equal(count(nested), "1 of 1 Total")
+})
+
+test("opens a nested panel from a field that the records do not have", async () => {
+  const panel = await mount("/api/users", {
+    listFields: ["login"],
+    showFields: ["login", "reports"],
+    fieldConfig: {
+      reports: {
+        label: "Reports",
+        type: "virtual",
+        association: {
+          kind: "hasMany",
+          src: "/api/users",
+          foreignKey: "manager_id",
+          panel: { listFields: ["login"], canCreate: false },
+        },
+      },
+    },
+  })
+  assert.deepEqual([...panel.querySelectorAll("th")].map(text), ["Login", "Actions"])
+
+  await click(panel, rows(panel)[0], "Show")
+  const nested = panel.querySelector(".dp-nested > data-panel")
+  assert.equal(sent(), "GET /api/users?manager_id=1")
+  assert.equal(count(nested), "10 of 56 Total")
+  assert.equal(button(header(nested), "New"), undefined)
+})

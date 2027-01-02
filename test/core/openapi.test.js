@@ -152,3 +152,107 @@ test("rejects what is not an OpenAPI document", () => {
   assert.equal(describeOpenAPI(null, "/api/users"), null)
   assert.equal(describeOpenAPI({ openapi: "3.1.0", paths: { "/other": {} } }, "/api/users"), null)
 })
+
+test("reads the associations of Rails REST Framework", () => {
+  const schema = describeOpenAPI(fixture("users.options"), "/api/demo/users")
+
+  assert.deepEqual(schema.fields.manager.association, {
+    many: false,
+    param: "manager_id",
+    pk: "id",
+  })
+  assert.deepEqual(schema.fields.movies.association, { many: true, param: "movie_ids", pk: "id" })
+  assert.equal(schema.fields.phone_number.association.param, null, "a has-one has no key")
+  assert.equal(schema.anyQuery, true)
+  assert.equal(schema.queryParams, null)
+})
+
+// A small document: one resource, with the given operations.
+function document(paths, schemas) {
+  return { openapi: "3.0.3", info: { title: "Shop" }, paths, components: { schemas } }
+}
+
+const body = (name) => ({
+  content: { "application/json": { schema: { $ref: `#/components/schemas/${name}` } } },
+})
+const ok = (name) => ({ responses: { 200: body(name) } })
+
+test("does not take a record with a list in it for a page of records", () => {
+  const doc = document(
+    { "/orders": { get: ok("Order") }, "/orders/{id}": { get: ok("Order") } },
+    {
+      Order: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          items: { type: "array", items: { type: "object", properties: { sku: {} } } },
+        },
+      },
+    },
+  )
+
+  assert.deepEqual(Object.keys(describeOpenAPI(doc, "/orders").fields), ["id", "items"])
+})
+
+test("takes the fields of a write from the schema of its body", () => {
+  const doc = document(
+    {
+      "/users": { get: ok("User"), post: { ...ok("User"), requestBody: body("NewUser") } },
+      "/users/{id}": { get: ok("User"), patch: { ...ok("User"), requestBody: body("NewUser") } },
+    },
+    {
+      User: {
+        type: "object",
+        required: ["id", "name", "created"],
+        properties: {
+          id: { type: "integer" },
+          name: { type: "string" },
+          created: { type: "string" },
+        },
+      },
+      NewUser: {
+        type: "object",
+        required: ["name"],
+        properties: { name: { type: "string" }, password: { type: "string" } },
+      },
+    },
+  )
+  const { fields } = describeOpenAPI(doc, "/users")
+
+  assert.deepEqual(Object.keys(fields), ["id", "name", "created", "password"])
+  assert.equal(fields.id.readonly, true, "the API does not take it")
+  assert.equal(fields.id.required, undefined)
+  assert.equal(fields.name.required, true)
+  assert.equal(fields.name.readonly, undefined)
+  assert.equal(fields.password.writeOnly, true, "the API does not return it")
+})
+
+test("reads the declared query parameters, and a list of options", () => {
+  const parameters = [
+    { name: "ordering", in: "query" },
+    { name: "search", in: "query" },
+    { name: "status", in: "query" },
+    { name: "X-Trace", in: "header" },
+  ]
+  const doc = document(
+    { "/shifts": { get: { ...ok("Shift"), parameters } } },
+    {
+      Shift: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          days: { type: "array", items: { enum: ["mon", "tue"] } },
+        },
+      },
+    },
+  )
+  const schema = describeOpenAPI(doc, "/shifts")
+
+  assert.deepEqual(schema.queryParams, ["ordering", "search", "status"])
+  assert.equal(schema.anyQuery, false)
+  assert.equal(schema.fields.days.multiple, true)
+  assert.deepEqual(schema.fields.days.options, [
+    { value: "mon", label: "mon" },
+    { value: "tue", label: "tue" },
+  ])
+})

@@ -1,21 +1,36 @@
-import { LitElement, html, nothing, repeat } from "../vendor/lit-all.min.js"
+import { LitElement, guard, html, keyed, nothing, repeat } from "../vendor/lit-all.min.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
+import { describeDRF } from "../core/drf.js"
 import {
   buildResource,
   collectionUrl,
   defaults,
   formFields,
+  inheritedConfig,
   memberUrl,
   mergeConfig,
+  nestedConfig,
   recordPermits,
 } from "../core/resource.js"
-import { cycleSort, listQuery, pageWindow, parseList, parseSort } from "../core/list.js"
-import { parseErrors, readForm } from "../core/form.js"
-import { renderFields, renderValue } from "./render.js"
+import {
+  cycleSort,
+  formatSort,
+  listQuery,
+  localList,
+  pageWindow,
+  parseList,
+  parseSort,
+} from "../core/list.js"
+import { parseErrors, readForm, setInput, toInput } from "../core/form.js"
+import { summarize } from "../core/format.js"
+import { icon } from "./icons.js"
+import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
 import { adoptStyles } from "./styles.js"
+import { placeMenu, watchLongPress } from "./touch.js"
 
 /** @typedef {import("../core/resource.js").Resource} Resource */
+/** @typedef {import("../core/resource.js").Field} Field */
 /** @typedef {import("../core/resource.js").Action} Action */
 
 /**
@@ -27,6 +42,7 @@ import { adoptStyles } from "./styles.js"
  * @property {string|null} [message]  Why the last write failed.
  * @property {string[]} [baseErrors]  Errors that belong to no field.
  * @property {Record<string, string[]>} [errors]  Errors by field name.
+ * @property {string|null} [editing]  In a detail view: the field that has its input open.
  */
 
 /**
@@ -41,15 +57,26 @@ const PANEL = Symbol("panel")
 
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"]
 
+// How long to wait for the user to stop typing before a search or a filter is applied.
+const TYPING_MS = 300
+
 let nextId = 1
 
-const SPINNER = html`<svg class="dp-spinner" viewBox="25 25 50 50" aria-label="Loading">
+const SPINNER = html`<svg class="dp-spinner" viewBox="25 25 50 50" role="img" aria-label="Loading">
   <circle cx="50" cy="50" r="20" fill="none" />
 </svg>`
 
+function isObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function isBlank(value) {
+  return value === null || value === undefined || value === ""
+}
+
 // The token that a Rails or Django page expects with a write. Other origins never get it.
 function csrfHeaders(url) {
-  if (new URL(url, location.href).origin !== location.origin) {
+  if (url.origin !== location.origin) {
     return {}
   }
 
@@ -66,14 +93,70 @@ function csrfHeaders(url) {
   return {}
 }
 
+// The current value of each input of a form, by field name.
+function readInputs(form) {
+  const inputs = {}
+  for (const control of form.querySelectorAll("[name]")) {
+    inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
+  }
+  // A group of checkboxes is the input of one field that takes several values.
+  for (const group of form.querySelectorAll("[data-dp-set]")) {
+    const checked = [...group.querySelectorAll("input[type=checkbox]")].filter((box) => box.checked)
+    inputs[group.dataset.dpSet] = setInput(checked.map((box) => box.value))
+  }
+
+  return inputs
+}
+
+// What a `GET` action answered, in a form fit for an alert.
+function describe(data) {
+  if (isBlank(data)) {
+    return null
+  }
+  if (typeof data?.message === "string" && data.message) {
+    return data.message
+  }
+
+  const text = typeof data === "string" ? data : JSON.stringify(data)
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text
+}
+
+function onMenuToggle(event) {
+  const menu = event.currentTarget
+  if (event.newState !== "open") {
+    return
+  }
+
+  placeMenu(menu, menu.previousElementSibling)
+  menu.querySelector("[role=menuitem]")?.focus()
+  // The menu does not follow its button when the page scrolls.
+  window.addEventListener("scroll", () => menu.hidePopover?.(), { capture: true, once: true })
+}
+
+function onMenuKey(event) {
+  const items = [...event.currentTarget.querySelectorAll("[role=menuitem]")]
+  const index = items.indexOf(document.activeElement)
+  const moves = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }
+  if (!(event.key in moves) || !items.length) {
+    return
+  }
+
+  event.preventDefault()
+  items[(moves[event.key] + items.length) % items.length].focus()
+}
+
 /**
  * A panel to list, show, create, update and delete the records of one REST resource.
  *
  *     <data-panel src="/api/users"></data-panel>
  *
+ * The events bubble, so a listener on a panel also hears the panels nested in it. Look at
+ * `event.target`.
+ *
  * @fires dp-load  After each good load. Detail: `{ records, page }`.
  * @fires dp-change  After a write. Detail: `{ action, record }`.
  * @fires dp-error  After a failed load. Detail: `{ error }`.
+ * @fires dp-cancel  With `mode: "create"`: the user pressed Cancel.
  */
 export class DataPanel extends LitElement {
   static properties = {
@@ -88,11 +171,16 @@ export class DataPanel extends LitElement {
     _records: { state: true },
     _page: { state: true },
     _sort: { state: true },
+    _search: { state: true },
+    _filters: { state: true },
+    _filtersOpen: { state: true },
+    _selected: { state: true },
     _busy: { state: true },
     _alert: { state: true },
     _view: { state: true },
     _rowViews: { state: true },
     _paused: { state: true },
+    _dialog: { state: true },
   }
 
   constructor() {
@@ -107,28 +195,52 @@ export class DataPanel extends LitElement {
     this._sampled = false
     /** @type {Resource|null} */
     this._resource = null
-    /** @type {object[]|null} Null until the first good load. */
+    /** @type {object[]|null} The records on screen. Null until the first good load. */
     this._records = null
+    /** @type {object[]|null} With `clientSide`: every record. */
+    this._all = null
     this._isSingular = false
     /** @type {import("../core/list.js").PageInfo|null} */
     this._page = null
     /** @type {import("../core/list.js").SortKey[]} */
     this._sort = []
+    this._search = ""
+    /** @type {Record<string, string>} What each filter input holds, by field name. */
+    this._filters = {}
+    this._filtersOpen = false
     this._wantPage = null
     this._wantPageSize = null
+    this._seenPageSize = null
+    /** @type {Set<*>} The keys of the selected rows. */
+    this._selected = new Set()
 
     this._busy = false
     /** @type {Alert|null} */
     this._alert = null
     /** @type {View|null} */
     this._view = null
-    /** @type {Map<*, View>} By primary key. */
+    /** @type {Map<*, View>} By row key. */
     this._rowViews = new Map()
     this._paused = false
+    /** The form of a new associated record, over the page. */
+    this._dialog = null
+
+    /** The records to choose from in the input of an association, by URL. */
+    this._options = new Map()
+    /** What the user chose in each such input, by the input's id. */
+    this._picks = new Map()
 
     this._setupId = 0
+    this._ready = false
+    this._resume = false
     this._requestId = 0
+    this._formKey = 0
     this._timer = null
+    this._typingTimer = null
+    /** The id of the input that gets the focus after the next render. */
+    this._focusId = null
+    this._observer = null
+    this._stopLongPress = null
   }
 
   /** The normalized description of the resource, or null before `src` is set. */
@@ -141,6 +253,11 @@ export class DataPanel extends LitElement {
     return this._records || []
   }
 
+  /** The records that the user selected (see the `selectable` option). */
+  get selected() {
+    return this.records.filter((record, i) => this._selected.has(this._keyOf(record, i)))
+  }
+
   // Render into the page, so that the page's styles apply. See `styles.js`.
   createRenderRoot() {
     return this
@@ -149,12 +266,30 @@ export class DataPanel extends LitElement {
   connectedCallback() {
     super.connectedCallback()
     adoptStyles(this.getRootNode())
-    this._startTimer()
+    this._stopLongPress = watchLongPress(this)
+    this._watchWidth()
+
+    if (this._resume) {
+      this._resume = false
+      this._setup()
+    } else {
+      this._startTimer()
+    }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
     this._stopTimer()
+    clearTimeout(this._typingTimer)
+    this._observer?.disconnect()
+    this._observer = null
+    this._stopLongPress?.()
+
+    // A setup that is not complete stops here, and starts again when the panel returns.
+    if (!this._ready && this._config?.src) {
+      this._setupId++
+      this._resume = true
+    }
   }
 
   willUpdate(changed) {
@@ -163,10 +298,25 @@ export class DataPanel extends LitElement {
     }
   }
 
+  // A dialog can open, and an input can take the focus, only when it is in the page.
+  updated() {
+    const dialog = this.querySelector(":scope > dialog.dp-dialog")
+    if (dialog && !dialog.open) {
+      dialog.showModal?.()
+    }
+
+    if (this._focusId) {
+      const id = this._focusId
+      this._focusId = null
+      ;[...this.querySelectorAll("form.dp-inline [id]")].find((item) => item.id === id)?.focus()
+    }
+  }
+
   // Read the configuration, ask the API to describe itself, then load the records.
   async _setup() {
     const setupId = ++this._setupId
     this._stopTimer()
+    this._ready = false
 
     const config = mergeConfig(defaults, this.config, {
       src: this.src || undefined,
@@ -176,19 +326,34 @@ export class DataPanel extends LitElement {
     this._schema = null
     this._sampled = false
     this._records = null
+    this._all = null
     this._page = null
     this._alert = null
     this._view = null
     this._rowViews = new Map()
+    this._selected = new Set()
+    this._search = ""
+    this._filters = {}
+    this._filtersOpen = false
+    this._paused = false
+    this._dialog = null
+    this._options = new Map()
+    this._picks = new Map()
+    this._watchWidth()
 
     if (!config.src) {
       this._resource = null
+      return
+    }
+    if (!this.isConnected) {
+      this._resume = true
       return
     }
 
     this._sort = parseSort(config.initialSort)
     this._wantPage = config.pagination.initialPage
     this._wantPageSize = config.pagination.pageSize[0] ?? null
+    this._seenPageSize = null
     this._resource = buildResource(config)
     this._busy = true
 
@@ -199,7 +364,21 @@ export class DataPanel extends LitElement {
 
     this._schema = schema
     this._resource = buildResource(config, schema)
+
+    // A form for a new record needs no records.
+    if (config.mode === "create") {
+      this._busy = false
+      this._records = []
+      this._view = { kind: "new" }
+      this._ready = true
+      return
+    }
+
     await this.refresh()
+    if (setupId !== this._setupId) {
+      return
+    }
+    this._ready = true
     this._startTimer()
   }
 
@@ -216,17 +395,28 @@ export class DataPanel extends LitElement {
       doc = (await this._request(collectionUrl(resource), { method: "OPTIONS" })).data
     }
 
-    return isOpenAPI(doc) ? describeOpenAPI(doc, config.src) : null
+    // Django REST Framework answers `OPTIONS` in a format of its own.
+    return isOpenAPI(doc) ? describeOpenAPI(doc, config.src) : describeDRF(doc)
   }
 
   _request(url, options = {}) {
     const config = this._config
-    const method = options.method || "GET"
-    const extra = typeof config.headers === "function" ? config.headers() : config.headers
-    const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(url) : {}
+    const method = (options.method || "GET").toUpperCase()
+    const target = new URL(url, location.href)
+
+    // The headers can hold a secret, so only the API of this panel gets them.
+    let extra = null
+    if (target.origin === new URL(config.src, location.href).origin) {
+      extra =
+        typeof config.headers === "function"
+          ? config.headers({ url: target.href, method })
+          : config.headers
+    }
+    const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(target) : {}
 
     return request(url, {
       ...options,
+      method,
       headers: { ...csrf, ...extra },
       fetch: config.fetch || undefined,
     })
@@ -236,6 +426,24 @@ export class DataPanel extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }))
   }
 
+  // A record with no primary key has only its place in the list to tell it from the others.
+  _keyOf(record, i) {
+    const pk = record[this._resource.pkField]
+
+    return isBlank(pk) ? `row-${i}` : pk
+  }
+
+  _listState() {
+    return {
+      sort: this._sort,
+      search: this._search,
+      filters: this._filters,
+      page: this._wantPage,
+      pageSize: this._wantPageSize,
+      seenPageSize: this._seenPageSize,
+    }
+  }
+
   /**
    * Load the records again.
    *
@@ -243,22 +451,23 @@ export class DataPanel extends LitElement {
    */
   async refresh({ quiet = false } = {}, retry = true) {
     const resource = this._resource
-    if (!resource) {
+    if (!resource || resource.mode === "create") {
       return
     }
 
+    const setupId = this._setupId
     const requestId = ++this._requestId
     if (!quiet) {
       this._busy = true
     }
 
-    const state = { sort: this._sort, page: this._wantPage, pageSize: this._wantPageSize }
+    const state = this._listState()
     const result = await this._request(collectionUrl(resource), {
       query: listQuery(resource, state),
     })
 
     // A newer request, or a new configuration, makes this response stale.
-    if (requestId !== this._requestId || resource !== this._resource) {
+    if (requestId !== this._requestId || setupId !== this._setupId) {
       return
     }
     this._busy = false
@@ -279,30 +488,74 @@ export class DataPanel extends LitElement {
       this._alert = null
     }
 
-    // The last record of the last page is gone: step back, once.
-    if ("records" in list && !list.records.length && list.page && list.page.page > 1 && retry) {
-      this._wantPage = list.page.totalPages || list.page.page - 1
-      return this.refresh({ quiet }, false)
-    }
+    if ("record" in list) {
+      this._isSingular = true
+      this._all = null
+      this._show([list.record], null)
+    } else if (resource.clientSide) {
+      this._isSingular = false
+      this._all = list.records
+      this._showLocal()
+    } else {
+      // The last record of the last page is gone: step back, once.
+      if (!list.records.length && list.page && list.page.page > 1 && retry) {
+        this._wantPage = list.page.totalPages || list.page.page - 1
+        return this.refresh({ quiet }, false)
+      }
 
-    this._isSingular = "record" in list
-    this._records = "record" in list ? [list.record] : list.records
-    this._page = "record" in list ? null : list.page
-
-    // With no schema, the first record gives the types (and the fields, if nothing names them).
-    if (!this._schema && !this._sampled && this._records[0]) {
-      this._sampled = true
-      this._resource = buildResource(this._config, null, this._records[0])
+      this._isSingular = false
+      if (list.page?.hasNext && list.page.pageSize) {
+        this._seenPageSize = list.page.pageSize
+      }
+      this._show(list.records, list.page)
     }
 
     this._emit("dp-load", { records: this._records, page: this._page })
+  }
+
+  // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
+  // request.
+  _showLocal() {
+    const list = localList(this._all, this._resource, this._listState())
+    this._show(list.records, list.page)
+  }
+
+  _show(records, page) {
+    const before = this._records || []
+
+    // With no schema, the first record gives the types (and the fields, if nothing names them).
+    const described = Object.keys(this._schema?.fields || {}).length > 0
+    if (!described && !this._sampled && records[0]) {
+      this._sampled = true
+      this._resource = buildResource(this._config, this._schema, records[0])
+    }
+
+    this._records = records
+    this._page = page
+
+    // Close the views, and drop the selection, of the records that are gone. A key that is only
+    // a place in the list can now belong to another record.
+    const kept = new Set()
+    records.forEach((record, i) => {
+      const key = this._keyOf(record, i)
+      const placed = isBlank(record[this._resource.pkField])
+      if (!placed || JSON.stringify(before[i]) === JSON.stringify(record)) {
+        kept.add(key)
+      }
+    })
+    if ([...this._rowViews.keys()].some((key) => !kept.has(key))) {
+      this._rowViews = new Map([...this._rowViews].filter(([key]) => kept.has(key)))
+    }
+    if ([...this._selected].some((key) => !kept.has(key))) {
+      this._selected = new Set([...this._selected].filter((key) => kept.has(key)))
+    }
   }
 
   _startTimer() {
     this._stopTimer()
 
     const seconds = this._resource?.autoRefreshSeconds
-    if (!seconds || !this.isConnected) {
+    if (!seconds || !this.isConnected || this._resource.mode === "create") {
       return
     }
 
@@ -318,6 +571,34 @@ export class DataPanel extends LitElement {
   _stopTimer() {
     clearTimeout(this._timer)
     this._timer = null
+  }
+
+  // A narrow panel shows icons in place of words, and cards in place of table rows.
+  _watchWidth() {
+    this._observer?.disconnect()
+    this._observer = null
+
+    const mode = this._config?.compact ?? "auto"
+    if (mode !== "auto") {
+      this.classList.toggle("dp-compact", Boolean(mode))
+      return
+    }
+    if (!this.isConnected || typeof ResizeObserver === "undefined") {
+      return
+    }
+
+    const limit = this._config?.compactWidth ?? 640
+    this.classList.toggle("dp-compact", this.getBoundingClientRect().width < limit)
+    this._observer = new ResizeObserver(([entry]) => {
+      const compact = entry.contentRect.width < limit
+      if (compact === this.classList.contains("dp-compact")) {
+        return
+      }
+      // The change moves the content, so it waits for the next frame. In the same frame, the
+      // browser would report a loop of resizes as an error.
+      requestAnimationFrame(() => this.classList.toggle("dp-compact", compact))
+    })
+    this._observer.observe(this)
   }
 
   _getView(key) {
@@ -341,26 +622,109 @@ export class DataPanel extends LitElement {
 
   // Open the view, or close it when it is open already.
   _toggleView(key, kind) {
-    this._setView(key, this._getView(key)?.kind === kind ? null : { kind })
+    if (this._getView(key)?.kind === kind) {
+      this._closeView(key)
+    } else {
+      this._setView(key, { kind })
+    }
+  }
+
+  // Close a view, and give the focus back to the button that opened it.
+  async _closeView(key) {
+    const view = this._getView(key)
+    if (!view) {
+      return
+    }
+
+    const inside = this.contains(document.activeElement)
+    this._setView(key, null)
+    this._dropPicks(key)
+    await this.updateComplete
+    if (inside && !this.contains(document.activeElement)) {
+      this._focusAction(key, view.kind)
+    }
+  }
+
+  // The form of a panel that shows only that form is never closed.
+  _cancelForm(key) {
+    if (this._resource.mode === "create") {
+      this._emit("dp-cancel", {})
+      return
+    }
+
+    this._closeView(key)
+  }
+
+  _rowOf(key) {
+    const index = this.records.findIndex((record, i) => this._keyOf(record, i) === key)
+
+    return this.querySelector(
+      `:scope > .dp-table-wrapper > table > tbody > tr.dp-record[data-row="${index}"]`,
+    )
+  }
+
+  _focusAction(key, action) {
+    const scope = key === PANEL ? this.querySelector(":scope > .dp-header") : this._rowOf(key)
+    const button = scope?.querySelector(`[data-action="${action}"]`)
+    ;(button || this.querySelector(":scope > .dp-header button"))?.focus()
+  }
+
+  // Wait for the user to stop typing, then load the list again from its first page.
+  _whenTypingStops(apply) {
+    clearTimeout(this._typingTimer)
+    this._typingTimer = setTimeout(() => {
+      apply()
+      this._listChanged()
+    }, TYPING_MS)
+  }
+
+  _listChanged({ keepPage = false } = {}) {
+    clearTimeout(this._typingTimer)
+    if (!keepPage && (this._wantPage || this._resource.clientSide)) {
+      this._wantPage = 1
+    }
+
+    if (this._resource.clientSide && this._all) {
+      this._showLocal()
+      return Promise.resolve()
+    }
+
+    return this.refresh()
   }
 
   _sortBy(name) {
     this._sort = cycleSort(this._sort, name)
-    if (this._wantPage) {
-      this._wantPage = 1
-    }
-    this.refresh()
+    this._listChanged()
   }
 
-  _setPage(page) {
+  async _setPage(page) {
+    const inside = this.contains(document.activeElement)
     this._wantPage = page
-    this.refresh()
+    await this._listChanged({ keepPage: true })
+    await this.updateComplete
+    // The button of the new page is now the mark of the current page.
+    if (inside && !this.contains(document.activeElement)) {
+      this.querySelector(":scope > .dp-footer [aria-current=page]")?.focus()
+    }
   }
 
   _setPageSize(pageSize) {
     this._wantPageSize = pageSize
+    this._seenPageSize = null
     this._wantPage = 1
-    this.refresh()
+    this._listChanged({ keepPage: true })
+  }
+
+  _setSearch(text) {
+    if (text === this._search) {
+      return
+    }
+    this._search = text
+    this._listChanged()
+  }
+
+  _setFilter(name, raw) {
+    this._filters = { ...this._filters, [name]: raw }
   }
 
   // The URL of a record, or of an action on it. A singular resource has one URL for everything.
@@ -376,6 +740,7 @@ export class DataPanel extends LitElement {
   async _submit(event, record, key) {
     event.preventDefault()
 
+    const setupId = this._setupId
     const resource = this._resource
     const view = this._getView(key)
     if (!view || view.busy) {
@@ -383,13 +748,9 @@ export class DataPanel extends LitElement {
     }
 
     const fields = formFields(resource, record ? resource.updateFields : resource.createFields)
-    const inputs = {}
-    for (const control of event.target.querySelectorAll("[name]")) {
-      inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
-    }
-
-    const replace = Boolean(record) && resource.updateMethod === "PUT"
-    const { body, errors } = readForm(fields, inputs, record, replace)
+    const endpoint = record ? resource.endpoints.update : resource.endpoints.create
+    const replace = Boolean(record) && endpoint.method === "PUT"
+    const { body, errors } = readForm(fields, readInputs(event.target), record, replace)
     if (Object.keys(errors).length) {
       this._setView(key, { kind: view.kind, errors })
       return
@@ -397,17 +758,35 @@ export class DataPanel extends LitElement {
 
     // Nothing to save.
     if (record && !Object.keys(body).length) {
-      this._setView(key, null)
+      this._closeView(key)
       return
     }
 
-    this._setView(key, { ...view, busy: true })
+    const busy = { ...view, busy: true }
+    this._setView(key, busy)
     const result = record
-      ? await this._request(this._recordUrl(record), { method: resource.updateMethod, body })
-      : await this._request(collectionUrl(resource), { method: "POST", body })
+      ? await this._request(this._recordUrl(record, endpoint.path), {
+          method: endpoint.method,
+          body,
+        })
+      : await this._request(collectionUrl(resource, endpoint.path), {
+          method: endpoint.method,
+          body: { ...body, ...resource.createValues },
+        })
+
+    if (setupId !== this._setupId) {
+      return
+    }
+    // The user can close the form, or open it again, while the write is in progress.
+    const open = this._getView(key) === busy
 
     if (!result.ok) {
-      const parsed = parseErrors(result.data, resource.nonFieldErrorKeys)
+      if (!open) {
+        this._alert = { type: "error", message: result.error }
+        return
+      }
+
+      const parsed = parseErrors(result.data, resource.nonFieldErrorKeys, resource.errorsKey)
       this._setView(key, {
         kind: view.kind,
         message: result.error,
@@ -417,62 +796,405 @@ export class DataPanel extends LitElement {
       return
     }
 
-    this._setView(key, null)
+    if (resource.mode === "create") {
+      // Start again with an empty form.
+      this._view = { kind: "new" }
+      this._formKey++
+      this._dropPicks(key)
+    } else if (open) {
+      await this._closeView(key)
+    }
     this._emit("dp-change", { action: record ? "update" : "create", record: result.data })
     await this.refresh()
   }
 
-  async _delete(record) {
+  // Save the one field that the user changed in the detail view.
+  async _submitInline(event, record, key, field) {
+    event.preventDefault()
+
+    const setupId = this._setupId
+    const resource = this._resource
+    const view = this._getView(key)
+    if (!view || view.busy) {
+      return
+    }
+
+    const endpoint = resource.endpoints.update
+    const inputs = readInputs(event.target)
+    let fields = [field]
+    // An API that replaces the record needs the other values too.
+    if (endpoint.method === "PUT") {
+      fields = formFields(resource, resource.updateFields)
+      for (const other of fields) {
+        inputs[other.name] ??= toInput(other, record[other.name])
+      }
+    }
+
+    const { body, errors } = readForm(fields, inputs, record, endpoint.method === "PUT")
+    if (Object.keys(errors).length) {
+      this._setView(key, { kind: "show", editing: field.name, errors })
+      return
+    }
+    if (inputs[field.name] === toInput(field, record[field.name])) {
+      this._setView(key, { kind: "show" })
+      return
+    }
+
+    const busy = { ...view, busy: true }
+    this._setView(key, busy)
+    const result = await this._request(this._recordUrl(record, endpoint.path), {
+      method: endpoint.method,
+      body,
+    })
+
+    if (setupId !== this._setupId) {
+      return
+    }
+    const open = this._getView(key) === busy
+
+    if (!result.ok) {
+      if (!open) {
+        this._alert = { type: "error", message: result.error }
+        return
+      }
+
+      const parsed = parseErrors(result.data, resource.nonFieldErrorKeys, resource.errorsKey)
+      const own = parsed.fields[field.name] || parsed.fields[field.association?.param] || []
+      this._setView(key, {
+        kind: "show",
+        editing: field.name,
+        // The other fields have no input here, so show their errors with this one.
+        errors: { [field.name]: own.length ? own : [result.error, ...parsed.base] },
+      })
+      return
+    }
+
+    if (open) {
+      this._setView(key, { kind: "show" })
+    }
+    this._emit("dp-change", { action: "update", record: result.data })
+    await this.refresh()
+  }
+
+  async _delete(record, key) {
     if (!confirm("Are you sure you want to delete this record?")) {
       return
     }
 
+    const setupId = this._setupId
+    const endpoint = this._resource.endpoints.delete
     this._busy = true
-    const result = await this._request(this._recordUrl(record), { method: "DELETE" })
+    const result = await this._request(this._recordUrl(record, endpoint.path), {
+      method: endpoint.method,
+    })
+    if (setupId !== this._setupId) {
+      return
+    }
+
     if (!result.ok) {
       this._busy = false
       this._alert = { type: "error", message: result.error }
       return
     }
 
-    this._setView(record[this._resource.pkField], null)
+    const inside = this.contains(document.activeElement)
+    this._setView(key, null)
     this._emit("dp-change", { action: "delete", record })
+    await this.refresh()
+    await this.updateComplete
+    if (inside && !this.contains(document.activeElement)) {
+      this.querySelector(":scope > .dp-header button")?.focus()
+    }
+  }
+
+  async _deleteSelected() {
+    const records = this.selected
+    if (!records.length || !confirm(`Are you sure you want to delete ${records.length} records?`)) {
+      return
+    }
+
+    const setupId = this._setupId
+    const endpoint = this._resource.endpoints.delete
+    this._busy = true
+
+    let done = 0
+    let failure = null
+    for (const record of records) {
+      const result = await this._request(this._recordUrl(record, endpoint.path), {
+        method: endpoint.method,
+      })
+      if (setupId !== this._setupId) {
+        return
+      }
+      if (!result.ok) {
+        failure = result.error
+        break
+      }
+      done++
+      this._emit("dp-change", { action: "delete", record })
+    }
+
+    this._alert = failure
+      ? { type: "error", message: `Deleted ${done} of ${records.length} records. ${failure}` }
+      : { type: "success", message: `Deleted ${done} records.` }
     await this.refresh()
   }
 
   /**
    * @param {Action} action
-   * @param {object|null} record  Null for an action on the collection.
+   * @param {object[]|null} records  The records to act on. Null for an action on the collection.
    */
-  async _runAction(action, record = null) {
+  async _runAction(action, records = null) {
     if (action.confirm && !confirm(action.confirm)) {
       return
     }
 
+    const setupId = this._setupId
+    const method = (action.method || "POST").toUpperCase()
+    const record = records?.length === 1 ? records[0] : null
     this._busy = true
+
     let message = null
     if (action.run) {
       try {
-        message = await action.run({ record, panel: this })
+        message = await action.run({ record, records: records || [], panel: this })
       } catch (error) {
         this._busy = false
         this._alert = { type: "error", message: error.message }
         return
       }
     } else {
-      const url = this._recordUrl(record, action.path ?? action.name)
-      const result = await this._request(url, { method: action.method || "POST" })
-      if (!result.ok) {
-        this._busy = false
-        this._alert = { type: "error", message: result.error }
-        return
+      for (const target of records || [null]) {
+        const url = this._recordUrl(target, action.path ?? action.name)
+        const result = await this._request(url, { method })
+        if (setupId !== this._setupId) {
+          return
+        }
+        if (!result.ok) {
+          this._busy = false
+          this._alert = { type: "error", message: result.error }
+          return
+        }
+        message = method === "GET" ? describe(result.data) : result.data?.message
       }
-      message = result.data?.message
+    }
+    if (setupId !== this._setupId) {
+      return
     }
 
-    this._alert = typeof message === "string" && message ? { type: "success", message } : null
+    this._busy = false
+    this._alert =
+      typeof message === "string" && message
+        ? { type: method === "GET" && !action.run ? "info" : "success", message }
+        : null
+
+    // A `GET` changes nothing, so the records on screen are still right.
+    if (!(action.refresh ?? (Boolean(action.run) || method !== "GET"))) {
+      return
+    }
     this._emit("dp-change", { action: action.name, record })
     await this.refresh()
+  }
+
+  // Load the records that the input of an association offers. One load serves every input (and
+  // every table cell) that uses the same URL.
+  _loadOptions(field, search = "") {
+    const src = field.association.src
+    const current = this._options.get(src)
+    if (current && current.search === search) {
+      return current
+    }
+
+    const entry = {
+      records: current?.records || [],
+      search,
+      loading: true,
+      // Once the list was too long to load whole, the search box stays.
+      searchable: Boolean(current?.searchable || search),
+    }
+    this._options.set(src, entry)
+
+    const setupId = this._setupId
+    const resource = this._resource
+    const state = { sort: [], page: null, pageSize: null }
+    this._request(src, { query: { [resource.searchParam]: search } }).then((result) => {
+      if (setupId !== this._setupId || this._options.get(src) !== entry) {
+        return
+      }
+
+      const list = result.ok ? parseList(result.data, { ...resource, singular: false }, state) : {}
+      entry.records = list.records || []
+      entry.searchable ||= Boolean(list.page?.hasNext)
+      entry.loading = false
+      this.requestUpdate()
+    })
+
+    return entry
+  }
+
+  /**
+   * The words for an associated record that the API names only by its primary key.
+   *
+   * @param {Field} field
+   * @param {*} id
+   */
+  optionLabel(field, id) {
+    const association = field.association
+    if (!association?.src) {
+      return String(id)
+    }
+
+    const entry = this._options.get(association.src) || this._loadOptions(field)
+    const record = entry.records.find((item) => String(item[association.pk]) === String(id))
+
+    return record ? summarize(field, record) : `#${id}`
+  }
+
+  /**
+   * What the input of an association offers: the records that the field holds now, those that
+   * the user chose, and those that the API lists.
+   *
+   * @param {Field} field
+   * @param {string} id  The id of the input.
+   * @param {object|null} record  The record under edit.
+   */
+  pickerState(field, id, record) {
+    const association = field.association
+    const entry =
+      association.src && association.select
+        ? this._loadOptions(field, this._options.get(association.src)?.search ?? "")
+        : null
+
+    const listed = new Map(
+      (entry?.records || []).map((item) => [
+        JSON.stringify(item[association.pk]),
+        summarize(field, item),
+      ]),
+    )
+
+    // The list can be one page, or the result of a search, so the records in use may not be in it.
+    const others = new Map()
+    for (const item of record ? [].concat(record[field.name] ?? []) : []) {
+      const pk = isObject(item) ? item[association.pk] : item
+      if (!isBlank(pk) && !listed.has(JSON.stringify(pk))) {
+        const label = isObject(item) ? summarize(field, item) : this.optionLabel(field, pk)
+        others.set(JSON.stringify(pk), label)
+      }
+    }
+    for (const [value, label] of this._picks.get(id) || []) {
+      if (!listed.has(value)) {
+        others.set(value, label)
+      }
+    }
+
+    return {
+      items: [...others, ...listed].map(([value, label]) => ({ value, label })),
+      searchable: Boolean(entry?.searchable),
+      loading: Boolean(entry?.loading),
+    }
+  }
+
+  searchPicker(field, text) {
+    clearTimeout(this._typingTimer)
+    this._typingTimer = setTimeout(() => {
+      this._loadOptions(field, text.trim())
+      this.requestUpdate()
+    }, TYPING_MS)
+  }
+
+  // Keep what the user chose, so that a search for other records does not remove it.
+  notePick(field, id, target) {
+    const picks = this._picks.get(id) || new Map()
+    if (target.tagName === "SELECT") {
+      picks.clear()
+      const option = target.selectedOptions?.[0]
+      if (option?.value) {
+        picks.set(option.value, option.textContent.trim())
+      }
+    } else if (target.type === "checkbox" && target.checked) {
+      picks.set(target.value, target.closest("label")?.textContent.trim() || target.value)
+    } else if (target.type === "checkbox") {
+      picks.delete(target.value)
+    }
+    this._picks.set(id, picks)
+  }
+
+  _dropPicks(key) {
+    const prefix = `${this._formId(key)}-`
+    for (const id of [...this._picks.keys()]) {
+      if (id.startsWith(prefix)) {
+        this._picks.delete(id)
+      }
+    }
+  }
+
+  renderCreateButton(field, id) {
+    return this._button({
+      label: `New ${field.association.create.recordTitle ?? field.label}`,
+      icon: "plus",
+      onClick: () => this._openCreate(field, id),
+    })
+  }
+
+  // Open the form of a new associated record, over the page.
+  _openCreate(field, inputId) {
+    const association = field.association
+    this._dialog = {
+      field,
+      inputId,
+      config: {
+        ...inheritedConfig(this._resource),
+        recordTitle: field.label,
+        ...association.create,
+        src: association.create.src ?? association.src,
+        mode: "create",
+      },
+    }
+  }
+
+  // The user made the associated record: choose it in the input that asked for it.
+  async _onAssociatedCreated(event) {
+    event.stopPropagation()
+    if (event.detail.action !== "create" || !this._dialog) {
+      return
+    }
+
+    const { field, inputId } = this._dialog
+    const association = field.association
+    const record = event.detail.record
+    const pk = isObject(record) ? record[association.pk] : null
+    this._dialog = null
+    if (isBlank(pk)) {
+      return
+    }
+
+    const value = JSON.stringify(pk)
+    const picks = this._picks.get(inputId) || new Map()
+    if (!association.many) {
+      picks.clear()
+    }
+    picks.set(value, summarize(field, record))
+    this._picks.set(inputId, picks)
+    this.requestUpdate()
+    await this.updateComplete
+
+    const input = [...this.querySelectorAll("[id]")].find((element) => element.id === inputId)
+    if (input?.tagName === "SELECT") {
+      input.value = value
+      input.focus()
+    } else if (input) {
+      const box = [...input.querySelectorAll("input[type=checkbox]")].find(
+        (item) => item.value === value,
+      )
+      if (box) {
+        box.checked = true
+        box.focus()
+      }
+    }
+  }
+
+  _formId(key) {
+    return `${this._uid}-${key === PANEL ? "form" : String(key)}`
   }
 
   render() {
@@ -481,16 +1203,53 @@ export class DataPanel extends LitElement {
       return nothing
     }
 
-    let body = nothing
-    if (this._records === null) {
-      body = this._alert ? nothing : html`<div class="dp-loading">${SPINNER}</div>`
-    } else if (this._isSingular) {
-      body = this._renderSingular(resource)
-    } else {
-      body = this._renderCollection(resource)
+    if (resource.mode === "create") {
+      return html`
+        <div class="dp-header"><span class="dp-title">New ${resource.recordTitle}</span></div>
+        ${this._renderAlert()}
+        <div class="dp-view dp-new">
+          ${keyed(this._formKey, this._renderForm(resource, null, PANEL))}
+        </div>
+        ${this._renderOverlays()}
+      `
     }
 
-    return html`${this._renderAlert()}${body}`
+    if (this._records === null) {
+      // The header stays, so that the user can try again after a failed load.
+      return html`
+        ${this._renderHeader(resource, nothing)}
+        ${
+          this._busy
+            ? html`<div class="dp-loading" role="status">${SPINNER}</div>`
+            : html`<div class="dp-empty">Nothing loaded.</div>`
+        }
+      `
+    }
+
+    return html`
+      ${this._isSingular ? this._renderSingular(resource) : this._renderCollection(resource)}
+      ${this._renderOverlays()}
+    `
+  }
+
+  // The tooltip of a long press, and the form of a new associated record.
+  _renderOverlays() {
+    const dialog = this._dialog
+
+    return html`
+      ${
+        dialog
+          ? html`<dialog class="dp-dialog" @close=${() => (this._dialog = null)}>
+              <data-panel
+                .config=${dialog.config}
+                @dp-change=${(event) => this._onAssociatedCreated(event)}
+                @dp-cancel=${() => (this._dialog = null)}
+              ></data-panel>
+            </dialog>`
+          : nothing
+      }
+      <div class="dp-tip" role="tooltip" popover="manual"></div>
+    `
   }
 
   _renderAlert() {
@@ -504,103 +1263,416 @@ export class DataPanel extends LitElement {
       role=${alert.type === "error" ? "alert" : "status"}
     >
       <span>${alert.message}</span>
-      ${this._renderLink("×", () => (this._alert = null), { label: "Dismiss" })}
+      ${this._button({
+        label: "Dismiss",
+        icon: "close",
+        iconOnly: true,
+        onClick: async () => {
+          this._alert = null
+          await this.updateComplete
+          this.querySelector(":scope > .dp-header button")?.focus()
+        },
+      })}
     </div>`
   }
 
-  _renderLink(text, onClick, { danger = false, label = null } = {}) {
+  /**
+   * A button that shows a word. With an icon, a narrow panel shows the icon in place of the
+   * word, and a long press shows the word.
+   */
+  _button({ label, onClick, icon: iconName = null, action = null, ...more }) {
+    const classes = [
+      "dp-btn",
+      iconName ? "dp-iconic" : "",
+      more.iconOnly ? "dp-icon-only" : "",
+      more.danger ? "dp-danger" : "",
+    ]
+
     return html`<button
       type="button"
-      class="dp-link ${danger ? "dp-danger" : ""}"
-      aria-label=${label ?? nothing}
+      class=${classes.filter(Boolean).join(" ")}
+      data-action=${action ?? nothing}
+      data-tip=${iconName ? label : nothing}
+      title=${iconName ? label : nothing}
+      aria-label=${more.ariaLabel ?? nothing}
+      aria-pressed=${more.pressed === undefined ? nothing : String(more.pressed)}
+      ?disabled=${more.disabled}
       @click=${onClick}
     >
-      ${text}
+      ${iconName ? icon(iconName) : nothing}<span class="dp-label">${label}</span>
     </button>`
   }
 
-  // The links for a record: the builtin ones that it permits, and the custom ones between them.
+  /**
+   * A button that opens a list of actions.
+   *
+   * @param {string} id
+   * @param {string} label
+   * @param {Array<{name: string, label: string, icon?: string, danger?: boolean,
+   *   onClick: Function}>} items
+   */
+  _menu(id, label, items) {
+    if (!items.length) {
+      return nothing
+    }
+
+    const choose = (event, item) => {
+      event.currentTarget.closest(".dp-menu")?.hidePopover?.()
+      item.onClick()
+    }
+
+    return html`<span class="dp-menu-wrap">
+      <button
+        type="button"
+        class="dp-btn dp-iconic"
+        data-action="menu"
+        data-tip=${label}
+        title=${label}
+        aria-haspopup="menu"
+        popovertarget=${id}
+      >
+        ${icon("more")}<span class="dp-label">${label}</span>${icon("down", "dp-chevron")}
+      </button>
+      <div
+        class="dp-menu"
+        id=${id}
+        role="menu"
+        aria-label=${label}
+        popover
+        @toggle=${onMenuToggle}
+        @keydown=${onMenuKey}
+      >
+        ${items.map(
+          (item) =>
+            html`<button
+              type="button"
+              role="menuitem"
+              class="dp-menu-item ${item.danger ? "dp-danger" : ""}"
+              data-action=${item.name}
+              @click=${(event) => choose(event, item)}
+            >
+              ${icon(item.icon)}<span>${item.label}</span>
+            </button>`,
+        )}
+      </div>
+    </span>`
+  }
+
+  // Split the extra actions: those with their own button, and those for the menu.
+  _actionParts(actions, records) {
+    const inline = []
+    const items = []
+    for (const action of actions) {
+      const label = action.label ?? action.name
+      const onClick = () => this._runAction(action, records)
+      if (action.inline) {
+        inline.push(
+          this._button({
+            label,
+            icon: action.icon || "bolt",
+            action: action.name,
+            danger: action.danger,
+            onClick,
+          }),
+        )
+      } else {
+        items.push({ name: action.name, label, icon: action.icon, danger: action.danger, onClick })
+      }
+    }
+
+    return { inline, items }
+  }
+
+  // The buttons for a record: the builtin ones that it permits, and the extra ones between them.
   _renderRecordActions(resource, record, key, { show = true } = {}) {
     const permits = (action) => recordPermits(resource, record, action)
+    const extra = this._actionParts(
+      resource.memberActions.filter((action) => permits(action.name)),
+      [record],
+    )
+    const scope = key === PANEL ? "record" : String(key)
 
     return html`
       ${
         show && resource.can.show && permits("show")
-          ? this._renderLink("Show", () => this._toggleView(key, "show"))
+          ? this._button({
+              label: "Show",
+              icon: "eye",
+              action: "show",
+              onClick: () => this._toggleView(key, "show"),
+            })
           : nothing
       }
       ${
         resource.can.update && permits("update")
-          ? this._renderLink("Edit", () => this._toggleView(key, "edit"))
+          ? this._button({
+              label: "Edit",
+              icon: "pencil",
+              action: "edit",
+              onClick: () => this._toggleView(key, "edit"),
+            })
           : nothing
       }
-      ${resource.memberActions.map((action) =>
-        permits(action.name)
-          ? this._renderLink(action.label ?? action.name, () => this._runAction(action, record), {
-              danger: action.danger,
-            })
-          : nothing,
-      )}
+      ${extra.inline}
       ${
         resource.can.delete && permits("delete")
-          ? this._renderLink("Delete", () => this._delete(record), { danger: true })
+          ? this._button({
+              label: "Delete",
+              icon: "trash",
+              action: "delete",
+              danger: true,
+              onClick: () => this._delete(record, key),
+            })
           : nothing
       }
+      ${this._menu(`${this._uid}-menu-${scope}`, "More", extra.items)}
     `
   }
 
   _renderHeader(resource, actions) {
+    const loaded = this._records !== null
+    const sortable = Object.values(resource.fields).filter(
+      (field) => field.sortable && resource.listFields.includes(field.name),
+    )
+    const filtered = Object.values(this._filters).some((raw) => !isBlank(raw))
+    const sorted = formatSort(this._sort)
+
     return html`<div class="dp-header">
         <span class="dp-title">${resource.title} ${this._busy ? SPINNER : nothing}</span>
-        <span class="dp-actions">
-          ${resource.help ? this._renderLink("Help", () => this._toggleView(PANEL, "help")) : nothing}
+        <span class="dp-toolbar">
           ${
-            resource.autoRefreshSeconds
-              ? this._renderLink(this._paused ? "Resume" : "Pause", () => {
-                  this._paused = !this._paused
+            loaded && resource.searchable && !this._isSingular
+              ? html`<input
+                  type="search"
+                  class="dp-search"
+                  placeholder="Search"
+                  aria-label="Search"
+                  .value=${this._search}
+                  @input=${(event) => {
+                    const text = event.target.value
+                    this._whenTypingStops(() => (this._search = text))
+                  }}
+                  @change=${(event) => this._setSearch(event.target.value)}
+                />`
+              : nothing
+          }
+          ${
+            loaded && sortable.length && !this._isSingular
+              ? html`<select
+                  class="dp-sort-select"
+                  aria-label="Sort by"
+                  @change=${(event) => {
+                    this._sort = parseSort(event.target.value)
+                    this._listChanged()
+                  }}
+                >
+                  <option value="">Sort</option>
+                  ${sortable.flatMap((field) =>
+                    [field.name, `-${field.name}`].map(
+                      (value) =>
+                        html`<option value=${value} ?selected=${value === sorted}>
+                          ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
+                        </option>`,
+                    ),
+                  )}
+                </select>`
+              : nothing
+          }
+          ${
+            loaded && resource.filterFields.length && !this._isSingular
+              ? this._button({
+                  label: filtered ? "Filter (on)" : "Filter",
+                  icon: "filter",
+                  action: "filter",
+                  pressed: this._filtersOpen,
+                  onClick: () => (this._filtersOpen = !this._filtersOpen),
                 })
               : nothing
           }
-          ${resource.can.refresh ? this._renderLink("Refresh", () => this.refresh()) : nothing}
+          ${
+            resource.help
+              ? this._button({
+                  label: "Help",
+                  icon: "help",
+                  action: "help",
+                  onClick: () => this._toggleView(PANEL, "help"),
+                })
+              : nothing
+          }
+          ${
+            resource.autoRefreshSeconds
+              ? this._button({
+                  label: this._paused ? "Resume" : "Pause",
+                  icon: this._paused ? "play" : "pause",
+                  action: "pause",
+                  onClick: () => (this._paused = !this._paused),
+                })
+              : nothing
+          }
+          ${
+            resource.can.refresh
+              ? this._button({
+                  label: "Refresh",
+                  icon: "refresh",
+                  action: "refresh",
+                  onClick: () => this.refresh(),
+                })
+              : nothing
+          }
           ${actions}
         </span>
       </div>
+      ${this._renderAlert()}
       ${
         this._view?.kind === "help"
           ? html`<div class="dp-view dp-help">
-              ${this._renderClose(PANEL)}
-              <span class="dp-view-title">Help</span>
-              <div>${resource.help}</div>
+              ${this._renderViewHead(PANEL, "Help")}
+              <div class="dp-help-text">${resource.help}</div>
             </div>`
+          : nothing
+      }
+      ${
+        this._filtersOpen && loaded && !this._isSingular
+          ? this._renderFilters(resource, filtered)
           : nothing
       }`
   }
 
-  _renderClose(key) {
-    return html`<button
-      type="button"
-      class="dp-link dp-close"
-      @click=${() => this._setView(key, null)}
-    >
-      Close
-    </button>`
+  _renderFilters(resource, filtered) {
+    return html`<div class="dp-view dp-filters" role="group" aria-label="Filters">
+      ${resource.filterFields.map((name) => {
+        const field = resource.fields[name]
+        const raw = this._filters[name] ?? ""
+        const isText = !field.options && field.type !== "boolean"
+
+        return renderFilter(field, `${this._uid}-filter-${name}`, raw, (value) => {
+          if (isText) {
+            this._whenTypingStops(() => this._setFilter(name, value))
+          } else {
+            this._setFilter(name, value)
+            this._listChanged()
+          }
+        })
+      })}
+      ${
+        filtered
+          ? this._button({
+              label: "Clear",
+              icon: "close",
+              action: "clear-filters",
+              onClick: () => {
+                this._filters = {}
+                this._listChanged()
+              },
+            })
+          : nothing
+      }
+    </div>`
   }
 
-  _renderDetail(resource, record) {
-    return html`<dl>
-      ${resource.showFields.map((name) => {
-        const field = resource.fields[name]
-        return html`<dt>${field.label}</dt>
-          <dd>${renderValue(this, resource, field, record, true)}</dd>`
+  _renderViewHead(key, title) {
+    return html`<div class="dp-view-head">
+      <span class="dp-view-title">${title}</span>
+      ${this._button({
+        label: "Close",
+        icon: "close",
+        action: "close",
+        onClick: () => this._closeView(key),
       })}
-    </dl>`
+    </div>`
+  }
+
+  _renderDetail(resource, record, key) {
+    const view = this._getView(key) || {}
+    const fields = resource.showFields.map((name) => resource.fields[name])
+    const editable =
+      resource.inlineEdit && resource.can.update && recordPermits(resource, record, "update")
+        ? new Set(formFields(resource, resource.updateFields).map((field) => field.name))
+        : new Set()
+
+    return html`<dl>
+        ${fields
+          // A field with a nested panel shows its records there.
+          .filter((field) => !field.association?.panel)
+          .map(
+            (field) =>
+              html`<dt>${field.label}</dt>
+                <dd>
+                  ${
+                    view.editing === field.name
+                      ? this._renderInlineForm(resource, record, key, field, view)
+                      : html`${renderValue(this, resource, field, record, true)}
+                        ${
+                          editable.has(field.name)
+                            ? this._button({
+                                label: `Edit ${field.label}`,
+                                icon: "pencil",
+                                iconOnly: true,
+                                action: `edit-${field.name}`,
+                                onClick: () => {
+                                  this._focusId = `${this._formId(key)}-inline-${field.name}`
+                                  this._setView(key, { kind: "show", editing: field.name })
+                                },
+                              })
+                            : nothing
+                        }`
+                  }
+                </dd>`,
+          )}
+      </dl>
+      ${fields
+        .filter((field) => field.association?.panel)
+        .map((field) =>
+          // The same configuration object each time, or the nested panel would start again.
+          guard(
+            [resource, record[resource.pkField], field.name],
+            () =>
+              html`<div class="dp-nested">
+                <data-panel
+                  .config=${nestedConfig(resource, field, record)}
+                  @dp-change=${() => this.refresh({ quiet: true })}
+                ></data-panel>
+              </div>`,
+          ),
+        )}`
+  }
+
+  _renderInlineForm(resource, record, key, field, view) {
+    const stop = async () => {
+      this._setView(key, { kind: "show" })
+      await this.updateComplete
+      this._focusAction(key, `edit-${field.name}`)
+    }
+    const input = renderInput(this, field, {
+      record,
+      errors: view.errors || {},
+      idPrefix: `${this._formId(key)}-inline`,
+    })
+    return html`<form
+      class="dp-inline ${input.invalid ? "dp-invalid" : ""}"
+      aria-label=${`Edit ${field.label}`}
+      @submit=${(event) => this._submitInline(event, record, key, field)}
+      @keydown=${(event) => event.key === "Escape" && stop()}
+    >
+      ${input.control}
+      <button
+        type="submit"
+        class="dp-btn dp-iconic dp-icon-only"
+        title="Save"
+        data-tip="Save"
+        ?disabled=${view.busy}
+      >
+        ${icon("check")}<span class="dp-label">Save</span>
+      </button>
+      ${this._button({ label: "Cancel", icon: "close", iconOnly: true, onClick: stop })}
+      ${input.errors}
+    </form>`
   }
 
   _renderForm(resource, record, key) {
     const view = this._getView(key) || {}
     const list = record ? resource.updateFields : resource.createFields
     const problems = [view.message, ...(view.baseErrors || [])].filter(Boolean)
-    const scope = key === PANEL ? "form" : key
 
     return html`<form @submit=${(event) => this._submit(event, record, key)}>
       ${
@@ -613,64 +1685,72 @@ export class DataPanel extends LitElement {
       ${renderFields(this, resource, list, {
         record,
         errors: view.errors || {},
-        idPrefix: `${this._uid}-${scope}`,
+        idPrefix: this._formId(key),
       })}
-      <button
-        type="submit"
-        class="dp-button dp-button-large dp-button-primary"
-        ?disabled=${view.busy}
-      >
+      <button type="submit" class="dp-button dp-button-primary" ?disabled=${view.busy}>
         ${record ? "Update" : "Create"}
       </button>
-      <button
-        type="button"
-        class="dp-button dp-button-large"
-        @click=${() => this._setView(key, null)}
-      >
-        Cancel
-      </button>
+      <button type="button" class="dp-button" @click=${() => this._cancelForm(key)}>Cancel</button>
     </form>`
   }
 
   _renderCollection(resource) {
     const columns = resource.listFields.map((name) => resource.fields[name])
-    const colspan = columns.length + 1
-    const keyOf = (record, i) => record[resource.pkField] ?? `row-${i}`
+    const colspan = columns.length + 1 + (resource.selectable ? 1 : 0)
+    const keyOf = (record, i) => this._keyOf(record, i)
+    const keys = this._records.map(keyOf)
+    const extra = this._actionParts(resource.collectionActions, null)
 
     return html`
       ${this._renderHeader(
         resource,
-        html`${resource.collectionActions.map((action) =>
-          this._renderLink(action.label ?? action.name, () => this._runAction(action), {
-            danger: action.danger,
-          }),
-        )}
+        html`${extra.inline}
         ${
           resource.can.create
-            ? this._renderLink("New", () => this._toggleView(PANEL, "new"))
+            ? this._button({
+                label: "New",
+                icon: "plus",
+                action: "new",
+                onClick: () => this._toggleView(PANEL, "new"),
+              })
             : nothing
-        }`,
+        }
+        ${this._menu(`${this._uid}-menu-panel`, "Actions", extra.items)}`,
       )}
       ${
         this._view?.kind === "new"
           ? html`<div class="dp-view dp-new">
-              ${this._renderClose(PANEL)}
-              <span class="dp-view-title">New ${resource.recordTitle}</span>
+              ${this._renderViewHead(PANEL, `New ${resource.recordTitle}`)}
               ${this._renderForm(resource, null, PANEL)}
             </div>`
           : nothing
       }
+      ${this._selected.size ? this._renderBatch(resource) : nothing}
       <div class="dp-table-wrapper">
         <table>
           <thead>
             <tr>
+              ${
+                resource.selectable
+                  ? html`<th class="dp-select">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all records"
+                        .checked=${keys.length > 0 && keys.every((key) => this._selected.has(key))}
+                        @change=${(event) => {
+                          this._selected = new Set(event.target.checked ? keys : [])
+                        }}
+                      />
+                    </th>`
+                  : nothing
+              }
               ${columns.map((field) => this._renderColumnHeader(field))}
-              <th></th>
+              <th><span class="dp-sr">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             ${repeat(this._records, keyOf, (record, i) =>
-              this._renderRow(resource, columns, record, keyOf(record, i), i),
+              this._renderRow(resource, columns, record, keys[i], i, colspan),
             )}
             ${
               this._records.length
@@ -686,6 +1766,41 @@ export class DataPanel extends LitElement {
     `
   }
 
+  _renderBatch(resource) {
+    const records = this.selected
+    const actions = resource.memberActions.filter((action) => action.batch)
+
+    return html`<div class="dp-batch" role="group" aria-label="Selected records">
+      <span>${records.length} selected</span>
+      ${actions.map((action) =>
+        this._button({
+          label: action.label ?? action.name,
+          icon: action.icon || "bolt",
+          action: action.name,
+          danger: action.danger,
+          onClick: () => this._runAction(action, records),
+        }),
+      )}
+      ${
+        resource.can.delete
+          ? this._button({
+              label: "Delete",
+              icon: "trash",
+              action: "delete",
+              danger: true,
+              onClick: () => this._deleteSelected(),
+            })
+          : nothing
+      }
+      ${this._button({
+        label: "Clear",
+        icon: "close",
+        action: "clear",
+        onClick: () => (this._selected = new Set()),
+      })}
+    </div>`
+  }
+
   _renderColumnHeader(field) {
     if (!field.sortable) {
       return html`<th>${field.label}</th>`
@@ -696,31 +1811,57 @@ export class DataPanel extends LitElement {
 
     return html`<th aria-sort=${direction}>
       <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
-        ${field.label}<span class="dp-sort-arrows"></span>
+        ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>
     </th>`
   }
 
-  _renderRow(resource, columns, record, key, i) {
+  _renderRow(resource, columns, record, key, i, colspan) {
     const view = this._rowViews.get(key)
+    const toggle = (event) => {
+      const selected = new Set(this._selected)
+      if (event.target.checked) {
+        selected.add(key)
+      } else {
+        selected.delete(key)
+      }
+      this._selected = selected
+    }
 
-    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}">
-        ${columns.map((field) => html`<td>${renderValue(this, resource, field, record)}</td>`)}
-        <td>${this._renderRecordActions(resource, record, key)}</td>
+    return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" data-row=${i}>
+        ${
+          resource.selectable
+            ? html`<td class="dp-select">
+                <input
+                  type="checkbox"
+                  aria-label="Select record"
+                  .checked=${this._selected.has(key)}
+                  @change=${toggle}
+                />
+              </td>`
+            : nothing
+        }
+        ${columns.map(
+          (field) =>
+            html`<td data-label=${field.label}>${renderValue(this, resource, field, record)}</td>`,
+        )}
+        <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
       </tr>
       ${
         view
-          ? html`<tr class="dp-view dp-${view.kind}">
-              <td colspan=${columns.length + 1}>
-                ${this._renderClose(key)}
-                <span class="dp-view-title">
-                  ${view.kind === "show" ? "Show" : "Edit"} ${resource.recordTitle}
-                </span>
-                ${
-                  view.kind === "show"
-                    ? this._renderDetail(resource, record)
-                    : this._renderForm(resource, record, key)
-                }
+          ? html`<tr class="dp-view-row">
+              <td colspan=${colspan}>
+                <div class="dp-view dp-${view.kind}">
+                  ${this._renderViewHead(
+                    key,
+                    `${view.kind === "show" ? "Show" : "Edit"} ${resource.recordTitle}`,
+                  )}
+                  ${
+                    view.kind === "show"
+                      ? this._renderDetail(resource, record, key)
+                      : this._renderForm(resource, record, key)
+                  }
+                </div>
               </td>
             </tr>`
           : nothing
@@ -733,10 +1874,10 @@ export class DataPanel extends LitElement {
     const size = page?.pageSize ?? this._wantPageSize
 
     return html`<div class="dp-footer">
-      <span>
+      <span class="dp-count">
         ${this._records.length} ${page?.count != null ? html`of ${page.count}` : nothing} Total
       </span>
-      <span>
+      <span class="dp-pages">
         ${page ? this._renderPages(resource, page) : nothing}
         ${
           sizes.length > 1
@@ -764,26 +1905,63 @@ export class DataPanel extends LitElement {
       return html`
         ${
           page.hasPrevious
-            ? this._renderLink("Previous", () => this._setPage(page.page - 1))
+            ? this._button({
+                label: "Previous",
+                icon: "left",
+                onClick: () => this._setPage(page.page - 1),
+              })
             : nothing
         }
-        ${page.page}
-        ${page.hasNext ? this._renderLink("Next", () => this._setPage(page.page + 1)) : nothing}
+        <span aria-current="page" tabindex="-1">${page.page}</span>
+        ${
+          page.hasNext
+            ? this._button({
+                label: "Next",
+                icon: "right",
+                onClick: () => this._setPage(page.page + 1),
+              })
+            : nothing
+        }
       `
     }
 
-    return pageWindow(page.page, page.totalPages, resource.pagination.window).map((number) => {
+    const numbers = pageWindow(page.page, page.totalPages, resource.pagination.window)
+    const jump = (event) => {
+      const number = Number(event.target.value)
+      event.target.value = ""
+      if (Number.isInteger(number) && number >= 1 && number <= page.totalPages) {
+        this._setPage(number)
+      }
+    }
+
+    return html`${numbers.map((number) => {
       if (number === null) {
-        return html`<span>…</span> `
+        return html`<span>…</span>`
       }
       if (number === page.page) {
-        return html`<span aria-current="page">${number}</span> `
+        return html`<span aria-current="page" tabindex="-1">${number}</span>`
       }
 
-      return html`${this._renderLink(number, () => this._setPage(number), {
-        label: `Page ${number}`,
-      })} `
-    })
+      return this._button({
+        label: String(number),
+        ariaLabel: `Page ${number}`,
+        onClick: () => this._setPage(number),
+      })
+    })}
+    ${
+      // Some pages have no link, so let the user name one.
+      numbers.includes(null)
+        ? html`<input
+            type="number"
+            class="dp-jump"
+            min="1"
+            max=${page.totalPages}
+            placeholder="Page"
+            aria-label="Go to page"
+            @change=${jump}
+          />`
+        : nothing
+    }`
   }
 
   _renderSingular(resource) {
@@ -797,7 +1975,9 @@ export class DataPanel extends LitElement {
       )}
       <div class="dp-view dp-${editing ? "edit" : "show"}">
         ${
-          editing ? this._renderForm(resource, record, PANEL) : this._renderDetail(resource, record)
+          editing
+            ? this._renderForm(resource, record, PANEL)
+            : this._renderDetail(resource, record, PANEL)
         }
       </div>
     `

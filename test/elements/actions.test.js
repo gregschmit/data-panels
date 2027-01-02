@@ -1,0 +1,298 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  button,
+  cells,
+  change,
+  click,
+  count,
+  header,
+  mock,
+  mount,
+  rows,
+  sent,
+  settle,
+  submit,
+  text,
+  wait,
+} from "../support/panel.js"
+
+const alertText = (panel, type) => text(panel.querySelector(`.dp-alert-${type} span`))
+
+// The value in a cell of the detail view, without the words of its pencil button.
+function shown(cell) {
+  const copy = cell.cloneNode(true)
+  copy.querySelectorAll("button").forEach((item) => item.remove())
+
+  return text(copy)
+}
+
+test("puts the extra actions of the API in menus", async () => {
+  const panel = await mount("/api/users")
+
+  const opener = header(panel).querySelector("[data-action=menu]")
+  const menu = header(panel).querySelector(".dp-menu")
+  assert.equal(text(opener), "Actions")
+  assert.equal(opener.getAttribute("aria-haspopup"), "menu")
+  assert.equal(opener.getAttribute("popovertarget"), menu.id)
+  assert.equal(menu.getAttribute("role"), "menu")
+  assert.deepEqual([...menu.querySelectorAll("[role=menuitem]")].map(text), ["Ping"])
+
+  // A `GET` changes nothing, so the list does not load again.
+  const requests = mock.calls.length
+  await click(panel, menu, "Ping")
+  assert.equal(sent(), "GET /api/users/ping")
+  assert.equal(mock.calls.length, requests + 1)
+  assert.equal(alertText(panel, "info"), "pong")
+
+  const row = rows(panel)[1]
+  assert.equal(text(row.querySelector("[data-action=menu]")), "More")
+  await click(panel, row.querySelector(".dp-menu"), "Promote")
+  assert.equal(sent(-2), "POST /api/users/2/promote")
+  assert.equal(sent(-1), "GET /api/users")
+  assert.equal(alertText(panel, "success"), "bob2 is now an admin.")
+  assert.ok(rows(panel)[1].querySelector("td:nth-child(4) input").checked)
+})
+
+test("gives each record a menu of its own", async () => {
+  const panel = await mount("/api/users")
+  const ids = [...panel.querySelectorAll(".dp-menu")].map((menu) => menu.id)
+
+  assert.equal(ids.length, 11)
+  assert.equal(new Set(ids).size, 11)
+})
+
+test("lets the configuration change, add and remove the actions", async (t) => {
+  const panel = await mount("/api/users", {
+    collectionActions: [
+      { name: "ping", hidden: true },
+      {
+        name: "count",
+        label: "Count",
+        inline: true,
+        run: ({ panel }) => `${panel.records.length} shown`,
+      },
+    ],
+    memberActions: [{ name: "promote", label: "Make admin", inline: true, confirm: "Sure?" }],
+  })
+
+  assert.equal(header(panel).querySelector(".dp-menu"), null, "no menu with nothing in it")
+  await click(panel, header(panel), "Count")
+  assert.equal(alertText(panel, "success"), "10 shown")
+
+  const row = rows(panel)[1]
+  assert.equal(row.querySelector(".dp-menu"), null)
+  const promote = row.querySelector(".dp-row-actions > [data-action=promote]")
+  assert.equal(text(promote), "Make admin")
+
+  const confirm = t.mock.method(globalThis, "confirm", () => false)
+  const requests = mock.calls.length
+  promote.click()
+  await settle(panel)
+  assert.deepEqual(confirm.mock.calls[0].arguments, ["Sure?"])
+  assert.equal(mock.calls.length, requests, "a refusal does nothing")
+
+  confirm.mock.mockImplementation(() => true)
+  rows(panel)[1].querySelector("[data-action=promote]").click()
+  await settle(panel)
+  assert.equal(sent(-2), "POST /api/users/2/promote")
+})
+
+test("shows only the configured actions when it must not look for others", async () => {
+  const panel = await mount("/api/users", {
+    discoverActions: false,
+    memberActions: [{ name: "promote", label: "Promote" }],
+  })
+
+  assert.equal(header(panel).querySelector(".dp-menu"), null)
+  assert.deepEqual([...rows(panel)[0].querySelectorAll(".dp-menu [role=menuitem]")].map(text), [
+    "Promote",
+  ])
+})
+
+test("reports an action that fails", async () => {
+  const panel = await mount("/api/users", {
+    memberActions: [
+      { name: "explode", label: "Explode" },
+      {
+        name: "throw",
+        label: "Throw",
+        run: () => {
+          throw new Error("Not today.")
+        },
+      },
+    ],
+  })
+
+  await click(panel, rows(panel)[0], "Explode")
+  assert.match(alertText(panel, "error"), /404/)
+  assert.equal(panel.querySelector(".dp-title .dp-spinner"), null)
+
+  await click(panel, rows(panel)[0], "Throw")
+  assert.equal(alertText(panel, "error"), "Not today.")
+})
+
+test("moves through a menu with the arrow keys", async () => {
+  const run = () => null
+  const panel = await mount("/api/users", {
+    collectionActions: [
+      { name: "one", run },
+      { name: "two", run },
+    ],
+  })
+
+  const items = [...header(panel).querySelectorAll(".dp-menu [role=menuitem]")]
+  assert.deepEqual(items.map(text), ["one", "two", "Ping"])
+  const press = (key) =>
+    document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    )
+
+  items[0].focus()
+  press("ArrowDown")
+  assert.equal(document.activeElement, items[1])
+  press("End")
+  assert.equal(document.activeElement, items[2])
+  press("ArrowDown")
+  assert.equal(document.activeElement, items[0], "the end goes on to the start")
+  press("ArrowUp")
+  assert.equal(document.activeElement, items[2])
+})
+
+test("selects records, and deletes them together", async () => {
+  const panel = await mount("/api/users", { selectable: true })
+  const boxes = () => rows(panel).map((row) => row.querySelector("td.dp-select input"))
+  assert.equal(panel.querySelector(".dp-batch"), null)
+
+  await change(panel, boxes()[0], true)
+  await change(panel, boxes()[2], true)
+  assert.match(text(panel.querySelector(".dp-batch")), /^2 selected/)
+  assert.deepEqual(
+    panel.selected.map((record) => record.id),
+    [1, 3],
+  )
+
+  await click(panel, panel.querySelector(".dp-batch"), "Delete")
+  assert.deepEqual(
+    mock.calls.slice(-3).map((call) => `${call.method} ${call.path}`),
+    ["DELETE /api/users/1", "DELETE /api/users/3", "GET /api/users"],
+  )
+  assert.equal(alertText(panel, "success"), "Deleted 2 records.")
+  assert.equal(panel.querySelector(".dp-batch"), null)
+  assert.equal(count(panel), "10 of 55 Total")
+
+  await change(panel, panel.querySelector("th.dp-select input"), true)
+  assert.equal(panel.selected.length, 10)
+  await click(panel, panel.querySelector(".dp-batch"), "Clear")
+  assert.equal(panel.selected.length, 0)
+  assert.ok(boxes().every((box) => !box.checked))
+})
+
+test("runs an action on each selected record", async () => {
+  const panel = await mount("/api/users", {
+    selectable: true,
+    memberActions: [{ name: "promote", batch: true }],
+  })
+
+  await change(panel, rows(panel)[1].querySelector("td.dp-select input"), true)
+  await change(panel, rows(panel)[2].querySelector("td.dp-select input"), true)
+  await click(panel, panel.querySelector(".dp-batch"), "Promote")
+
+  assert.deepEqual(
+    mock.calls.slice(-3).map((call) => `${call.method} ${call.path}`),
+    ["POST /api/users/2/promote", "POST /api/users/3/promote", "GET /api/users"],
+  )
+  assert.equal(panel.selected.length, 2, "the records stay selected")
+})
+
+test("edits one field in the detail view, after the user presses its pencil", async () => {
+  const panel = await mount("/api/users", { inlineEdit: true })
+
+  await click(panel, rows(panel)[1], "Show")
+  const view = () => panel.querySelector(".dp-view-row .dp-show")
+  assert.equal(view().querySelector("form"), null, "no input until the user asks")
+  assert.equal(view().querySelector("[data-action=edit-id]"), null, "not for a read-only field")
+
+  const pencil = view().querySelector("[data-action=edit-name]")
+  assert.equal(pencil.title, "Edit Name")
+  pencil.click()
+  await settle(panel)
+  let form = view().querySelector("form.dp-inline")
+  assert.equal(form.querySelector("[name=name]").value, "Bob Jones")
+  assert.equal(view().querySelectorAll("form").length, 1)
+
+  form.querySelector("[name=name]").value = "Bobby"
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { name: "Bobby" })
+  assert.equal(view().querySelector("form"), null)
+  assert.equal(shown(view().querySelector("dd:nth-of-type(3)")), "Bobby")
+
+  // The server's refusal shows beside the input.
+  view().querySelector("[data-action=edit-login]").click()
+  await settle(panel)
+  form = view().querySelector("form.dp-inline")
+  form.querySelector("[name=login]").value = ""
+  await submit(panel, form)
+  form = view().querySelector("form.dp-inline")
+  assert.equal(text(form.querySelector(".dp-invalid-text")), "can't be blank")
+
+  const requests = mock.calls.length
+  form.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  await settle(panel)
+  assert.equal(view().querySelector("form"), null)
+  assert.equal(mock.calls.length, requests)
+  assert.equal(shown(view().querySelector("dd:nth-of-type(2)")), "bob2")
+})
+
+test("edits one field of a singular resource in place", async () => {
+  const panel = await mount("/api/account", { inlineEdit: true })
+
+  panel.querySelector("[data-action=edit-age]").click()
+  await settle(panel)
+  const form = panel.querySelector("form.dp-inline")
+  form.querySelector("[name=age]").value = "35"
+  await submit(panel, form)
+
+  assert.equal(sent(-2), "PATCH /api/account")
+  assert.deepEqual(mock.calls.at(-2).body, { age: 35 })
+  assert.equal(mock.api.account.age, 35)
+})
+
+test("shows what a button does after a long press, and does not do it", async (t) => {
+  // The emulator has no popovers.
+  HTMLElement.prototype.showPopover = function () {
+    this.dataset.open = ""
+  }
+  HTMLElement.prototype.hidePopover = function () {
+    delete this.dataset.open
+  }
+  t.after(() => {
+    delete HTMLElement.prototype.showPopover
+    delete HTMLElement.prototype.hidePopover
+  })
+
+  const panel = await mount("/api/users", { compact: true })
+  const show = button(rows(panel)[0], "Show")
+  const touch = (type) =>
+    show.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
+  const tip = panel.querySelector(":scope > .dp-tip")
+
+  touch("pointerdown")
+  await wait(550)
+  assert.equal(tip.textContent, "Show")
+  assert.ok("open" in tip.dataset)
+  touch("pointerup")
+  show.click()
+  await settle(panel)
+  assert.equal(panel.querySelector(".dp-view-row"), null)
+
+  touch("pointerdown")
+  assert.equal("open" in tip.dataset, false, "the next touch hides it")
+  touch("pointerup")
+  show.click()
+  await settle(panel)
+  assert.ok(panel.querySelector(".dp-view-row .dp-show"), "a short press does the action")
+  assert.equal(cells(rows(panel)[0])[1], "alice1")
+})

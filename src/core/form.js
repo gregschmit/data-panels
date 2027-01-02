@@ -8,6 +8,37 @@ function pad(number) {
   return String(number).padStart(2, "0")
 }
 
+function isBlank(value) {
+  return value === null || value === undefined || value === ""
+}
+
+/**
+ * The primary keys of the records that an association field holds. An API can send the records
+ * themselves, or only their keys.
+ *
+ * @param {Field} field
+ * @param {*} value  The field's value in a record.
+ * @returns {Array<string|number>}
+ */
+export function associationIds(field, value) {
+  const { pk, many } = field.association
+  const list = many ? (Array.isArray(value) ? value : []) : [value]
+
+  return list
+    .map((item) => (item !== null && typeof item === "object" ? item[pk] : item))
+    .filter((id) => !isBlank(id))
+}
+
+/**
+ * One text for a set of choices, whatever their order: the input value of a field that takes
+ * several. Each item is the JSON of a choice.
+ *
+ * @param {string[]} items
+ */
+export function setInput(items) {
+  return `[${[...items].sort().join(",")}]`
+}
+
 /**
  * The value to put into a field's input. It is a boolean for a checkbox, else a string.
  *
@@ -16,6 +47,16 @@ function pad(number) {
  * @returns {string|boolean}
  */
 export function toInput(field, value) {
+  if (field.association) {
+    const ids = associationIds(field, value).map((id) => JSON.stringify(id))
+    return field.association.many ? setInput(ids) : (ids[0] ?? "")
+  }
+
+  if (field.options && field.multiple) {
+    const indexes = [].concat(value ?? []).map((item) => optionIndex(field, item))
+    return setInput(indexes.filter((index) => index !== -1).map(String))
+  }
+
   if (field.options) {
     const index = optionIndex(field, value)
     return index === -1 ? "" : String(index)
@@ -68,6 +109,14 @@ export function toInput(field, value) {
  * @returns {{value: *} | {error: string}}
  */
 export function fromInput(field, raw) {
+  if (field.association) {
+    return { value: raw === "" ? null : JSON.parse(raw) }
+  }
+
+  if (field.options && field.multiple) {
+    return { value: JSON.parse(raw || "[]").map((index) => field.options[index]?.value) }
+  }
+
   if (field.options) {
     return { value: raw === "" ? null : (field.options[Number(raw)]?.value ?? null) }
   }
@@ -87,7 +136,11 @@ export function fromInput(field, raw) {
   switch (field.type) {
     case "integer": {
       const number = Number(raw)
-      return Number.isInteger(number) ? { value: number } : { error: "must be a whole number" }
+      if (!Number.isInteger(number)) {
+        return { error: "must be a whole number" }
+      }
+      // A larger number would change on its way through JavaScript.
+      return Number.isSafeInteger(number) ? { value: number } : { error: "is too large" }
     }
     case "number": {
       const number = Number(raw)
@@ -121,7 +174,7 @@ export function fromInput(field, raw) {
  * @param {Field[]} fields  The editable fields of the form.
  * @param {Record<string, string|boolean>} inputs  The current input values, by field name.
  * @param {object|null} record  The record under edit, or null for a new one.
- * @param {boolean} [all]  Send the unchanged inputs too, for an API that replaces the record.
+ * @param {boolean} [all]  Send the unchanged values too, for an API that replaces the record.
  * @returns {{body: object, errors: Record<string, string[]>}}
  */
 export function readForm(fields, inputs, record, all = false) {
@@ -134,7 +187,23 @@ export function readForm(fields, inputs, record, all = false) {
     }
 
     const raw = inputs[field.name]
-    if (!all && raw === toInput(field, record ? record[field.name] : field.default)) {
+    const key = field.association?.param ?? field.name
+    // A new record starts from what the server does by itself, which can differ from what the
+    // form shows first.
+    const before = record ? record[field.name] : field.serverDefault
+    const changed = raw !== toInput(field, before)
+    // An input can hold less than the value (a time with no seconds), so a value that the user
+    // left alone goes back as it came.
+    const lossless = Boolean(field.association) || field.multiple
+
+    if (!changed && record && all && !lossless) {
+      body[key] = before
+      continue
+    }
+
+    // With no known default, send what the checkbox shows.
+    const shown = !record && field.type === "boolean" && field.serverDefault === undefined
+    if (!changed && !shown && !(record && all)) {
       continue
     }
 
@@ -142,7 +211,7 @@ export function readForm(fields, inputs, record, all = false) {
     if ("error" in result) {
       errors[field.name] = [result.error]
     } else {
-      body[field.name] = result.value
+      body[key] = result.value
     }
   }
 
@@ -167,20 +236,24 @@ function messages(value) {
  *
  * @param {*} data  The body of the response.
  * @param {string[]} baseKeys  The keys that hold errors for no field.
+ * @param {string} [errorsKey]  The key that holds the errors by field, when the body has one.
  * @returns {FormErrors}
  */
-export function parseErrors(data, baseKeys = []) {
+export function parseErrors(data, baseKeys = [], errorsKey = "errors") {
   const result = { base: [], fields: {} }
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return result
   }
 
-  const nested = data.errors && typeof data.errors === "object" && !Array.isArray(data.errors)
-  const source = nested ? data.errors : data
+  const inner = data[errorsKey]
+  const nested = Boolean(inner) && typeof inner === "object" && !Array.isArray(inner)
+  const source = nested ? inner : data
 
   for (const [key, value] of Object.entries(source)) {
-    // At the top level these keys hold the message, which the caller shows already.
-    if (!nested && ["message", "detail", "error", "errors", "exception"].includes(key)) {
+    // At the top level these keys can hold the message, which the caller shows already. A field
+    // can have the same name: its errors are a list.
+    const reserved = ["message", "detail", "error", "exception"].includes(key)
+    if (!nested && reserved && typeof value === "string") {
       continue
     }
 
@@ -189,7 +262,7 @@ export function parseErrors(data, baseKeys = []) {
       continue
     }
 
-    if (baseKeys.includes(key)) {
+    if (baseKeys.includes(key) || (!nested && key === errorsKey)) {
       result.base.push(...list)
     } else {
       result.fields[key] = list

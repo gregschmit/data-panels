@@ -6,6 +6,28 @@
 /** @typedef {import("./openapi.js").ResourceSchema} ResourceSchema */
 
 /**
+ * How a field relates its record to other records. The developer writes this in
+ * `fieldConfig.<name>.association`. A schema can supply `many`, `param` and `pk`.
+ *
+ * @typedef {object} Association
+ * @property {"belongsTo"|"hasOne"|"hasMany"|"habtm"|null} kind  Sets the defaults below.
+ * @property {boolean} many  The field holds a list of records.
+ * @property {string} pk  The primary key of the associated records.
+ * @property {string|null} param  The key that takes the primary keys in a write, such as
+ *   `manager_id` or `movie_ids`. Null: the form cannot change the association.
+ * @property {string|null} src  The URL of the associated resource.
+ * @property {boolean} select  The form lets the user choose from the records at `src`.
+ * @property {object|null} create  The form lets the user make a new associated record. The
+ *   object is the configuration of that form's panel.
+ * @property {string|null} foreignKey  The field of the associated records that points back to
+ *   this record. With `src`, it gives a nested panel: `src` filtered by this record.
+ * @property {string|null} nestedSrc  The URL of a nested resource, such as
+ *   `/api/users/{id}/emails`. Gives a nested panel.
+ * @property {object|null} panel  The configuration of the nested panel in the detail view, or
+ *   null for no nested panel.
+ */
+
+/**
  * One field of a record, ready to render.
  *
  * @typedef {object} Field
@@ -17,10 +39,14 @@
  * @property {boolean} required
  * @property {boolean} sortable
  * @property {Option[]|null} options  The permitted values, when the field has a fixed set.
- * @property {*} default
+ * @property {boolean} multiple  The value is a list of options.
+ * @property {*} default  The value that a new record's form starts with.
+ * @property {*} serverDefault  The value that the server gives a new record by itself.
  * @property {*} format  Options for the formatter of the field's type.
  * @property {Record<string, *>|null} inputOptions  Extra attributes for the form input.
+ * @property {string|null} filterParam  The query parameter of this field's filter.
  * @property {string[]|null} displayFields  For an association: the sub-fields to show.
+ * @property {Association|null} association
  * @property {Function|null} render  `(record, context) => content` for the table and detail view.
  * @property {Function|null} renderShow  Same, for the detail view only.
  * @property {Function|null} renderInput  `(context) => content` for the form.
@@ -33,7 +59,7 @@
  */
 
 /**
- * An action that the developer adds to the panel.
+ * An action beside the builtin ones. The developer adds these, and a schema can list more.
  *
  * @typedef {object} Action
  * @property {string} name
@@ -42,7 +68,13 @@
  * @property {string} [path]  Path under the record or collection URL. Default: the name.
  * @property {string} [confirm]  Ask this question first.
  * @property {boolean} [danger]
- * @property {Function} [run]  `({ record, panel }) => message`. Replaces the HTTP request.
+ * @property {string} [icon]  The name of a bundled icon.
+ * @property {boolean} [inline]  Show the action as its own button, not in the menu.
+ * @property {boolean} [hidden]  Remove an action that the schema lists.
+ * @property {boolean} [batch]  A member action that also works on the selected records.
+ * @property {boolean} [refresh]  Load the records again after the action. Default: true, but
+ *   false for a `GET`.
+ * @property {Function} [run]  `({ record, records, panel }) => message`. Replaces the request.
  */
 
 /**
@@ -55,6 +87,8 @@ export const DEFAULTS = {
   singular: null,
   /** An OpenAPI document, the URL of one, or false. Default: ask `src` with `OPTIONS`. */
   schema: undefined,
+  /** `panel` for the full panel. `create` for only the form of a new record. */
+  mode: "panel",
   pkField: null,
   title: null,
   recordTitle: "Record",
@@ -62,7 +96,7 @@ export const DEFAULTS = {
   help: null,
 
   fields: null,
-  fieldConfig: null,
+  fieldConfig: {},
   listFields: null,
   showFields: null,
   createFields: null,
@@ -81,30 +115,61 @@ export const DEFAULTS = {
   collectionActions: [],
   /** @type {Action[]} */
   memberActions: [],
+  /** Show the extra actions that the schema lists. */
+  discoverActions: true,
+  /** Edit one field at a time in the detail view, with a pencil button. */
+  inlineEdit: false,
+  /** Give each row a checkbox, to delete (or act on) several records at once. */
+  selectable: false,
+
+  /** How to do each write. `path` goes after the URL of the record (of the list, for create). */
+  endpoints: {
+    create: { method: "POST", path: "" },
+    /** A null method means `PATCH`, or `PUT` when the schema has no `PATCH`. */
+    update: { method: null, path: "" },
+    delete: { method: "DELETE", path: "" },
+  },
+  /** Fixed values for each new record. A nested panel uses this to point at its parent. */
+  createValues: {},
 
   /** Extra query parameters for the list request. */
   query: {},
-  /** Extra request headers: an object, or a function that returns one. */
+  /** Extra request headers: an object, or `({ url, method }) => object`. Only the origin of
+   * `src` gets them. */
   headers: null,
   /** Send the CSRF token of a Rails or Django page with same-origin writes. */
   csrf: true,
   /** A replacement for `fetch`. */
   fetch: null,
+  /** Where an error response keeps the errors by field, when they are not at the top level. */
+  errorsKey: "errors",
   /** Where an error response keeps errors that belong to no field. */
   nonFieldErrorKeys: ["base", "non_field_errors", "root"],
 
-  sortable: false,
+  /** Load every record once, then sort, search, filter and page in the browser. */
+  clientSide: false,
+  /** Null: yes when the schema says that the API can sort, or with `clientSide`. */
+  sortable: null,
+  /** The parameter that takes `name,-age`. Or a function from the sort keys
+   * (`[{ field, desc }]`) to parameters, for an API with another form. */
   sortParam: "ordering",
   initialSort: "",
+  /** Show a search box. Null: yes when the schema says that the API can search. */
+  searchable: null,
+  searchParam: "search",
+  /** The fields that get a filter input. Null: those that the schema names as parameters. */
+  filterFields: null,
 
   pagination: {
-    /** The names of the query parameters, and of the keys in a page of results. */
-    params: {
+    /** The names of the query parameters. */
+    params: { page: "page", pageSize: "page_size" },
+    /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`. */
+    keys: {
+      results: "results",
       count: "count",
       page: "page",
       pageSize: "page_size",
       totalPages: "total_pages",
-      results: "results",
     },
     /** One page size, or a list to let the user choose. Null: the server's default. */
     pageSize: null,
@@ -114,6 +179,10 @@ export const DEFAULTS = {
   },
 
   autoRefreshSeconds: null,
+  /** Icons in place of words, and cards in place of a table: `auto` (by width), true or false. */
+  compact: "auto",
+  /** With `compact: "auto"`: the width in pixels below which the panel is compact. */
+  compactWidth: 640,
 }
 
 /** Defaults for every panel on the page. Set these before the panels load. */
@@ -123,6 +192,29 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
+// Options that hold a set of named parts. A later configuration changes parts, not the whole set.
+const MERGED = {
+  pagination: 2,
+  endpoints: 2,
+  fieldConfig: 2,
+  renderers: 1,
+  query: 1,
+  createValues: 1,
+}
+
+// Lay `over` on `base`, down to `depth` levels of plain objects.
+function layer(base, over, depth) {
+  const result = { ...base }
+  for (const [key, value] of Object.entries(over)) {
+    result[key] =
+      depth > 1 && isObject(value) && isObject(base[key])
+        ? layer(base[key], value, depth - 1)
+        : value
+  }
+
+  return result
+}
+
 /**
  * Lay the given configurations over `DEFAULTS`. Later ones win.
  *
@@ -130,10 +222,7 @@ function isObject(value) {
  * @returns {typeof DEFAULTS}
  */
 export function mergeConfig(...configs) {
-  const merged = {
-    ...DEFAULTS,
-    pagination: { ...DEFAULTS.pagination, params: { ...DEFAULTS.pagination.params } },
-  }
+  const merged = { ...DEFAULTS }
 
   for (const config of configs) {
     for (const [key, value] of Object.entries(config || {})) {
@@ -146,18 +235,23 @@ export function mergeConfig(...configs) {
         continue
       }
 
-      if (key === "pagination" && isObject(value)) {
-        const { params, ...rest } = value
-        Object.assign(merged.pagination, rest)
-        Object.assign(merged.pagination.params, params)
+      if (key in MERGED) {
+        // Anything but an object leaves the set as it is.
+        if (isObject(value)) {
+          merged[key] = layer(merged[key], value, MERGED[key])
+        }
       } else {
         merged[key] = value
       }
     }
   }
 
-  const pageSize = merged.pagination.pageSize
-  merged.pagination.pageSize = [].concat(pageSize ?? []).filter(Boolean)
+  merged.pagination = {
+    ...merged.pagination,
+    params: { ...merged.pagination.params },
+    keys: { ...merged.pagination.keys },
+    pageSize: [].concat(merged.pagination.pageSize ?? []).filter(Boolean),
+  }
 
   return merged
 }
@@ -181,13 +275,90 @@ function flatten(list) {
   return list.flatMap((item) => (isObject(item) ? Object.values(item).flatMap(flatten) : [item]))
 }
 
+const KINDS = ["belongsTo", "hasOne", "hasMany", "habtm"]
+
+/**
+ * @param {string} name  The field's name.
+ * @param {FieldType} type
+ * @param {import("./openapi.js").SchemaAssociation|undefined} found  From the schema.
+ * @param {object|false|undefined} given  From the configuration.
+ * @param {*} sample  The field's value in a record, or undefined.
+ * @returns {Association|null}
+ */
+function buildAssociation(name, type, found, given, sample) {
+  if (given === false || (!given && !found)) {
+    return null
+  }
+  given = isObject(given) ? given : {}
+
+  const kind = KINDS.includes(given.kind) ? given.kind : null
+  const many =
+    given.many ??
+    (kind ? kind === "hasMany" || kind === "habtm" : (found?.many ?? type === "array"))
+
+  // An API can send the associated records, or only their primary keys. In the second case a
+  // write takes the keys under the field's own name.
+  const first = Array.isArray(sample) ? sample[0] : sample
+  const bare =
+    first === undefined || first === null ? type !== "object" && type !== "array" : !isObject(first)
+  let param = given.param ?? found?.param ?? null
+  if (param === null && given.param !== null && !found) {
+    if (bare) {
+      param = name
+    } else if (kind === "belongsTo") {
+      param = `${name}_id`
+    }
+  }
+
+  const src = given.src ?? null
+  const foreignKey = given.foreignKey ?? null
+  const nestedSrc = given.nestedSrc ?? null
+  const ownsRecords = kind === "hasOne" || kind === "hasMany"
+
+  let create = given.create ?? null
+  if (create === true) {
+    create = {}
+  }
+
+  let panel = given.panel
+  if (panel === undefined || panel === true) {
+    panel = nestedSrc || (src && foreignKey) ? {} : null
+  }
+
+  return {
+    kind,
+    many,
+    pk: given.pk ?? found?.pk ?? "id",
+    param,
+    src,
+    // The records of a `hasOne` or `hasMany` belong to this record, so the user makes them here.
+    select: given.select ?? Boolean(src && param && !ownsRecords),
+    create: isObject(create) && (src || create.src) ? create : null,
+    foreignKey,
+    nestedSrc,
+    panel: isObject(panel) ? panel : null,
+  }
+}
+
+// The configured actions, then those that the schema lists and the configuration does not name.
+// A configured action with the name of a listed one changes parts of it.
+function mergeActions(configured, discovered) {
+  const listed = new Map(discovered.map((action) => [action.name, action]))
+  const names = new Set(configured.map((action) => action.name))
+
+  return [
+    ...configured.map((action) => ({ ...listed.get(action.name), ...action })),
+    ...discovered.filter((action) => !names.has(action.name)),
+  ].filter((action) => !action.hidden)
+}
+
 /**
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {typeof DEFAULTS & {
  *   url: string,
  *   trailingSlash: boolean,
- *   baseQuery: Record<string, string>,
+ *   baseQuery: Array<[string, string]>,
  *   pkField: string,
  *   title: string,
  *   fields: Record<string, Field>,
@@ -195,8 +366,10 @@ function flatten(list) {
  *   showFields: string[],
  *   createFields: FieldList,
  *   updateFields: FieldList,
+ *   filterFields: string[],
+ *   sortable: boolean,
+ *   searchable: boolean,
  *   can: {show: boolean, create: boolean, update: boolean, delete: boolean, refresh: boolean},
- *   updateMethod: string,
  * }} Resource
  */
 
@@ -212,18 +385,10 @@ export function buildResource(config, schema = null, sample = null) {
   const fieldConfig = config.fieldConfig || {}
   const schemaFields = schema?.fields || {}
 
-  let names = config.fields
-  if (!names && Object.keys(schemaFields).length) {
-    // The configuration can add fields that the schema does not know (virtual ones, mostly).
-    names = [...new Set([...Object.keys(schemaFields), ...Object.keys(fieldConfig)])]
-  }
-  if (!names && Object.keys(fieldConfig).length) {
-    names = Object.keys(fieldConfig)
-  }
-  if (!names && sample) {
-    names = Object.keys(sample)
-  }
-  names = names || []
+  // The configuration can add fields that the schema or the records do not have (virtual ones,
+  // mostly).
+  const known = Object.keys(schemaFields).length ? schemaFields : sample || {}
+  const names = config.fields || [...new Set([...Object.keys(known), ...Object.keys(fieldConfig)])]
 
   const lists = {
     listFields: config.listFields,
@@ -238,6 +403,12 @@ export function buildResource(config, schema = null, sample = null) {
     flatten(list || []).forEach((name) => allNames.add(name))
   }
 
+  const canSort =
+    config.sortable ??
+    (config.clientSide ||
+      Boolean(schema?.anyQuery) ||
+      Boolean(schema?.queryParams?.includes(config.sortParam)))
+
   /** @type {Record<string, Field>} */
   const fields = {}
   for (const name of allNames) {
@@ -245,23 +416,42 @@ export function buildResource(config, schema = null, sample = null) {
     const fromConfig = fieldConfig[name] || {}
     const type = fromConfig.type || fromSchema.type || (sample ? inferType(sample[name]) : "string")
     const computed = type === "virtual"
-    const association = type === "object" || type === "array"
+    const nested = type === "object" || type === "array"
+    const options = fromConfig.options ?? fromSchema.options ?? null
+    const multiple = Boolean(options) && (fromConfig.multiple ?? fromSchema.multiple ?? false)
+    const association = buildAssociation(
+      name,
+      type,
+      fromSchema.association,
+      fromConfig.association,
+      sample?.[name],
+    )
+    const editable = association
+      ? Boolean(association.param && (association.select || association.create))
+      : !nested || multiple
 
     fields[name] = {
       name,
       type,
       label: fromConfig.label ?? fromSchema.label ?? name,
-      // The primary key and computed values are never editable.
+      // A computed value is never editable. The primary key is not, unless the developer says so.
       readonly:
-        name === pkField || computed || (fromConfig.readonly ?? fromSchema.readonly ?? association),
+        computed ||
+        (fromConfig.readonly ?? (name === pkField || (fromSchema.readonly ?? !editable))),
       writeOnly: fromConfig.writeOnly ?? fromSchema.writeOnly ?? false,
       required: fromConfig.required ?? fromSchema.required ?? false,
-      sortable: computed || association ? false : (fromConfig.sortable ?? config.sortable),
-      options: fromConfig.options ?? fromSchema.options ?? null,
+      sortable: computed
+        ? false
+        : (fromConfig.sortable ?? (nested || association ? false : canSort)),
+      options,
+      multiple,
       default: fromConfig.default ?? fromSchema.default,
+      serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,
       inputOptions: fromConfig.inputOptions ?? null,
+      filterParam: fromConfig.filterParam ?? null,
       displayFields: fromConfig.displayFields ?? fromSchema.displayFields ?? null,
+      association,
       render: fromConfig.render ?? null,
       renderShow: fromConfig.renderShow ?? null,
       renderInput: fromConfig.renderInput ?? null,
@@ -269,20 +459,35 @@ export function buildResource(config, schema = null, sample = null) {
   }
 
   const readable = names.filter((name) => !fields[name].writeOnly)
+  // A field that exists only to open a nested panel has nothing to show in a table cell.
+  const listable = readable.filter((name) => {
+    const field = fields[name]
+    return !(field.type === "virtual" && field.association?.panel && !field.render)
+  })
   const can = schema?.can
+  const discovered = config.discoverActions ? schema?.extraActions || [] : []
+  const filterFields =
+    config.filterFields ?? (schema?.queryParams || []).filter((name) => name in fields)
 
   return {
     ...config,
     url: path.replace(/\/+$/, ""),
     trailingSlash: path.endsWith("/"),
-    baseQuery: Object.fromEntries(new URLSearchParams(queryString)),
+    baseQuery: [...new URLSearchParams(queryString)],
     pkField,
     title: config.title ?? schema?.title ?? "Records",
     fields,
-    listFields: lists.listFields || readable,
+    listFields: lists.listFields || listable,
     showFields: lists.showFields || readable,
     createFields: lists.createFields || names,
     updateFields: lists.updateFields || names,
+    filterFields: filterFields.filter((name) => name in fields),
+    sortable: canSort,
+    searchable:
+      config.searchable ??
+      (config.clientSide ||
+        Boolean(schema?.anyQuery) ||
+        Boolean(schema?.queryParams?.includes(config.searchParam))),
     can: {
       show: config.canShow && (can?.show ?? true),
       create: config.canCreate && (can?.create ?? true),
@@ -290,7 +495,21 @@ export function buildResource(config, schema = null, sample = null) {
       delete: config.canDelete && (can?.delete ?? true),
       refresh: config.canRefresh,
     },
-    updateMethod: schema?.updateMethod || "PATCH",
+    endpoints: {
+      ...config.endpoints,
+      update: {
+        ...config.endpoints.update,
+        method: config.endpoints.update.method || schema?.updateMethod || "PATCH",
+      },
+    },
+    collectionActions: mergeActions(
+      config.collectionActions,
+      discovered.filter((action) => !action.member),
+    ),
+    memberActions: mergeActions(
+      config.memberActions,
+      discovered.filter((action) => action.member),
+    ),
   }
 }
 
@@ -329,4 +548,88 @@ export function recordPermits(resource, record, action) {
   }
 
   return record[resource.actionPermissionField.replace("$action", action)] !== false
+}
+
+/**
+ * Put a record's values into a template: `/api/users/{id}/emails` becomes `/api/users/7/emails`.
+ * In an object, each value is a template. A text that is one placeholder keeps the value's type.
+ *
+ * @param {*} template
+ * @param {object} record
+ */
+export function fillTemplate(template, record) {
+  if (typeof template === "string") {
+    const whole = template.match(/^\{([^{}]+)\}$/)
+    if (whole) {
+      return record[whole[1]]
+    }
+
+    return template.replace(/\{([^{}]+)\}/g, (_, name) => encodeURIComponent(record[name] ?? ""))
+  }
+  if (isObject(template)) {
+    return Object.fromEntries(
+      Object.entries(template).map(([key, value]) => [key, fillTemplate(value, record)]),
+    )
+  }
+
+  return template
+}
+
+/**
+ * The options that say how the API works. A panel for another resource of the same API (a nested
+ * panel, or the form of an associated record) starts from these.
+ *
+ * @param {Resource} resource
+ */
+export function inheritedConfig(resource) {
+  return {
+    headers: resource.headers,
+    csrf: resource.csrf,
+    fetch: resource.fetch,
+    schema: resource.schema === false ? false : undefined,
+    errorsKey: resource.errorsKey,
+    nonFieldErrorKeys: resource.nonFieldErrorKeys,
+    actionPermissionField: resource.actionPermissionField,
+    sortParam: resource.sortParam,
+    searchParam: resource.searchParam,
+    pagination: { params: resource.pagination.params, keys: resource.pagination.keys },
+    compact: resource.compact,
+    compactWidth: resource.compactWidth,
+  }
+}
+
+/**
+ * The configuration of the nested panel that a field opens in the detail view of a record.
+ *
+ * @param {Resource} resource
+ * @param {Field} field
+ * @param {object} record
+ * @returns {object|null}
+ */
+export function nestedConfig(resource, field, record) {
+  const association = field.association
+  if (!association?.panel) {
+    return null
+  }
+
+  const pk = record[resource.pkField]
+  const given = association.panel
+  // A nested resource is under the record's URL. Else the panel filters a top-level resource.
+  const base = association.nestedSrc
+    ? { src: association.nestedSrc, singular: association.many ? null : true }
+    : {
+        src: association.src,
+        query: { [association.foreignKey]: pk },
+        createValues: { [association.foreignKey]: pk },
+      }
+
+  return {
+    ...inheritedConfig(resource),
+    title: field.label,
+    ...base,
+    ...given,
+    src: fillTemplate(given.src ?? base.src, record),
+    query: { ...base.query, ...fillTemplate(given.query || {}, record) },
+    createValues: { ...base.createValues, ...fillTemplate(given.createValues || {}, record) },
+  }
 }

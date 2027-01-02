@@ -1,0 +1,78 @@
+// Read what Django REST Framework returns from `OPTIONS`: its own metadata format, not OpenAPI.
+// The answer describes the fields of the write that the user may do (`POST` on a list).
+
+/** @typedef {import("./openapi.js").ResourceSchema} ResourceSchema */
+/** @typedef {import("./openapi.js").SchemaField} SchemaField */
+
+const TYPES = {
+  integer: "integer",
+  float: "number",
+  decimal: "decimal",
+  boolean: "boolean",
+  date: "date",
+  datetime: "datetime",
+  time: "time",
+  list: "array",
+  "multiple choice": "array",
+  "nested object": "object",
+}
+
+export function isDRFMetadata(doc) {
+  return Boolean(
+    doc && typeof doc === "object" && typeof doc.name === "string" && Array.isArray(doc.renders),
+  )
+}
+
+/** @returns {SchemaField} */
+function metadataField(info) {
+  const field = { type: TYPES[info.type] || "string" }
+
+  if (info.label) field.label = info.label
+  if (info.read_only) field.readonly = true
+  if (info.required) field.required = true
+
+  if (Array.isArray(info.choices)) {
+    field.options = info.choices.map((choice) => ({
+      value: choice.value,
+      label: String(choice.display_name ?? choice.value),
+    }))
+    if (info.type === "multiple choice") field.multiple = true
+  }
+
+  return field
+}
+
+/**
+ * @param {object} doc  The body of the `OPTIONS` response.
+ * @returns {ResourceSchema|null}  Null when the answer names no fields (the user may not write).
+ */
+export function describeDRF(doc) {
+  if (!isDRFMetadata(doc)) {
+    return null
+  }
+
+  const actions = doc.actions || {}
+  const described = actions.POST || actions.PUT
+  if (!described || typeof described !== "object") {
+    return null
+  }
+
+  const fields = {}
+  for (const [name, info] of Object.entries(described)) {
+    fields[name] = metadataField(info || {})
+  }
+
+  return {
+    // The name is that of the view, such as "User List".
+    title: doc.name.replace(/ (List|Instance)$/, "") || null,
+    pkField: null,
+    hasMember: Boolean(actions.POST),
+    fields,
+    // The answer lists only the writes that the user may do on this URL.
+    can: { list: true, create: Boolean(actions.POST), show: true, update: true, delete: true },
+    updateMethod: "PATCH",
+    extraActions: [],
+    queryParams: null,
+    anyQuery: false,
+  }
+}

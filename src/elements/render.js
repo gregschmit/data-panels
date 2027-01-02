@@ -1,6 +1,6 @@
 // Templates for field values and for form inputs.
 
-import { html, nothing, ref } from "../vendor/lit-all.min.js"
+import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { booleanText, formatValue, summarize } from "../core/format.js"
 import { toInput } from "../core/form.js"
 
@@ -12,6 +12,10 @@ const LIST_LIMIT = 3
 
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
+}
+
+function isBlank(value) {
+  return value === null || value === undefined || value === ""
 }
 
 /**
@@ -49,10 +53,11 @@ function renderBoolean(field, value) {
 }
 
 // Name the first few associated records, then count the rest.
-function renderList(field, list, record, detail) {
+function renderList(panel, field, list, record, detail) {
   const shown = detail ? list : list.slice(0, LIST_LIMIT)
+  // An API can send the associated records, or only their primary keys.
   const text = shown
-    .map((item) => summarize(field, item))
+    .map((item) => (isObject(item) ? summarize(field, item) : panel.optionLabel(field, item)))
     .filter(Boolean)
     .join(", ")
 
@@ -90,8 +95,11 @@ export function renderValue(panel, resource, field, record, detail = false) {
   if (field.type === "boolean" && !field.options) {
     return renderBoolean(field, value)
   }
-  if (field.type === "array" && Array.isArray(value)) {
-    return renderList(field, value, record, detail)
+  if (Array.isArray(value) && !field.options && (field.type === "array" || field.association)) {
+    return renderList(panel, field, value, record, detail)
+  }
+  if (field.association && !isBlank(value) && !isObject(value)) {
+    return panel.optionLabel(field, value)
   }
   if (detail && field.type === "json" && value !== null && value !== undefined) {
     return html`<pre>${JSON.stringify(value, null, 2)}</pre>`
@@ -100,17 +108,122 @@ export function renderValue(panel, resource, field, record, detail = false) {
   return formatValue(field, value)
 }
 
+// Attributes from the configuration. The configuration can be JSON from an HTML attribute, so an
+// event handler is never taken from it.
 function applyAttributes(element, attributes) {
-  for (const [name, value] of Object.entries(attributes || {})) {
-    element?.setAttribute(name, String(value))
+  for (const [name, value] of Object.entries(attributes)) {
+    if (/^on/i.test(name)) {
+      continue
+    }
+
+    if (value === false || value === null || value === undefined) {
+      element.removeAttribute(name)
+    } else {
+      element.setAttribute(name, value === true ? "" : String(value))
+    }
   }
 }
 
-function renderControl(field, id, value) {
-  const extra = ref((element) => applyAttributes(element, field.inputOptions))
+// The input of an association: the records to choose from, and a button to make a new one.
+function renderPicker(panel, field, id, value, extra, record) {
+  const association = field.association
+  const state = panel.pickerState(field, id, record)
+  const note = (event) => panel.notePick(field, id, event.target)
+
+  const search = state.searchable
+    ? html`<input
+        type="search"
+        class="dp-control dp-picker-search"
+        placeholder="Search"
+        aria-label=${`Search ${field.label}`}
+        @input=${(event) => panel.searchPicker(field, event.target.value)}
+      />`
+    : nothing
+  const create = association.create ? panel.renderCreateButton(field, id) : nothing
+
+  if (!association.many) {
+    return html`<div class="dp-picker">
+      ${search}
+      <select class="dp-control" id=${id} name=${field.name} @change=${note} ${extra}>
+        <option value=""></option>
+        ${repeat(
+          state.items,
+          (item) => item.value,
+          (item) =>
+            html`<option value=${item.value} ?selected=${item.value === value}>
+              ${item.label}
+            </option>`,
+        )}
+      </select>
+      ${create}
+    </div>`
+  }
+
+  const chosen = new Set(JSON.parse(value).map((item) => JSON.stringify(item)))
+
+  return html`<div class="dp-picker">
+    ${search} ${create}
+    <div
+      class="dp-checklist"
+      id=${id}
+      role="group"
+      aria-label=${field.label}
+      data-dp-set=${field.name}
+      @change=${note}
+      ${extra}
+    >
+      ${repeat(
+        state.items,
+        (item) => item.value,
+        (item) =>
+          html`<label>
+            <input type="checkbox" value=${item.value} ?checked=${chosen.has(item.value)} />
+            <span>${item.label}</span>
+          </label>`,
+      )}
+      ${
+        state.items.length
+          ? nothing
+          : html`<span class="dp-muted">${state.loading ? "Loading…" : "No records."}</span>`
+      }
+    </div>
+  </div>`
+}
+
+function renderControl(panel, field, id, value, invalid, record) {
+  const attributes = {
+    ...field.inputOptions,
+    "aria-invalid": invalid ? "true" : false,
+    "aria-describedby": invalid ? `${id}-errors` : false,
+  }
+  const extra = ref((element) => element && applyAttributes(element, attributes))
+
+  if (field.association) {
+    return renderPicker(panel, field, id, value, extra, record)
+  }
+
+  if (field.options && field.multiple) {
+    const chosen = new Set(JSON.parse(value).map(String))
+    return html`<div
+      class="dp-checklist"
+      id=${id}
+      role="group"
+      aria-label=${field.label}
+      data-dp-set=${field.name}
+      ${extra}
+    >
+      ${field.options.map(
+        (option, i) =>
+          html`<label>
+            <input type="checkbox" value=${i} ?checked=${chosen.has(String(i))} />
+            <span>${option.label}</span>
+          </label>`,
+      )}
+    </div>`
+  }
 
   if (field.options) {
-    return html`<select id=${id} name=${field.name} ${extra}>
+    return html`<select class="dp-control" id=${id} name=${field.name} ${extra}>
       <option value=""></option>
       ${field.options.map(
         (option, i) =>
@@ -120,13 +233,30 @@ function renderControl(field, id, value) {
   }
 
   switch (field.type) {
+    case "boolean":
+      return html`<input type="checkbox" id=${id} name=${field.name} ?checked=${value} ${extra} />`
     case "date":
-      return html`<input type="date" id=${id} name=${field.name} value=${value} ${extra} />`
+      return html`<input
+        type="date"
+        class="dp-control"
+        id=${id}
+        name=${field.name}
+        value=${value}
+        ${extra}
+      />`
     case "time":
-      return html`<input type="time" id=${id} name=${field.name} value=${value} ${extra} />`
+      return html`<input
+        type="time"
+        class="dp-control"
+        id=${id}
+        name=${field.name}
+        value=${value}
+        ${extra}
+      />`
     case "datetime":
       return html`<input
         type="datetime-local"
+        class="dp-control"
         id=${id}
         name=${field.name}
         value=${value}
@@ -136,6 +266,7 @@ function renderControl(field, id, value) {
       return html`<input
         type="number"
         step="1"
+        class="dp-control"
         id=${id}
         name=${field.name}
         value=${value}
@@ -146,6 +277,7 @@ function renderControl(field, id, value) {
       return html`<input
         type="number"
         step="any"
+        class="dp-control"
         id=${id}
         name=${field.name}
         value=${value}
@@ -158,13 +290,21 @@ function renderControl(field, id, value) {
       // `defaultValue` keeps what the user typed when the record changes under the form.
       return html`<textarea
         rows="4"
+        class="dp-control"
         id=${id}
         name=${field.name}
         .defaultValue=${value}
         ${extra}
       ></textarea>`
     default:
-      return html`<input type="text" id=${id} name=${field.name} value=${value} ${extra} />`
+      return html`<input
+        type="text"
+        class="dp-control"
+        id=${id}
+        name=${field.name}
+        value=${value}
+        ${extra}
+      />`
   }
 }
 
@@ -178,28 +318,75 @@ function renderControl(field, id, value) {
  * }} InputContext
  */
 
-function renderField(panel, field, options) {
+/**
+ * @typedef {object} FormOptions
+ * @property {object|null} record  The record under edit, or null for a new one.
+ * @property {Record<string, string[]>} errors  By field name, or by the key of an association.
+ * @property {string} idPrefix
+ */
+
+/**
+ * The input of one field, with no label, and its errors.
+ *
+ * @param {HTMLElement} panel
+ * @param {Field} field
+ * @param {FormOptions} options
+ */
+export function renderInput(panel, field, options) {
   const { record, idPrefix } = options
-  const errors = options.errors[field.name] || null
+  const errors = options.errors[field.name] || options.errors[field.association?.param] || null
   const id = `${idPrefix}-${field.name}`
   const value = toInput(field, record ? record[field.name] : field.default)
 
+  const control = field.renderInput
+    ? field.renderInput({ ...context(panel, field, record), id, inputValue: value, errors })
+    : renderControl(panel, field, id, value, Boolean(errors), record)
+
+  return {
+    id,
+    invalid: Boolean(errors),
+    control,
+    errors: errors
+      ? html`<div class="dp-invalid-text" id="${id}-errors">
+          ${errors.map((error) => html`<div>${error}</div>`)}
+        </div>`
+      : nothing,
+  }
+}
+
+function renderField(panel, field, options) {
+  const { id, invalid, control, errors } = renderInput(panel, field, options)
   if (field.renderInput) {
-    return field.renderInput({ ...context(panel, field, record), id, inputValue: value, errors })
+    return control
   }
 
-  const kind = field.options ? "select" : field.type
-  const control =
-    kind === "boolean"
-      ? html`<label>
-          <input type="checkbox" id=${id} name=${field.name} ?checked=${value} />
-          <span>${field.label}?</span>
-        </label>`
-      : html`<label for=${id}>${field.label}</label>${renderControl(field, id, value)}`
+  const kind = field.association ? "association" : field.options ? "select" : field.type
+  const checkbox = kind === "boolean"
+  // A group of checkboxes has no single control for a `label` element to point at.
+  const group = field.multiple || field.association?.many
+  const required = field.required ? "dp-required" : ""
 
-  return html`<div class="dp-field dp-field-${kind} ${errors ? "dp-invalid" : ""}">
-    ${control} ${(errors || []).map((error) => html`<div class="dp-invalid-text">${error}</div>`)}
+  let label = html`<label for=${id} class=${required}>${field.label}</label>`
+  if (checkbox) {
+    label = nothing
+  } else if (group) {
+    label = html`<span class="dp-field-label ${required}">${field.label}</span>`
+  }
+
+  return html`<div class="dp-field dp-field-${kind} ${invalid ? "dp-invalid" : ""}">
+    ${label} ${checkbox ? html`<label>${control}<span>${field.label}?</span></label>` : control}
+    ${errors}
   </div>`
+}
+
+// A new record gets some values from the panel, not from the user (`createValues`).
+function isFixed(resource, field, record) {
+  if (record) {
+    return false
+  }
+
+  const fixed = resource.createValues
+  return field.name in fixed || (field.association?.param ?? field.name) in fixed
 }
 
 /**
@@ -208,7 +395,7 @@ function renderField(panel, field, options) {
  * @param {HTMLElement} panel
  * @param {Resource} resource
  * @param {import("../core/resource.js").FieldList} list
- * @param {{record: object|null, errors: Record<string, string[]>, idPrefix: string}} options
+ * @param {FormOptions} options
  * @param {string|null} [groupName]
  */
 export function renderFields(panel, resource, list, options, groupName = null) {
@@ -222,7 +409,53 @@ export function renderFields(panel, resource, list, options, groupName = null) {
       }
 
       const field = resource.fields[item]
-      return field && !field.readonly ? renderField(panel, field, options) : nothing
+      if (!field || field.readonly || isFixed(resource, field, options.record)) {
+        return nothing
+      }
+
+      return renderField(panel, field, options)
     })}
   </div>`
+}
+
+/**
+ * The input of a filter: a list for a field with choices, else a text box.
+ *
+ * @param {Field} field
+ * @param {string} id
+ * @param {string} raw  What the input holds now.
+ * @param {(raw: string) => void} onChange
+ */
+export function renderFilter(field, id, raw, onChange) {
+  const changed = (event) => onChange(event.target.value)
+
+  let choices = null
+  if (field.options) {
+    choices = field.options.map((option, i) => ({ value: String(i), label: option.label }))
+  } else if (field.type === "boolean") {
+    choices = [
+      { value: "true", label: booleanText(field, true) },
+      { value: "false", label: booleanText(field, false) },
+    ]
+  }
+
+  const control = choices
+    ? html`<select class="dp-control" id=${id} @change=${changed}>
+        <option value="">Any</option>
+        ${choices.map(
+          (choice) =>
+            html`<option value=${choice.value} ?selected=${choice.value === raw}>
+              ${choice.label}
+            </option>`,
+        )}
+      </select>`
+    : html`<input
+        type=${field.type === "date" ? "date" : "search"}
+        class="dp-control"
+        id=${id}
+        .value=${raw}
+        @input=${changed}
+      />`
+
+  return html`<div class="dp-filter"><label for=${id}>${field.label}</label>${control}</div>`
 }
