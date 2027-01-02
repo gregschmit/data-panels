@@ -227,8 +227,10 @@ export function renderValue(panel, resource, field, record, detail = false) {
     }
 
     // The detail view has the text with its marks. A page can load its parser late.
+    const parser = type === "markdown" ? markdownParser(markdown) : null
+
     return html`<div class="dp-rich">
-      ${guard([type, value, markdownParser(markdown)], () => richContent(type, value, markdown))}
+      ${guard([type, value, parser], () => richContent(type, value, markdown))}
     </div>`
   }
 
@@ -674,9 +676,11 @@ function renderControl(panel, field, id, value, invalid, record, options) {
     </div>`
   }
 
-  // Markdown that the page has no parser for has the text box of plain text.
-  if (isRich(field, panel.resource?.markdown)) {
-    return renderEditor(panel, field, id, value, extra)
+  if (RICH_TYPES.includes(field.type)) {
+    // A record of a subform has the parser of its own resource.
+    const { markdown } = options.subform?.resource ?? panel.resource ?? {}
+
+    return renderEditor(panel, field, id, value, extra, markdown)
   }
 
   switch (field.type) {
@@ -733,7 +737,6 @@ function renderControl(panel, field, id, value, invalid, record, options) {
         ${extra}
       />`
     case "text":
-    case "markdown":
     case "json":
     case "object":
     case "array":

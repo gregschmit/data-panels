@@ -133,6 +133,36 @@ test("keeps the attributes that say what the text is", () => {
   )
 })
 
+test("keeps the side of a column that a parser gives as a style", () => {
+  const table = (cell) => `<table><tbody><tr>${cell}</tr></tbody></table>`
+
+  // markdown-it writes the side of a column of a table in this way.
+  assert.equal(
+    clean(table('<td style="text-align:center">a</td><th style="text-align: Right;">b</th>')),
+    table('<td align="center">a</td><th align="right">b</th>'),
+  )
+  assert.equal(
+    clean(table('<td style="color: red; text-align:left; margin: 0">a</td>')),
+    table('<td align="left">a</td>'),
+  )
+  // No other style stays, and no other value.
+  assert.equal(
+    clean(table('<td style="text-align: justify">a</td><td style="x-text-align: left">b</td>')),
+    table("<td>a</td><td>b</td>"),
+  )
+  assert.equal(clean('<p style="text-align:center">a</p>'), "<p>a</p>")
+  assert.equal(
+    clean(table('<td align="left" style="text-align:right">a</td>')),
+    table('<td align="left">a</td>'),
+  )
+  assert.equal(
+    content("markdown", "| A | B |\n|:---:|---:|\n| 1 | 2 |")
+      .match(/align="\w+"/g)
+      .join(" "),
+    'align="center" align="right" align="center" align="right"',
+  )
+})
+
 test("keeps a box of a list of tasks, which the user cannot change", () => {
   const box = document.createElement("div")
   box.append(cleanHtml('<ul><li><input type="checkbox" checked name="x" onclick="y"> a</li></ul>'))
@@ -274,7 +304,10 @@ test("has a plain text box for Markdown when the page has no parser", async (t) 
 
   await click(panel, rows(panel)[1], "Edit")
   const input = form(panel).querySelector('textarea[name="body"]')
-  none(input.closest(".dp-editor"))
+  const plain = input.closest(".dp-editor")
+  assert.ok(plain.matches(".dp-editor-plain"))
+  assert.equal(plain.querySelectorAll("button").length, 0)
+  assert.ok(plain.querySelector(".dp-editor-preview").hidden)
   assert.ok(input.value.startsWith("## Steps"))
   assert.ok(form(panel).querySelector(`label[for="${input.id}"]`), "the label of the field")
   // HTML needs no parser.
@@ -288,7 +321,74 @@ test("has a plain text box for Markdown when the page has no parser", async (t) 
   t.after(() => (globalThis.markdownit = markdownit))
   const bare = await mount("/api/articles", config)
   await click(bare, rows(bare)[1], "Edit")
-  none(form(bare).querySelector('textarea[name="body"]').closest(".dp-editor"))
+  none(editorOf(bare, "body").querySelector(".dp-editor-toggle"))
+})
+
+test("keeps what the user wrote when the page loads its parser after the form", async (t) => {
+  delete globalThis.markdownit
+  t.after(() => (globalThis.markdownit = markdownit))
+  const panel = await mount("/api/articles", config)
+
+  await click(panel, rows(panel)[1], "Edit")
+  const input = form(panel).querySelector('textarea[name="body"]')
+  none(editorOf(panel, "body").querySelector(".dp-editor-toggle"))
+  input.value = "# Draft"
+
+  globalThis.markdownit = markdownit
+  panel.requestUpdate()
+  await settle(panel)
+  const body = editorOf(panel, "body")
+  assert.ok(body.querySelector("textarea") === input, "the same text box")
+  assert.equal(input.value, "# Draft")
+  assert.ok(!body.matches(".dp-editor-plain"))
+  body.querySelector(".dp-editor-toggle").click()
+  assert.equal(text(body.querySelector(".dp-editor-preview h1")), "Draft")
+
+  // The page takes its parser away: the text box comes back, with the text.
+  delete globalThis.markdownit
+  panel.requestUpdate()
+  await settle(panel)
+  assert.ok(!input.hidden)
+  assert.ok(body.querySelector(".dp-editor-preview").hidden)
+  none(body.querySelector(".dp-editor-toggle"))
+  assert.equal(input.value, "# Draft")
+})
+
+test("reads the text of a record of a subform with the parser of its resource", async () => {
+  const shout = (value) => `<h3>${value.toUpperCase()}</h3>`
+  const emails = (form) => ({
+    src: "/api/users",
+    markdown: shout,
+    updateFields: ["login", "emails"],
+    fieldConfig: {
+      emails: {
+        association: {
+          input: "form",
+          src: "/api/emails",
+          foreignKey: "user_id",
+          panel: false,
+          form: { recordTitle: "Email", fieldConfig: { email: { type: "markdown" } }, ...form },
+        },
+      },
+    },
+  })
+  const editor = (panel) =>
+    panel.querySelector(".dp-edit form [data-dp-sub=emails] [name=email]").closest(".dp-editor")
+
+  // The subform has the parser of its panel.
+  const panel = await mount("/api/users", emails({}))
+  await click(panel, rows(panel)[1], "Edit")
+  editor(panel).querySelector(".dp-editor-toggle").click()
+  assert.equal(
+    editor(panel).querySelector(".dp-editor-preview").innerHTML,
+    "<h3>BOB2@EXAMPLE.COM</h3>",
+  )
+
+  // A subform that says so has none.
+  const other = await mount("/api/users", emails({ markdown: false }))
+  await click(other, rows(other)[1], "Edit")
+  assert.ok(editor(other).matches(".dp-editor-plain"))
+  none(editor(other).querySelector(".dp-editor-toggle"))
 })
 
 test("shows Markdown as text when the page has no parser", async () => {
@@ -307,6 +407,43 @@ test("shows Markdown as text when the page has no parser", async () => {
   // The notes are HTML: they show with their marks.
   assert.equal(shown(panel).querySelectorAll(".dp-rich").length, 1)
   assert.equal(text(shown(panel).querySelector(".dp-rich strong")), "HTML")
+})
+
+test("shows the marks of a text when the page loads its parser late", async (t) => {
+  delete globalThis.markdownit
+  t.after(() => (globalThis.markdownit = markdownit))
+  const panel = await mount("/api/articles", config)
+
+  await click(panel, rows(panel)[0], "Show")
+  assert.ok(shown(panel).querySelector(".dp-text"))
+  none(shown(panel).querySelector(".dp-rich h1"))
+
+  globalThis.markdownit = markdownit
+  panel.requestUpdate()
+  await settle(panel)
+  none(shown(panel).querySelector(".dp-text"))
+  assert.equal(text(shown(panel).querySelector(".dp-rich h1")), "Welcome")
+})
+
+test("reads one text with the parser of each panel", async (t) => {
+  const { defaults } = await import("../../src/index.js")
+  t.after(() => delete defaults.markdown)
+  defaults.markdown = (value) => `<h4>${value.length}</h4>`
+  const first = await mount("/api/articles", config)
+  const second = await mount("/api/articles", {
+    ...config,
+    markdown: (value) => `<h5>${value.length}</h5>`,
+  })
+  const third = await mount("/api/articles", { ...config, markdown: false })
+
+  for (const panel of [first, second, third]) {
+    await click(panel, rows(panel)[0], "Show")
+  }
+  assert.ok(shown(first).querySelector(".dp-rich h4"))
+  none(shown(first).querySelector("h5"))
+  assert.ok(shown(second).querySelector(".dp-rich h5"))
+  none(shown(second).querySelector("h4"))
+  assert.ok(shown(third).querySelector(".dp-text"))
 })
 
 test("takes the parser that the page gives, and cleans what it makes", async () => {
@@ -357,17 +494,47 @@ test("knows the parsers of Markdown that a page can give", (t) => {
   assert.ok(isRich({ type: "html" }, false))
   assert.ok(!isRich({ type: "text" }))
 
-  delete globalThis.markdownit
+  // A page can also give the page-wide name a parser, not what makes one.
+  globalThis.markdownit = given
   t.after(() => (globalThis.markdownit = markdownit))
+  assert.equal(markdownParser(undefined)("a\nb").trim(), "<p>a<br>\nb</p>")
+  // One function as what makes the parser, and as the function of a panel.
+  const both = (value) =>
+    value === undefined ? { render: (value) => `made ${value}` } : `direct ${value}`
+  globalThis.markdownit = both
+  assert.equal(markdownParser(undefined)("a"), "made a")
+  assert.equal(markdownParser(both)("a"), "direct a")
+  assert.equal(markdownParser(undefined)("a"), "made a")
+
+  delete globalThis.markdownit
   none(markdownParser(undefined))
   assert.ok(!isRich({ type: "markdown" }))
   assert.ok(markdownParser(upper) === upper)
   // One text, read in three ways: each parser has its own values.
-  assert.equal(content("markdown", "*a*"), "*a*")
+  assert.equal(content("markdown", "*a*"), '<div class="dp-text">*a*</div>')
   assert.equal(content("markdown", "*a*", upper), "*A*")
   assert.equal(content("markdown", "*a*", given), "<p><em>a</em></p>\n")
   assert.equal(content("html", "*a*"), "*a*")
   assert.equal(richText("markdown", "# Title", 80, false), "# Title")
+})
+
+test("has no parser when the page-wide name makes none", (t) => {
+  const warn = t.mock.method(console, "warn", () => {})
+  t.after(() => (globalThis.markdownit = markdownit))
+
+  globalThis.markdownit = () => {
+    throw new Error("no")
+  }
+  none(markdownParser(undefined))
+  none(markdownParser(undefined))
+  assert.ok(!isRich({ type: "markdown" }))
+  assert.equal(content("markdown", "*a*"), '<div class="dp-text">*a*</div>')
+  assert.equal(warn.mock.calls.length, 1, "one warning for the page")
+
+  globalThis.markdownit = () => ({})
+  none(markdownParser(undefined))
+  assert.equal(warn.mock.calls.length, 2)
+  assert.equal(content("html", "<b>a</b>"), "<strong>a</strong>")
 })
 
 test("shows the text as it is when the parser fails", (t) => {
@@ -377,8 +544,13 @@ test("shows the text as it is when the parser fails", (t) => {
   }
   const silent = () => undefined
 
-  assert.equal(content("markdown", "# <b>Title</b>", broken), "# &lt;b&gt;Title&lt;/b&gt;")
-  assert.equal(content("markdown", "# Title", silent), "# Title")
+  // The text keeps its lines, as Markdown with no parser does.
+  assert.equal(
+    content("markdown", "# <b>Title</b>\n\nText", broken),
+    '<div class="dp-text"># &lt;b&gt;Title&lt;/b&gt;\n\nText</div>',
+  )
+  assert.equal(content("markdown", "# Title", silent), '<div class="dp-text"># Title</div>')
+  assert.equal(content("markdown", "", broken), "")
   assert.equal(richText("markdown", "# Title", 80, broken), "# Title")
   assert.equal(warn.mock.calls.length, 1, "one warning for the page")
   assert.match(warn.mock.calls[0].arguments[0], /parser of Markdown failed/)
@@ -425,6 +597,61 @@ test("shows a preview of the text, and goes back to the text", async () => {
   // The form sends the text also from the preview.
   await submit(panel, form(panel))
   assert.deepEqual(saved().body, { body: "## Other" })
+})
+
+test("opens a link of the preview in another tab", async () => {
+  const panel = await mount("/api/articles", config)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const body = editorOf(panel, "body")
+  body.querySelector(".dp-editor-toggle").click()
+  const link = body.querySelector(".dp-editor-preview a")
+
+  // The form has text that the user did not save: the page stays.
+  assert.equal(link.getAttribute("href"), "https://example.com")
+  assert.equal(link.getAttribute("target"), "_blank")
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer")
+})
+
+test("shows what the user wrote in the preview when the record changes", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/articles", config)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const body = editorOf(panel, "body")
+  const input = body.querySelector("textarea")
+  input.value = "# Mine"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  body.querySelector(".dp-editor-toggle").click()
+
+  mock.api.articles[0].body = "# Of another user"
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(input.value, "# Mine")
+  assert.equal(text(body.querySelector(".dp-editor-preview h1")), "Mine")
+})
+
+test("gives the focus to the button of the preview when the text box is hidden", async () => {
+  const panel = await mount("/api/articles", {
+    ...config,
+    inlineEdit: true,
+    fieldConfig: { body: { inlineModal: false } },
+  })
+  const cell = (name) => rows(panel)[1].querySelector(`td[data-inline="${name}"]`)
+
+  cell("body").click()
+  await settle(panel)
+  const editor = rows(panel)[1].querySelector("form.dp-inline .dp-editor")
+  const input = editor.querySelector("textarea")
+  input.value = "Changed"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  editor.querySelector(".dp-editor-toggle").click()
+
+  // The user goes to another value with a change that is not saved: the focus comes back.
+  cell("title").click()
+  await settle(panel)
+  assert.ok(rows(panel)[1].querySelector("form.dp-inline .dp-editor") === editor)
+  assert.ok(document.activeElement === editor.querySelector(".dp-editor-toggle"))
 })
 
 test("shows a preview of HTML, with nothing that can run", async () => {

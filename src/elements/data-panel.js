@@ -769,11 +769,11 @@ export class DataPanel extends LitElement {
       const hosts = found ? [] : findAll(this, "form.dp-inline .dp-editor-host")
       const host =
         found?.closest(".dp-editor-host") ?? hosts.find((item) => item.dataset.for === id) ?? null
-      // A group of checkboxes has the id, and its first box takes the focus. So does the
-      // view of an editor that hides its text box.
+      // A group of checkboxes has the id, and its first box takes the focus. An editor that
+      // shows its preview hides its text box: the button of the preview takes the focus.
       const control = found?.matches(CONTROLS)
         ? found
-        : (find(found, CONTROLS) ?? find(found?.closest(".dp-editor"), CONTROLS))
+        : (find(found, CONTROLS) ?? find(found?.closest(".dp-editor"), ".dp-editor-toggle"))
       const target = /** @type {HTMLElement|null} */ (host ?? control)
       target?.focus()
     }

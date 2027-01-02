@@ -867,8 +867,8 @@ The package has no parser of Markdown, and does not depend on one. A page that h
 panel finds `markdownit`, and makes a parser with the settings of markdown-it.
 
 A page with a bundler, or with settings or a parser of its own, gives the parser with the
-`markdown` option. It takes a parser of markdown-it, another thing with a `render(text)`
-function, or a function that gives the HTML of a text:
+`markdown` option. It takes a parser of markdown-it (`markdownit()`, not `markdownit` itself),
+another thing with a `render(text)` function, or a function that gives the HTML of a text:
 
 ```js
 import markdownit from "markdown-it"
@@ -895,13 +895,21 @@ An address with a scheme must be `http:`, `https:`, `mailto:` or `tel:` for a li
 `https:` for an image. A link does not give the page that it opens a way back to this one.
 
 `cleanHtml(html)` does this work for your own renderers. It gives a `DocumentFragment` that is
-safe to put in the page:
+safe to put in the page. The class `dp-rich` gives the content the look of rich text:
 
 ```js
-import { cleanHtml } from "data-panels"
+import markdownit from "markdown-it"
+import { cleanHtml, html } from "data-panels"
+
+const parser = markdownit()
 
 panel.config = {
-  fieldConfig: { summary: { render: (record) => cleanHtml(parser.render(record.summary)) } },
+  fieldConfig: {
+    summary: {
+      render: (record) =>
+        html`<div class="dp-rich">${cleanHtml(parser.render(record.summary ?? ""))}</div>`,
+    },
+  },
 }
 ```
 
@@ -936,7 +944,7 @@ panel.config = {
   },
   fieldConfig: {
     summary: { editor: tinymce({ plugins: "link lists" }) },
-    // The editor of the panel, whatever `editors` says.
+    // The text box of the panel, whatever `editors` says.
     notes: { editor: false },
   },
 }
@@ -1263,10 +1271,10 @@ script with the class `shown` gives one panel its configuration, and the page sh
 that script below the panel. A test runs each of those scripts. The Advanced button of the
 demo makes each answer of the API late, to show the panels with a slow API.
 
-One page of the demo shows editors of other projects (Trix, Lexxy, TinyMCE, Quill, CodeMirror,
-Lexical). They are development dependencies, and the package has none of them. The first
-`npm run dev` collects their files in `dev/vendor/editors`, which is not in git, and writes the
-licenses of their packages in a `LICENSES.txt` in each folder. `lexical` and
+Two pages of the demo use other projects: editors (Trix, Lexxy, TinyMCE, Quill, CodeMirror,
+Lexical), and the parser markdown-it. They are development dependencies, and the package has
+none of them. `npm run dev` collects their files in `dev/vendor/editors`, which is not in git,
+and writes the licenses of their packages in a `LICENSES.txt` in each folder. `lexical` and
 its parts have the exact version that Lexxy uses, because two copies of Lexical in one page do
 not work together.
 

@@ -431,7 +431,8 @@ const CSS = `
     flex: 0 1 auto;
     min-width: 0;
   }
-  data-panel .dp-inline-row > .dp-control {
+  data-panel .dp-inline-row > .dp-control,
+  data-panel .dp-inline-row > .dp-editor {
     flex: 1 1 12em;
     min-width: 5em;
   }
@@ -1347,7 +1348,10 @@ const CSS = `
     border-radius: var(--_dp-radius);
     background-color: var(--_dp-bg);
   }
-  data-panel .dp-editor-mounted {
+  /* An editor of another project has its own frame. So has the text box of Markdown that the
+     page has no parser for. */
+  data-panel .dp-editor-mounted,
+  data-panel .dp-editor-plain {
     border: 0;
   }
   data-panel .dp-editor-bar {
@@ -1367,12 +1371,14 @@ const CSS = `
   data-panel .dp-editor > .dp-editor-input {
     display: block;
     min-height: 8em;
+    resize: vertical;
+  }
+  data-panel .dp-editor:not(.dp-editor-plain) > .dp-editor-input {
     border: 0;
     border-start-start-radius: 0;
     border-start-end-radius: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.92em;
-    resize: vertical;
   }
   /* The attribute decides: the rule above gives the text box a display of its own. */
   data-panel .dp-editor > [hidden] {
@@ -1384,7 +1390,7 @@ const CSS = `
     min-height: 8em;
     padding: 0.55em 0.7em;
   }
-  data-panel .dp-invalid .dp-editor:not(.dp-editor-mounted),
+  data-panel .dp-invalid .dp-editor:not(.dp-editor-mounted, .dp-editor-plain),
   data-panel .dp-invalid .dp-editor-host {
     outline: 1px solid var(--_dp-danger);
   }
@@ -1404,7 +1410,7 @@ const CSS = `
   }
   /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
   @media (pointer: coarse) {
-    data-panel .dp-editor > .dp-editor-input,
+    data-panel .dp-editor:not(.dp-editor-plain) > .dp-editor-input,
     data-panel .dp-editor-host > [contenteditable].dp-control {
       font-size: max(1em, 16px);
     }

@@ -45,7 +45,8 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      # One page shows editors of other projects, which are development dependencies.
+      # Two pages use editors and a parser of other projects, which are development
+      # dependencies.
       - name: Collect the editors for the demo
         run: node scripts/editors.js
       - name: Collect the demo pages and the source

@@ -1,53 +1,60 @@
-// The editor of the panel for rich text: a text box with the text as the API stores it
+// The input of the panel for rich text: a text box with the text as the API stores it
 // (Markdown, or HTML), and a button that shows the text as the page will show it.
 //
 // The panel changes no text by itself, and it has no editor that shows the text as the reader
 // sees it. A page that wants one gives an editor of another project (see `editors.js`).
 
-import { html, ref } from "../lit.js"
-import { richContent } from "./rich.js"
+import { html, nothing, ref } from "../lit.js"
+import { isRich, richContent } from "./rich.js"
 
 const editorOf = (node) => node.closest(".dp-editor")
-const inputOf = (node) => editorOf(node).querySelector(".dp-editor-input")
-const viewOf = (node) => editorOf(node).querySelector(".dp-editor-preview")
-const toggleOf = (node) => editorOf(node).querySelector(".dp-editor-toggle")
+const part = (editor, name) => editor.querySelector(`:scope > .dp-editor-${name}`)
 
-// What each view shows: the text, and what read it.
+// The text that each view shows.
 const shown = new WeakMap()
 
 /**
  * Show the text of the text box as the page will show it, when the view does not show it.
  *
- * @param {HTMLElement} view
+ * @param {HTMLElement} editor
  * @param {*} markdown  The `markdown` option.
  */
-function fillView(view, markdown) {
-  const input = inputOf(view)
-  const format = editorOf(view).dataset.format
-  const last = shown.get(view)
-  if (view.hidden || (last?.text === input.value && last.markdown === markdown)) {
+function fill(editor, markdown) {
+  const input = part(editor, "input")
+  const view = part(editor, "preview")
+  const format = /** @type {"markdown"|"html"} */ (editor.dataset.format)
+  if (view.hidden || shown.get(view) === input.value) {
     return
   }
 
-  shown.set(view, { text: input.value, markdown })
+  shown.set(view, input.value)
   view.replaceChildren(richContent(format, input.value, markdown))
+  // A link must not take the page away from a form that the user did not save.
+  for (const link of view.querySelectorAll("a[href]")) {
+    link.setAttribute("target", "_blank")
+  }
 }
 
-// Show the text as the page will show it, or go back to the text box.
-function toggle(button, markdown) {
-  const input = inputOf(button)
-  const view = viewOf(button)
-  const on = button.getAttribute("aria-pressed") !== "true"
+/**
+ * Show the text as the page will show it, or the text box.
+ *
+ * @param {HTMLElement} editor
+ * @param {boolean} on  True for the view.
+ * @param {*} markdown  The `markdown` option.
+ */
+function preview(editor, on, markdown) {
+  const input = part(editor, "input")
+  const view = part(editor, "preview")
   // The editor keeps its height: what is below it does not move. A text box that is not
   // shown yet, in a dialog that is not open, has no height to keep.
   const height = input.offsetHeight
 
-  button.setAttribute("aria-pressed", String(on))
+  editor.querySelector(".dp-editor-toggle")?.setAttribute("aria-pressed", String(on))
   view.style.minHeight = on && height ? `${height}px` : ""
   input.hidden = on
   view.hidden = !on
   if (on) {
-    fillView(view, markdown)
+    fill(editor, markdown)
   } else {
     shown.delete(view)
     view.replaceChildren()
@@ -55,51 +62,72 @@ function toggle(button, markdown) {
 }
 
 /**
- * The editor of the panel for a field of rich text.
+ * The input of the panel for a field of Markdown or of HTML. Markdown that the page has no
+ * parser for has the text box only.
  *
  * @param {import("./data-panel.js").DataPanel} panel
  * @param {import("../core/resource.js").Field} field
  * @param {string} id
  * @param {string} value
  * @param {*} extra  The attributes of the input (see `renderControl`).
+ * @param {*} markdown  The `markdown` option of the resource of the field.
  */
-export function renderEditor(panel, field, id, value, extra) {
-  const markdown = panel.resource?.markdown
-  const onToggle = (event) => toggle(event.currentTarget, markdown)
+export function renderEditor(panel, field, id, value, extra, markdown) {
+  const rich = isRich(field, markdown)
+  const onToggle = (event) => {
+    const editor = editorOf(event.currentTarget)
+    preview(editor, part(editor, "preview").hidden, markdown)
+  }
   // The browser cannot show what is wrong with a text box that the view hides.
   const onInvalid = (event) => {
     if (event.currentTarget.hidden) {
-      toggle(toggleOf(event.currentTarget), markdown)
+      preview(editorOf(event.currentTarget), false, markdown)
     }
   }
   // A click on the label of the field is a click on the text box: the user wants to write.
   const onInputClick = (event) => {
     const input = event.currentTarget
     if (input.hidden) {
-      toggle(toggleOf(input), markdown)
+      preview(editorOf(input), false, markdown)
       input.focus()
     }
   }
-  // The last part of the template: the parts before it have their values. The record can
-  // change under a form that shows the view.
+  // The last part of the template: the parts before it have their values.
   const ready = (view) => {
-    if (view) {
-      fillView(view, markdown)
+    if (!view) {
+      return
     }
+
+    const editor = editorOf(view)
+    if (!rich && !view.hidden) {
+      // The page took its parser away.
+      preview(editor, false, markdown)
+    }
+    // The record can change under a form that shows the view.
+    fill(editor, markdown)
   }
 
-  return html`<div class="dp-editor" data-format=${field.type === "html" ? "html" : "markdown"}>
-    <div class="dp-editor-bar">
-      <button
-        type="button"
-        class="dp-btn dp-editor-toggle"
-        aria-pressed="false"
-        aria-controls="${id}-preview"
-        @click=${onToggle}
-      >
-        ${panel._t("Preview")}
-      </button>
-    </div>
+  // One text box with and with no parser: a page can load its parser after the user started
+  // to write, and the text of the user stays.
+  return html`<div
+    class="dp-editor ${rich ? "" : "dp-editor-plain"}"
+    data-format=${field.type === "html" ? "html" : "markdown"}
+  >
+    ${
+      rich
+        ? html`<div class="dp-editor-bar">
+            <button
+              type="button"
+              class="dp-btn dp-editor-toggle"
+              aria-pressed="false"
+              aria-controls="${id}-preview"
+              @click=${onToggle}
+            >
+              ${panel._t("Preview")}
+            </button>
+          </div>`
+        : nothing
+    }
     <textarea
       rows="8"
       class="dp-control dp-editor-input"

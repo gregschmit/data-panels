@@ -20,7 +20,7 @@ const IMAGE_SCHEMES = ["http:", "https:"]
  * @param {string[]} [schemes]
  * @returns {string|null}
  */
-export function safeUrl(url, schemes = LINK_SCHEMES) {
+function safeUrl(url, schemes = LINK_SCHEMES) {
   if (typeof url !== "string") {
     return null
   }
@@ -101,6 +101,8 @@ const ATTRIBUTES = {
   details: { open: anyText },
 }
 
+const SIDE = /(?:^|;)\s*text-align\s*:\s*(left|center|right)\s*(?:;|$)/i
+
 // Elements in elements, as deep as this. The text of a deeper one stays, with no elements.
 const MAX_DEPTH = 64
 
@@ -141,6 +143,13 @@ function cleanElement(source) {
   }
   if (tag === "img") {
     element.setAttribute("loading", "lazy")
+  }
+  if ((tag === "th" || tag === "td") && !element.hasAttribute("align")) {
+    // A parser of Markdown says the side of a column with a style, which does not stay.
+    const side = SIDE.exec(source.getAttribute("style") ?? "")
+    if (side) {
+      element.setAttribute("align", side[1].toLowerCase())
+    }
   }
 
   return element
@@ -218,7 +227,8 @@ function wordsOf(node, parts) {
   }
 }
 
-// The function for each parser that a page gave, and for markdown-it as a page loaded it.
+// The function for each parser that a page gave, and for what makes the parser of
+// markdown-it. A function that a panel gives is not here: it reads the text itself.
 const parsers = new WeakMap()
 
 /**
@@ -234,22 +244,38 @@ export function markdownParser(given) {
     return null
   }
 
-  // The script of markdown-it gives the page `markdownit`, which makes a parser.
   const own = given === null || given === undefined
   const source = own ? globalThis.markdownit : given
   const renders = typeof source?.render === "function"
-  if (typeof source !== "function" && !renders) {
+  if (!renders && typeof source !== "function") {
     return null
   }
-
-  let parser = parsers.get(source)
-  if (!parser) {
-    const made = own ? source() : source
-    parser = own || renders ? (text) => made.render(text) : made
-    parsers.set(source, parser)
+  // A function that a panel gives reads the text.
+  if (!renders && !own) {
+    return source
   }
 
-  return parser
+  if (!parsers.has(source)) {
+    // The script of markdown-it gives the page `markdownit`, which makes a parser.
+    parsers.set(source, renders ? (text) => source.render(text) : parserOf(source))
+  }
+
+  return parsers.get(source)
+}
+
+// The parser that a function of the page makes, or null when it makes none.
+function parserOf(make) {
+  try {
+    const made = make()
+    if (typeof made?.render === "function") {
+      return (text) => made.render(text)
+    }
+    throw new TypeError("`markdownit` made no parser")
+  } catch (error) {
+    console.warn("data-panels: the page has no parser of Markdown.", error)
+
+    return null
+  }
 }
 
 /**
@@ -295,10 +321,13 @@ function contentOf(type, text, parser) {
     return cleanHtml(source)
   }
 
-  // Markdown that no parser read is text.
+  // Markdown that no parser read is text, with its lines.
   const fragment = document.createDocumentFragment()
   if (text) {
-    fragment.append(text)
+    const lines = document.createElement("div")
+    lines.className = "dp-text"
+    lines.textContent = text
+    fragment.append(lines)
   }
 
   return fragment
