@@ -9,6 +9,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  addFilter,
   api,
   button,
   calls,
@@ -75,7 +76,9 @@ test("builds a panel from the document of drf-spectacular", async () => {
   assert.equal(count(panel), "10 of 57 Total")
   assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
   assert.equal(value(panel, 1, "Last Reviewed On"), "2/15/2026")
-  assert.deepEqual(panel.resource.filterFields, ["is_admin", "manager", "status", "teams"])
+  assert.deepEqual(panel.resource.filterFields, ["is_admin", "age", "status", "manager", "teams"])
+  // django-filter lists the two ends of the range of the age.
+  assert.deepEqual(panel.resource.fields.age.filterParam, ["age__gte", "age__lte"])
 
   // The extra actions of the view set.
   assert.ok(button(header(panel), "Ping"))
@@ -83,7 +86,11 @@ test("builds a panel from the document of drf-spectacular", async () => {
 })
 
 test("pages, sorts, searches and filters on the server", async () => {
-  const panel = await mount("/api/users/", { schema: SCHEMA, filterFields: ["status", "is_admin"] })
+  const panel = await mount("/api/users/", {
+    schema: SCHEMA,
+    filterFields: ["status", "is_admin", "age"],
+    pinnedFilters: ["status", "is_admin"],
+  })
 
   await click(panel, panel, "2")
   assert.equal(sent(), "GET /api/users/?page=2")
@@ -102,7 +109,6 @@ test("pages, sorts, searches and filters on the server", async () => {
   assert.equal(count(panel), "7 of 7 Total")
 
   await type(panel, header(panel).querySelector(".dp-search"), "")
-  await click(panel, header(panel), "Filter")
   const [status, admin] = panel.querySelectorAll(".dp-filters select")
   const online = [...status.options].find((option) => text(option) === "Online")
   await change(panel, status, online.value)
@@ -113,6 +119,16 @@ test("pages, sorts, searches and filters on the server", async () => {
   await change(panel, admin, "true")
   assert.match(sent(), /is_admin=true/)
   assert.equal(count(panel), "3 of 3 Total")
+
+  // The range of the age goes under the parameters of django-filter.
+  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  await addFilter(panel, "Age")
+  const [from, to] = panel.querySelectorAll("[data-filter=age] input")
+  await change(panel, from, "30")
+  await change(panel, to, "40")
+  assert.match(sent(), /age__gte=30&age__lte=40/)
+  const ages = rows(panel).map((row, i) => Number(value(panel, i, "Age")))
+  assert.ok(ages.length > 0 && ages.every((age) => age >= 30 && age <= 40), String(ages))
 })
 
 test("works from the configuration only, without a question to the API", async () => {

@@ -19,7 +19,13 @@ from .serializers import (
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all()
     serializer_class = UserSerializer
-    filterset_fields = ["status", "is_admin", "manager", "teams"]
+    filterset_fields = {
+        "status": ["exact"],
+        "is_admin": ["exact"],
+        "manager": ["exact"],
+        "teams": ["exact"],
+        "age": ["exact", "gte", "lte"],
+    }
     search_fields = ["login", "name"]
     ordering_fields = ["id", "login", "name", "age", "balance", "status", "created_at"]
 

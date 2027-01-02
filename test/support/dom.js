@@ -53,6 +53,19 @@ export function userActions(settle) {
     await settle(panel)
   }
 
+  /** Open the filters, and add the filter of the field with this label. */
+  async function addFilter(panel, label) {
+    if (!panel.querySelector(":scope > .dp-body > .dp-filters")) {
+      await click(panel, panel.querySelector(":scope > .dp-header"), "Filter")
+    }
+    const box = panel.querySelector(":scope > .dp-body > .dp-filters > .dp-filter-add")
+    if (!box.querySelector("[role=listbox]")) {
+      box.querySelector("input").click()
+      await settle(panel)
+    }
+    await click(panel, box, label)
+  }
+
   /** Set the value of an input, and tell the page, as a browser does when the user leaves it. */
   async function change(panel, control, value, type = "change") {
     assert.ok(control, "no control to change")
@@ -71,5 +84,5 @@ export function userActions(settle) {
     await settle(panel)
   }
 
-  return { click, change, submit }
+  return { click, change, submit, addFilter }
 }

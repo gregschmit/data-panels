@@ -9,6 +9,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  addFilter,
   api,
   button,
   calls,
@@ -62,7 +63,10 @@ test("builds a panel from the API's description", async () => {
 })
 
 test("pages, sorts, searches and filters on the server", async () => {
-  const panel = await mount("/api/users", { filterFields: ["status", "is_admin"] })
+  const panel = await mount("/api/users", {
+    filterFields: ["status", "is_admin", "age", "last_reviewed_on", "created_at"],
+    fieldConfig: { age: { filter: "range" } },
+  })
 
   await click(panel, panel, "2")
   assert.equal(sent(), "GET /api/users?page=2")
@@ -79,11 +83,55 @@ test("pages, sorts, searches and filters on the server", async () => {
   assert.equal(count(panel), "7 of 7 Total")
 
   await type(panel, header(panel).querySelector(".dp-search"), "")
-  await click(panel, header(panel), "Filter")
+  await addFilter(panel, "Status")
   await change(panel, panel.querySelector(".dp-filters select"), "1")
   assert.match(sent(), /status=online/)
   assert.ok(rows(panel).length > 0)
   assert.ok(rows(panel).every((row, i) => value(panel, i, "Status") === "Online"))
+})
+
+test("filters a number, a date and a time by a range", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["age", "last_reviewed_on", "created_at"],
+    fieldConfig: { age: { filter: "range" } },
+  })
+  const ends = (name) => panel.querySelectorAll(`[data-filter=${name}] input`)
+  const remove = async (name) => {
+    panel.querySelector(`[data-filter=${name}] [data-action=remove-filter]`).click()
+    await settle(panel)
+  }
+
+  await addFilter(panel, "Age")
+  await change(panel, ends("age")[0], "30")
+  await change(panel, ends("age")[1], "40")
+  assert.equal(sent(), "GET /api/users?age_gte=30&age_lte=40")
+  const ages = rows(panel).map((row, i) => Number(value(panel, i, "Age")))
+  assert.ok(ages.length > 0 && ages.every((age) => age >= 30 && age <= 40), String(ages))
+  await remove("age")
+
+  // A date of this framework has a range with no word from the page.
+  await addFilter(panel, "Last Reviewed On")
+  await change(panel, ends("last_reviewed_on")[0], "2026-03-01")
+  await change(panel, ends("last_reviewed_on")[1], "2026-04-30")
+  assert.equal(
+    sent(),
+    "GET /api/users?last_reviewed_on_gte=2026-03-01&last_reviewed_on_lte=2026-04-30",
+  )
+  const days = rows(panel).map((row, i) => new Date(value(panel, i, "Last Reviewed On")))
+  const [first, last] = [new Date(2026, 2, 1), new Date(2026, 3, 30)]
+  assert.ok(days.length > 0 && days.every((day) => day >= first && day <= last), String(days))
+  const all = await api("/api/users")
+  assert.ok(Number(count(panel).split(" of ")[1].split(" ")[0]) < all.count)
+  await remove("last_reviewed_on")
+
+  // A time takes days. Every record of the harness is from today or before.
+  await addFilter(panel, "Created At")
+  await change(panel, ends("created_at")[0], "2000-01-01")
+  assert.match(sent(), /created_at_gte=2000-01-01T/)
+  assert.ok(count(panel).endsWith(` of ${all.count} Total`), count(panel))
+  await change(panel, ends("created_at")[1], "2000-01-02")
+  assert.match(sent(), /created_at_lte=2000-01-0[23]T/)
+  assert.equal(rows(panel).length, 0)
 })
 
 test("creates a record, and shows the validation errors of the server", async () => {

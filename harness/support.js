@@ -82,7 +82,7 @@ export async function settle(panel) {
   syncSelects(panel)
 }
 
-export const { click, change, submit } = userActions(settle)
+export const { click, change, submit, addFilter } = userActions(settle)
 
 /** Put a panel in the page, and wait for its first load. */
 export async function mount(src, config = {}) {
