@@ -489,8 +489,10 @@ class MountedEditor extends AsyncDirective {
     try {
       this.handle = this.mount({ ...context, host, value: store.value, change }) ?? null
     } catch (error) {
-      // With no editor, the user still has the text, in a plain text box.
+      // With no editor, the user still has the text, in a plain text box. What the editor
+      // that failed tells of later is not the text of that box.
       console.error(error)
+      this.turn++
       this.handle = null
       host.replaceChildren()
       host.hidden = true

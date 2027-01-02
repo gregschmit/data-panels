@@ -900,10 +900,12 @@ test("gives an editor the text of a field of JSON, and sends the value", async (
 
 test("shows a plain text box when the editor of the page fails", async (t) => {
   const error = t.mock.method(console, "error", () => {})
+  let late
   const panel = await mount("/api/articles", {
     ...config,
     editors: {
-      html: () => {
+      html: ({ change }) => {
+        late = change
         throw new Error("no editor")
       },
     },
@@ -920,6 +922,9 @@ test("shows a plain text box when the editor of the page fails", async (t) => {
   )
 
   store.value = "<p>Typed</p>"
+  // The editor that failed kept the function that tells of a change. The text box is not its.
+  late("<p>Late</p>")
+  assert.equal(store.value, "<p>Typed</p>")
   await submit(panel, form(panel))
   assert.deepEqual(saved().body, { notes: "<p>Typed</p>" })
 })
