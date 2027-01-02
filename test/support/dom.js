@@ -64,7 +64,7 @@ export function userActions(settle) {
   /** Open the filters, and add the filter of the field with this label. */
   async function addFilter(panel, label) {
     if (!panel.querySelector(":scope > .dp-body > .dp-filters")) {
-      await click(panel, panel.querySelector(":scope > .dp-header"), "Filter")
+      await click(panel, panel.querySelector(":scope > .dp-header"), "Filters")
     }
     const box = panel.querySelector(":scope > .dp-body > .dp-filters > .dp-filter-add")
     if (!box.querySelector("[role=listbox]")) {

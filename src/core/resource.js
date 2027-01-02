@@ -475,6 +475,14 @@ export const DEFAULTS = {
   searchable: null,
   searchParam: "search",
   /**
+   * The width of the search box: a CSS width (`"24em"`, `"40%"`), or a number of pixels. Null:
+   * the width of the theme (`--dp-search-width`). A narrow panel gives the box a line of its
+   * own at any width.
+   *
+   * @type {string|number|null}
+   */
+  searchWidth: null,
+  /**
    * The fields that the user can filter by. Null: those that the schema names as parameters.
    *
    * @type {string[]|null}

@@ -9,6 +9,10 @@
 - `inlineModal` shows the input of the one value in a dialog, with a message that can be an
   alert.
 - A field can have its own `inlineEdit`, `inlinePencil` and `inlineModal` in `fieldConfig`.
+- `searchWidth` gives the search box another width, and so does `--dp-search-width` in the
+  theme.
+- The button that opens the filters is named "Filters". The tables of words for the other
+  languages name it with their word for the filters too.
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the
   panel loads only that record. With `{ id, record }` it sends no request.
 - Delete the selected records with one request, for an API that can (`endpoints.deleteMany`).

@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Name the button that opens the filters "Filters", not "Filter".
-- [ ] An option that makes the search box wider.
 - [ ] The demo: a menu of links at the top, to pages that each show one example of the options,
       and a link back to the page with everything. That page keeps all of its examples.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and

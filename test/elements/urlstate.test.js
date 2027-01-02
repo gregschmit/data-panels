@@ -290,7 +290,7 @@ test("cleans a value of the address when a record makes its filter a range", asy
 test("keeps a choice in the address by its value, not by its place in the list", async () => {
   const config = { urlState: "p", filterFields: ["status"] }
   const panel = await mount("/api/users", config)
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   await click(panel, panel.querySelector(".dp-filter-add"), "Status")
   await change(panel, panel.querySelector(".dp-filters select"), "2")
   assert.equal(sent(), "GET /api/users?status=offline")

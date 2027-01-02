@@ -148,6 +148,7 @@ The panel warns in the console about an option that it does not know.
 | `clientSide`                                                   | `false`                         | Load every record once, then sort, search, filter and page in the browser.                                                                                                                 |
 | `sortable`                                                     | from the API                    | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                                       |
 | `searchable`                                                   | from the API                    | Show a search box. `searchParam` (`"search"`) goes with it.                                                                                                                                |
+| `searchWidth`                                                  | from the theme                  | The width of the search box: a CSS width (`"24em"`, `"40%"`) or a number of pixels. A narrow panel gives the box a line of its own.                                                        |
 | `filterFields`                                                 | from the API                    | The fields that the user can filter by.                                                                                                                                                    |
 | `pinnedFilters`                                                | none                            | The filters that show from the start: a list of fields, or `true` for all of them.                                                                                                         |
 | `filterPlace`                                                  | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
@@ -222,7 +223,7 @@ tells the panel that this page is the last.
 The panel does both by itself when the OpenAPI document lists `offset` or `cursor` and no page
 number, as the `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework do.
 
-The Filter button opens the filters. The user adds a filter from a box that lists the fields of
+The Filters button opens the filters. The user adds a filter from a box that lists the fields of
 `filterFields`: a click shows them all, and the letters that the user types find one. Each filter
 has a button that takes it away. A filter of `pinnedFilters` is there from the start and stays.
 A filter that the user added three times (`frequentFilters`) is also there from the start. The
@@ -660,8 +661,9 @@ Set the `--dp-*` custom properties on `data-panel`, or on any element around it.
 
 The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-muted`,
 `--dp-border`, `--dp-control-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`,
-`--dp-radius`, `--dp-font-family` and `--dp-font-size`, and a `-bg` and `-fg` pair for each of
-`--dp-info`, `--dp-success`, `--dp-warning` and `--dp-error`.
+`--dp-radius`, `--dp-font-family`, `--dp-font-size` and `--dp-search-width` (the width of the
+search box, `11em` by default), and a `-bg` and `-fg` pair for each of `--dp-info`,
+`--dp-success`, `--dp-warning` and `--dp-error`.
 
 ### Element
 

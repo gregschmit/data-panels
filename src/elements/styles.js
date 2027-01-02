@@ -273,7 +273,7 @@ const CSS = `
     font: inherit;
   }
   data-panel .dp-search {
-    width: 11em;
+    width: var(--dp-search-width, 11em);
   }
 
   /* A view is a block for help, for filters, for one record, or for a form. */

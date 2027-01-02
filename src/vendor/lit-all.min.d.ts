@@ -53,3 +53,4 @@ export function repeat<T>(
   keyOrTemplate: (item: T, index: number) => unknown,
   template?: (item: T, index: number) => unknown,
 ): unknown
+export function styleMap(styles: Record<string, string | number | null | undefined>): unknown

@@ -985,7 +985,7 @@ test("keeps the focus when the filter of an association becomes a box that searc
     fieldConfig: { manager: { association: { src: "/api/users" } } },
   })
   // The managers are the records of the panel, but the filter asks for them again.
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   const release = hold((call) => call.path === "/api/users")
   button(panel.querySelector(".dp-filter-add"), "Manager").click()
   await tick(panel)

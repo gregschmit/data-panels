@@ -154,3 +154,15 @@ test("marks a dangerous action, and does not put the focus on its yes", async ()
   assert.ok(button(question, "Wipe").classList.contains("dp-button-danger"))
   assert.ok(document.activeElement === button(question, "Cancel"))
 })
+
+test("gives the search box the width that the page says", async () => {
+  const width = (panel) =>
+    header(panel).querySelector(".dp-search").style.getPropertyValue("--dp-search-width")
+
+  // With no such option, the theme gives the width.
+  assert.equal(width(await mount("/api/users")), "")
+  assert.equal(width(await mount("/api/users", { searchWidth: "24em" })), "24em")
+  // A number is pixels.
+  assert.equal(width(await mount("/api/users", { searchWidth: 320 })), "320px")
+  assert.equal(width(await mount("/api/users", { searchWidth: "" })), "")
+})

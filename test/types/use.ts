@@ -53,6 +53,7 @@ const config: Config = {
   },
   inlineEdit: true,
   inlineModal: "Others see the change at once.",
+  searchWidth: "24em",
   renderers: { boolean: (value) => (value ? "✓" : "") },
   memberActions: [archive, refresh, { name: "ping", run: ({ record }) => `Hello ${record?.login}` }],
   endpoints: { update: { method: "PUT" }, deleteMany: { method: "POST", body: (keys) => ({ keys }) } },

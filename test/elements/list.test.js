@@ -102,7 +102,7 @@ test("filters on the server with the filters that the user adds", async () => {
   assert.equal(panel.querySelector(".dp-filters"), null)
 
   // With no filter yet, the button shows the fields that can have one.
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   const filters = panel.querySelector(".dp-filters")
   const labels = () => [...filters.querySelectorAll("label")].map(text)
   const box = filters.querySelector(".dp-filter-add")
@@ -130,7 +130,7 @@ test("filters on the server with the filters that the user adds", async () => {
   assert.deepEqual(labels(), ["Status", "Is Admin", "Add filter"])
   await change(panel, filters.querySelectorAll("select")[1], "true")
   assert.equal(sent(), "GET /api/users?status=online&is_admin=true")
-  assert.ok(button(header(panel), "Filter (on)"))
+  assert.ok(button(header(panel), "Filters (on)"))
 
   // A filter goes away with its value.
   const remove = filters.querySelector("[data-filter=status] [data-action=remove-filter]")
@@ -144,13 +144,13 @@ test("filters on the server with the filters that the user adds", async () => {
   await click(panel, filters, "Clear")
   assert.equal(sent(), "GET /api/users")
   assert.equal(count(panel), "10 of 57 Total")
-  assert.ok(button(header(panel), "Filter"))
+  assert.ok(button(header(panel), "Filters"))
   assert.deepEqual(labels(), ["Add filter"])
 })
 
 test("finds the field of a new filter from the letters that the user types", async () => {
   const panel = await mount("/api/users", { filterFields: ["status", "is_admin", "login"] })
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   const box = panel.querySelector(".dp-filter-add")
   const input = box.querySelector("input")
   const options = () => [...box.querySelectorAll("[role=option]")].map(text)
@@ -690,7 +690,7 @@ test("marks the filters that go beside the records", async () => {
   assert.ok(body.classList.contains("dp-has-side"))
   assert.ok(body.querySelector(":scope > .dp-filters.dp-filters-side"))
 
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   assert.equal(body.classList.contains("dp-has-side"), false)
   assert.equal(body.querySelector(":scope > .dp-filters"), null)
 })
@@ -1740,7 +1740,7 @@ test("finds a filter to add when the label of its field is no text", async () =>
     filterFields: ["status", "login"],
     fieldConfig: { status: { label: html`<i>Presence</i> now` } },
   })
-  await click(panel, header(panel), "Filter")
+  await click(panel, header(panel), "Filters")
   const box = panel.querySelector(".dp-filter-add")
   const input = box.querySelector("input")
   assert.equal(input.getAttribute("aria-controls"), box.querySelector("[role=listbox]").id)

@@ -1,4 +1,13 @@
-import { LitElement, guard, html, keyed, live, nothing, repeat } from "../vendor/lit-all.min.js"
+import {
+  LitElement,
+  guard,
+  html,
+  keyed,
+  live,
+  nothing,
+  repeat,
+  styleMap,
+} from "../vendor/lit-all.min.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
@@ -4188,11 +4197,19 @@ export class DataPanel extends LitElement {
     const filtered = this._filtered()
     // See `_moveSearch`.
     const compact = this.classList.contains("dp-compact")
+    const { searchWidth } = resource
+    const width = typeof searchWidth === "number" ? `${searchWidth}px` : searchWidth
     const search =
       loaded && resource.searchable && !this._isSingular
         ? html`<input
             type="search"
             class="dp-search"
+            style=${
+              // The style sheet takes the width from here. A narrow panel does not take it.
+              typeof width === "string" && width
+                ? styleMap({ "--dp-search-width": width })
+                : nothing
+            }
             autocapitalize="off"
             autocorrect="off"
             spellcheck="false"
