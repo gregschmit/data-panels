@@ -1,5 +1,6 @@
 // The functions that put an editor of another project in the form. The editors themselves
-// are not here: each test has a stand-in with the parts that the function uses.
+// are not here: each test has a stand-in with the parts that the function uses. Lexical is
+// the exception: it runs in the DOM of the tests, so its test has the library itself.
 
 import assert from "node:assert/strict"
 import { test } from "node:test"
@@ -370,4 +371,56 @@ test("puts CodeMirror 5 in the form, from the script of the page", (t) => {
   assert.deepEqual(given.changes, ["new"])
   handle.focus()
   assert.ok(editor.focused)
+})
+
+test("puts Lexical in the form, with the parts of the page", async () => {
+  const core = await import("lexical")
+  const parts = {
+    core,
+    richText: await import("@lexical/rich-text"),
+    html: await import("@lexical/html"),
+    history: await import("@lexical/history"),
+  }
+  const given = context({
+    value: "<h2>Title</h2><p>Text <b>bold</b></p>loose",
+    attributes: { "aria-invalid": "true" },
+  })
+  const handle = lexical(parts)(given)
+  const [root] = given.host.children
+
+  assert.equal(given.host.children.length, 1)
+  assert.equal(root.id, "field-1")
+  assert.equal(root.getAttribute("role"), "textbox")
+  assert.equal(root.getAttribute("aria-label"), "Notes")
+  assert.equal(root.getAttribute("aria-invalid"), "true")
+  assert.equal(root.contentEditable, "true")
+  // Text with no block around it is in a paragraph.
+  assert.deepEqual(
+    [...root.children].map((node) => `${node.localName}: ${node.textContent}`),
+    ["h2: Title", "p: Text bold", "p: loose"],
+  )
+  assert.ok(root.querySelector("p > strong"))
+  assert.deepEqual(given.changes, [], "the text of the record is no change")
+
+  const editor = root.__lexicalEditor
+  const write = (text) =>
+    core.$getRoot().append(core.$createParagraphNode().append(core.$createTextNode(text)))
+  editor.update(() => write("More"), { discrete: true })
+  assert.equal(given.changes.length, 1)
+  assert.match(given.changes[0], /^<h2[^>]*>.*Title.*<\/h2>.*bold.*loose.*More/)
+  // A move of the cursor is no change.
+  editor.update(() => core.$getRoot().selectEnd(), { discrete: true })
+  assert.equal(given.changes.length, 1)
+
+  // An editor with no words has no text, whatever elements it still has.
+  editor.update(() => core.$getRoot().clear().append(core.$createParagraphNode()), {
+    discrete: true,
+  })
+  assert.equal(given.changes.length, 2)
+  assert.equal(given.changes[1], "")
+
+  handle.destroy()
+  editor.update(() => write("Late"), { discrete: true })
+  assert.equal(given.changes.length, 2, "an editor that is gone changes nothing")
+  assert.ok(!root.__lexicalEditor)
 })
