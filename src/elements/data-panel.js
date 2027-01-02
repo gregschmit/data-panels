@@ -133,7 +133,8 @@ const RETRY_MS = 5000
 // In a URL, these are not names: they point at the directory, or above it.
 const DOTS = [".", ".."]
 
-const CONTROLS = "input:not([type=hidden], [hidden]), select, textarea"
+const CONTROLS =
+  "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), .dp-editor-host"
 // What does its own work at a click, inside a value that a click can also edit.
 const INTERACTIVE =
   "a[href], button, input:not(:disabled), select, textarea, label, summary, audio, video, " +
@@ -188,7 +189,8 @@ function readInputs(root) {
 
   const inputs = {}
   for (const control of root.querySelectorAll("[name]")) {
-    if (!own(control)) {
+    // An editor of another project can have inputs of its own, which are not of the form.
+    if (!own(control) || control.closest(".dp-editor-host")) {
       continue
     }
     if (control.type === "file") {
@@ -705,9 +707,12 @@ export class DataPanel extends LitElement {
       const id = this._focusId
       this._focusId = null
       const found = findAll(this, "form.dp-inline [id]").find((item) => item.id === id)
+      // An editor of another project takes the focus through the element that holds it.
+      const host = found?.closest(".dp-editor-host") ?? find(this, "form.dp-inline .dp-editor-host")
       // A group of checkboxes has the id, and its first box takes the focus.
       const control = found?.matches(CONTROLS) ? found : find(found, CONTROLS)
-      control?.focus()
+      const target = /** @type {HTMLElement|null} */ (host ?? control)
+      target?.focus()
     }
   }
 
@@ -4531,7 +4536,7 @@ export class DataPanel extends LitElement {
    * A button that shows a word. With an icon, a narrow panel shows the icon in place of the
    * word, and a long press shows the word.
    */
-  _button({ label, onClick, icon: iconName = null, action = null, ...more }) {
+  _button({ label, onClick = null, icon: iconName = null, action = null, ...more }) {
     const classes = [
       "dp-btn",
       iconName ? "dp-iconic" : "",
@@ -4548,6 +4553,7 @@ export class DataPanel extends LitElement {
       title=${more.title ?? (iconName ? label : nothing)}
       aria-label=${more.ariaLabel ?? nothing}
       aria-pressed=${more.pressed === undefined ? nothing : String(more.pressed)}
+      tabindex=${more.tabindex ?? nothing}
       ?disabled=${more.disabled}
       @click=${onClick}
     >

@@ -1010,3 +1010,51 @@ test("reads the other words of a type that is one level down", () => {
   assert.equal(fields.owner.association.src, "/owners")
   assert.equal(fields.item.association.src, "/items")
 })
+
+test("reads a field of Markdown or of HTML", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const doc = {
+    openapi: "3.1.0",
+    info: { title: "Posts" },
+    paths: {
+      "/posts": { get: { responses: { 200: json({ type: "array", items: {} }) } } },
+      "/posts/{id}": {
+        get: {
+          responses: {
+            200: json({
+              type: "object",
+              properties: {
+                id: { type: "integer" },
+                body: { type: "string", format: "markdown" },
+                page: { type: "string", format: "html" },
+                text: { type: "string", contentMediaType: "text/markdown" },
+                mail: { type: "string", contentMediaType: "text/html; charset=utf-8" },
+                // Rails REST Framework says this of a text of Action Text.
+                content: { type: "string", "x-rrf-rich_text": true },
+                image: { type: "string", contentMediaType: "image/png" },
+                count: { type: "integer", "x-rrf-rich_text": true },
+                plain: { type: "string", format: "toString" },
+              },
+            }),
+          },
+        },
+      },
+    },
+  }
+  const { fields } = describeOpenAPI(doc, "/posts")
+  const types = Object.fromEntries(
+    Object.entries(fields).map(([name, field]) => [name, field.type]),
+  )
+
+  assert.deepEqual(types, {
+    id: "integer",
+    body: "markdown",
+    page: "html",
+    text: "markdown",
+    mail: "html",
+    content: "html",
+    image: "string",
+    count: "integer",
+    plain: "string",
+  })
+})

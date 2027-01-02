@@ -1166,3 +1166,77 @@ test("takes the number of records that a cell names from the association", () =>
   assert.equal(limit({ limit: -1 }), 3)
   assert.equal(limit({ limit: "2" }), 3)
 })
+
+test("gives a field the editor of its type, or its own", () => {
+  const mine = () => {}
+  const other = () => {}
+  const build = (config) =>
+    buildResource(
+      mergeConfig({
+        src: "/a",
+        ...config,
+        fieldConfig: {
+          body: { type: "markdown" },
+          notes: { type: "html" },
+          name: {},
+          ...config.fieldConfig,
+        },
+      }),
+    ).fields
+  const editorsOf = (fields) => [fields.body.editor, fields.notes.editor, fields.name.editor]
+
+  assert.deepEqual(editorsOf(build({})), [null, null, null])
+  assert.deepEqual(editorsOf(build({ editors: { markdown: mine, html: "trix" } })), [
+    mine,
+    "trix",
+    null,
+  ])
+  // A field can have another editor, or the input of the panel.
+  assert.deepEqual(
+    editorsOf(
+      build({
+        editors: { markdown: mine, html: mine, string: mine },
+        fieldConfig: {
+          body: { type: "markdown", editor: other },
+          notes: { type: "html", editor: false },
+        },
+      }),
+    ),
+    [other, null, mine],
+  )
+  assert.deepEqual(editorsOf(build({ fieldConfig: { name: { editor: "quill" } } })), [
+    null,
+    null,
+    "quill",
+  ])
+  // A name that every object has is no type with an editor.
+  assert.equal(build({ fieldConfig: { name: { type: "toString" } } }).name.editor, null)
+  assert.deepEqual(editorsOf(build({ editors: "trix" })), [null, null, null])
+})
+
+test("lays the editors of a panel over those of the page", () => {
+  const mine = () => {}
+  const merged = mergeConfig({ editors: { html: mine } }, { editors: { markdown: "codemirror" } })
+
+  assert.deepEqual(merged.editors, { html: mine, markdown: "codemirror" })
+  assert.deepEqual(mergeConfig({}).editors, {})
+})
+
+test("edits a rich text in a dialog when the edit is in place", () => {
+  const build = (config, fieldConfig = {}) =>
+    buildResource(
+      mergeConfig({
+        src: "/a",
+        inlineEdit: true,
+        ...config,
+        fieldConfig: { body: { type: "markdown", ...fieldConfig }, name: {} },
+      }),
+    ).fields
+
+  assert.deepEqual(build({}).body.inlineModal, { message: null, alert: null })
+  assert.equal(build({}).name.inlineModal, null)
+  assert.equal(build({}, { inlineModal: false }).body.inlineModal, null)
+  assert.equal(build({ inlineModal: "Careful." }).body.inlineModal.message, "Careful.")
+  assert.equal(build({ inlineModal: "Careful." }).name.inlineModal.message, "Careful.")
+  assert.equal(build({}, { inlineModal: "Mine." }).body.inlineModal.message, "Mine.")
+})

@@ -182,6 +182,7 @@ panel and for the panels that it makes.
 | `resources`                                                    |                                 | The configuration of each resource of the API, by its address (see above).                                                                                                                 |
 | `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                                                 |
 | `renderers`                                                    |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
+| `editors`                                                      |                                 | Editors of other projects by field type, in place of the input of the panel: `{ html: "trix" }` (see Rich text, below).                                                                    |
 | `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`                          | Set to `false` to remove an action that the API has.                                                                                                                                       |
 | `actionPermissionField`                                        | `"can_$action?"`                | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                                                        |
 | `collectionActions`, `memberActions`                           |                                 | Your own actions (see below).                                                                                                                                                              |
@@ -225,7 +226,7 @@ panel and for the panels that it makes.
 | Option                                      | Purpose                                                                                                                                                                                                   |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `label`                                     | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                                                                      |
-| `type`                                      | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, `file`, or `virtual` (not in the API).                                                |
+| `type`                                      | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, `markdown`, `html`, `file`, or `virtual` (not in the API).                            |
 | `upload`                                    | For a file: the form that the API takes it in (see Files, below).                                                                                                                                         |
 | `options`                                   | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.                                                     |
 | `format`                                    | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                                                                            |
@@ -237,6 +238,7 @@ panel and for the panels that it makes.
 | `association`                               | How the field relates to other records (see below).                                                                                                                                                       |
 | `render`, `renderShow`                      | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                                                                       |
 | `renderInput`                               | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.                                               |
+| `editor`                                    | An editor of another project for the text of this field: a name of `editors`, a function, or `false` for the input of the panel (see Rich text, below).                                                   |
 | `inlineEdit`, `inlinePencil`, `inlineModal` | The answer of this field to the option of the panel with the same name: `false` keeps one field out, and a value turns one field on.                                                                      |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
@@ -787,6 +789,157 @@ drf-spectacular describes a file as a URL, unless its
 `COMPONENT_SPLIT_REQUEST` setting is on: set the type in `fieldConfig`, or let the panel read the
 `OPTIONS` metadata.
 
+### Rich text
+
+A field of the type `markdown` or `html` holds text with marks. The table shows its first words,
+with no marks. The detail view shows the text as the marks say: headings, lists, links, tables.
+The form has an editor for it.
+
+The panel knows such a field from an OpenAPI document: a string with `format: "markdown"` or
+`format: "html"`, a string with `contentMediaType: "text/markdown"` or `"text/html"`, and a text
+of Action Text that Rails REST Framework describes (`x-rrf-rich_text`), which is HTML. For another
+API, set the type:
+
+```js
+panel.config = {
+  src: "/api/articles",
+  fieldConfig: { body: { type: "markdown" }, notes: { type: "html" } },
+}
+```
+
+The text of an API is never put in the page as it came:
+
+- **Markdown.** The panel reads Markdown itself: headings, paragraphs, emphasis, strikethrough,
+  code, lists (also nested, and with tasks), quotes, rules, tables, links, images and bare
+  addresses. HTML in Markdown shows as text. The panel does not read code blocks that are only
+  indented (use a fence), and links by reference (`[text][ref]`).
+- **HTML.** The panel keeps the elements and the attributes of rich text, and leaves out the
+  others: scripts, handlers, styles, frames, forms, and addresses that run a script. An element
+  that it does not know, such as the attachment of Action Text, gives its content.
+
+An address with a scheme must be `http:`, `https:`, `mailto:` or `tel:` for a link, and `http:` or
+`https:` for an image. A link does not give the page that it opens a way back to this one.
+
+The package has the two functions for your own renderers. `markdownToHtml(text)` gives HTML as
+text, and `cleanHtml(html)` gives a `DocumentFragment` that is safe to put in the page:
+
+```js
+import { cleanHtml, markdownToHtml } from "data-panels"
+
+panel.config = {
+  fieldConfig: { summary: { render: (record) => cleanHtml(markdownToHtml(record.summary)) } },
+}
+```
+
+#### The editor of the panel
+
+The editor has the text as the API keeps it, Markdown or HTML, so it changes nothing that it does
+not know: an attachment of Action Text stays as it was. It has:
+
+- A bar of buttons that put the marks around the selection, or take them away: bold, italic,
+  heading, link, bulleted list, numbered list, quote and code. The arrow keys go from button to
+  button.
+- The keys Ctrl+B, Ctrl+I and Ctrl+K (Cmd on a Mac) for bold, italic and link. The undo of the
+  browser works.
+- In Markdown, the Enter key starts the next item of a list. An item with no text ends the list.
+- **Preview**, which shows the text as the detail view will show it.
+
+With `inlineEdit`, a rich text opens in a dialog, because a cell of the table has no room for an
+editor. `inlineModal: false` on the field keeps it in the cell.
+
+#### Editors of other projects
+
+A page that has loaded another editor can use that one. The package brings none of them, and does
+not depend on them. `editors` names an editor for each type of field, and `editor` names one for
+one field:
+
+```js
+import { codemirror, tinymce } from "data-panels"
+import { EditorView, basicSetup } from "codemirror"
+import { markdown } from "@codemirror/lang-markdown"
+
+panel.config = {
+  src: "/api/articles",
+  editors: {
+    html: "trix",
+    markdown: codemirror({ EditorView, extensions: [basicSetup, markdown()] }),
+  },
+  fieldConfig: {
+    summary: { editor: tinymce({ plugins: "link lists" }) },
+    // The editor of the panel, whatever `editors` says.
+    notes: { editor: false },
+  },
+}
+```
+
+| Editor                                       | What the page has                                       | The function takes                                                     |
+| -------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `"trix"`, `trix(attributes)`                 | The script and the style sheet of Trix.                 | Attributes for the `trix-editor` element.                              |
+| `"lexxy"`, `lexxy(attributes)`               | The script and the style sheet of Lexxy.                | Attributes for the `lexxy-editor` element, which are its options.      |
+| `"tinymce"`, `tinymce(options)`              | The script of TinyMCE (`tinymce`).                      | The options of `tinymce.init`, such as `license_key`.                  |
+| `"quill"`, `quill(options)`                  | The script of Quill 2 (`Quill`), and a style sheet.     | The options of the editor. The default theme is `snow`.                |
+| `"codemirror"`, `codemirror(parts)`          | CodeMirror 6 as modules, or the script of CodeMirror 5. | Version 6: `{ EditorView, extensions }`. Version 5: its options.       |
+| `lexical({ core, richText, html, history })` | Lexical as modules.                                     | The modules `lexical`, `@lexical/rich-text`, `@lexical/html`, history. |
+
+A name is enough for an editor that makes itself global. CodeMirror 6 and Lexical come as modules
+only, so the page gives their parts to the function. A key of `editors` is a type of field:
+`markdown`, `html`, or another type of text (`string`, `text`, `json`, `object`, `array`), so
+`editors: { json: codemirror(…) }` gives CodeMirror to each field of JSON.
+
+Trix and Lexxy take a file only when the editor has a place to send it to. Give the attribute of
+Action Text with `inputOptions`, which go to the element of the editor:
+
+```js
+fieldConfig: {
+  content: { inputOptions: { "data-direct-upload-url": "/rails/active_storage/direct_uploads" } },
+}
+```
+
+The upload is the work of the editor and of the scripts of Rails in the page (`@rails/actiontext`
+for Trix, `@rails/activestorage` for Lexxy), not of the panel.
+
+An editor of your own is a function. It gets an empty element of the form and the text of the
+field, puts the editor there, and tells the panel each change:
+
+```js
+import { cleanHtml, editors } from "data-panels"
+
+function box({ host, value, change, id, label }) {
+  const element = document.createElement("div")
+  element.id = id
+  element.contentEditable = "true"
+  element.setAttribute("role", "textbox")
+  element.setAttribute("aria-label", label)
+  element.append(cleanHtml(value))
+  element.addEventListener("input", () => change(element.innerHTML))
+  host.append(element)
+
+  return { focus: () => element.focus(), destroy: () => element.remove() }
+}
+
+panel.config = { editors: { html: box } }
+// Or give it a name, for every panel of the page.
+editors.box = box
+```
+
+| Part of the context | Value                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `host`              | An empty element of the form, for the editor.                                                         |
+| `value`             | The text of the field when the editor starts.                                                         |
+| `change(value)`     | Tells the panel the text of the editor. Call it at each change.                                       |
+| `format`            | `"markdown"`, `"html"`, or `"text"` for a field that is no rich text.                                 |
+| `id`                | An id for the element that takes the focus. The panel marks that element when the field has an error. |
+| `label`             | The name of the field, as text, for `aria-label`.                                                     |
+| `attributes`        | `inputOptions` of the field, and `aria-invalid` with `aria-describedby` when the field has an error.  |
+| `field`, `record`   | The field, and the record of the form (null for a new record).                                        |
+| `panel`             | The element of the panel.                                                                             |
+
+The function can give back `{ focus, destroy }`: a way to put the focus in the editor, and a way to
+clean up when the form goes away. The panel sends the text that the editor gave last. The editor is
+the one that cleans the HTML that it shows: Trix, Lexxy, TinyMCE and Quill 2 do that, and `cleanHtml`
+does it for an editor of your own. When an editor does not start, because the page did not load it,
+the panel says so in the console and shows a plain text box with the text.
+
 ### Live updates
 
 With `live`, the panel keeps a connection to the server, and loads the records again when a
@@ -981,8 +1134,10 @@ panel.addEventListener("dp-load", (event) => console.log(event.detail.records.le
 ```
 
 The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Action`,
-`ScopeConfig`, `ScopeGroupConfig`, `SummaryRowConfig`, `SummaryCellConfig`, `LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
-entry of `words` for a text that the panel does not have.
+`ScopeConfig`, `ScopeGroupConfig`, `SummaryRowConfig`, `SummaryCellConfig`, `LiveConfig` and
+`Words`. An editor of your own is an `EditorMount`, which takes an `EditorContext` and can give an
+`EditorHandle`. The compiler refuses an option that the panel does not have, and an entry of
+`words` for a text that the panel does not have.
 
 ## Browsers
 

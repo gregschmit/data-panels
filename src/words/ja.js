@@ -72,6 +72,18 @@ export default {
   "max": "最大",
   "count": "件数",
 
+  // The editor of rich text.
+  "Formatting": "書式",
+  "Bold": "太字",
+  "Italic": "斜体",
+  "Heading": "見出し",
+  "Link": "リンク",
+  "Bulleted list": "箇条書き",
+  "Numbered list": "番号付きリスト",
+  "Quote": "引用",
+  "Code": "コード",
+  "Preview": "プレビュー",
+
   // What the panel says of its state.
   "Loading": "読み込み中",
   "Loading…": "読み込み中…",

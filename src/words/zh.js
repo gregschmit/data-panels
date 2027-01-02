@@ -73,6 +73,18 @@ export default {
   "max": "最大",
   "count": "计数",
 
+  // The editor of rich text.
+  "Formatting": "格式",
+  "Bold": "粗体",
+  "Italic": "斜体",
+  "Heading": "标题",
+  "Link": "链接",
+  "Bulleted list": "项目符号列表",
+  "Numbered list": "编号列表",
+  "Quote": "引用",
+  "Code": "代码",
+  "Preview": "预览",
+
   // What the panel says of its state.
   "Loading": "加载中",
   "Loading…": "加载中…",

@@ -4,8 +4,8 @@
 import { humanize, INFLECTIONS } from "./format.js"
 
 /**
- * @typedef {"string"|"text"|"integer"|"number"|"decimal"|"boolean"|"date"|"time"|"datetime"|
- *   "json"|"object"|"array"|"file"|"virtual"} FieldType
+ * @typedef {"string"|"text"|"markdown"|"html"|"integer"|"number"|"decimal"|"boolean"|"date"|
+ *   "time"|"datetime"|"json"|"object"|"array"|"file"|"virtual"} FieldType
  */
 
 /**
@@ -91,6 +91,8 @@ const TYPE_ALIASES = {
 const FIELD_TYPES = new Set([
   "string",
   "text",
+  "markdown",
+  "html",
   "integer",
   "number",
   "decimal",
@@ -103,7 +105,17 @@ const FIELD_TYPES = new Set([
   "array",
 ])
 
-const STRING_FORMATS = { date: "date", "date-time": "datetime", time: "time", decimal: "decimal" }
+const STRING_FORMATS = {
+  date: "date",
+  "date-time": "datetime",
+  time: "time",
+  decimal: "decimal",
+  markdown: "markdown",
+  html: "html",
+}
+
+// A text that says what it holds (`contentMediaType` of JSON Schema).
+const MEDIA_TYPES = { "text/markdown": "markdown", "text/html": "html" }
 
 // An address is not a sentence, and only the API decides if it is valid: an input of the type
 // `email` or `url` keeps the user from saving a record whose old value the browser refuses.
@@ -262,8 +274,16 @@ function fieldType(property) {
   let type = types.find((item) => item !== "null") ?? "string"
   type = TYPE_ALIASES[type] || type
 
-  if (type === "string" && STRING_FORMATS[property.format]) {
+  if (type === "string" && Object.hasOwn(STRING_FORMATS, property.format ?? "")) {
     return STRING_FORMATS[property.format]
+  }
+  // A media type can have parameters: `text/html; charset=utf-8`.
+  const media = String(property.contentMediaType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase()
+  if (type === "string" && Object.hasOwn(MEDIA_TYPES, media)) {
+    return MEDIA_TYPES[media]
   }
 
   return FIELD_TYPES.has(type) ? type : "string"
@@ -316,6 +336,10 @@ function schemaField(doc, name, rawProperty, required) {
   const property = found && typeof found === "object" ? found : {}
   const typed = unwrap(doc, property)
   const field = { type: fieldType(typed) }
+  // Rails REST Framework: the rich text of Action Text, which is HTML.
+  if (property["x-rrf-rich_text"] && field.type === "string") {
+    field.type = "html"
+  }
 
   // The name of a schema one level down is that of a type, not of this field.
   if (property.title) field.label = property.title

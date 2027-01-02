@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A field of the type `markdown` or `html` holds rich text. The table shows its first words,
+  and the detail view shows the text with its marks. The panel reads Markdown itself, and it
+  cleans the HTML of an API before it shows it: no script, no handler, no address that runs a
+  script. The panel knows such a field from `format` or `contentMediaType` of an OpenAPI
+  document, and from a text of Action Text that Rails REST Framework describes. The package
+  exports `markdownToHtml` and `cleanHtml`.
+- The form has an editor for rich text, with no dependency: the text as the API keeps it, a bar
+  of buttons for the marks, the keys of bold, italic and link, lists that go on at the Enter
+  key, and a preview. With `inlineEdit`, a rich text opens in a dialog.
+- `editors` and `editor` of a field put an editor that the page has loaded in the form, in
+  place of the input of the panel: `"trix"`, `"lexxy"`, `"tinymce"`, `"quill"`, `"codemirror"`,
+  `lexical(…)`, or a function of your own. The package brings none of these editors.
 - `scopeCounts` shows the count of the records of each scope after its label, as Active Admin
   does: `true` asks the API for the smallest page of each scope, a text names a key of the
   response of the list, and `{ src, key }` names an endpoint.

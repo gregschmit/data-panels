@@ -54,3 +54,21 @@ export function repeat<T>(
   template?: (item: T, index: number) => unknown,
 ): unknown
 export function styleMap(styles: Record<string, string | number | null | undefined>): unknown
+
+/** The value of a directive that leaves its place as it is. */
+export const noChange: unique symbol
+
+/** A directive that knows when its place leaves the page, and when it returns. */
+export class AsyncDirective {
+  constructor(part: { element?: Element })
+  readonly isConnected: boolean
+  render(...values: unknown[]): unknown
+  update(part: { element?: Element }, values: unknown[]): unknown
+  protected disconnected(): void
+  protected reconnected(): void
+}
+
+/** Makes the function that puts a directive in a template. */
+export function directive<T extends unknown[]>(
+  directiveClass: new (part: { element?: Element }) => { render(...values: T): unknown },
+): (...values: T) => unknown

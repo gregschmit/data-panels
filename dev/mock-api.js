@@ -36,6 +36,74 @@ const SCOPES = {
   rich: (row) => Number(row.balance) >= 2500,
 }
 
+// Records with rich text: a body in Markdown, and notes in HTML, as Action Text keeps them.
+const ARTICLES = [
+  {
+    title: "Welcome",
+    body: [
+      "# Welcome",
+      "",
+      "This text is **Markdown**. The panel shows it with its _marks_, and the form has an",
+      "editor for it, with no other library.",
+      "",
+      "- Lists, with [links](https://example.com)",
+      "- `code`, and ~~struck~~ text",
+      "",
+      "> A quote, for what someone else said.",
+    ].join("\n"),
+    notes:
+      "<div>Notes are <strong>HTML</strong>, as <em>Action Text</em> keeps them.</div>" +
+      "<ul><li>The API is not the page: the panel cleans the HTML</li>" +
+      '<li>A <a href="https://example.com">link</a> stays</li></ul>',
+    published: true,
+  },
+  {
+    title: "Release plan",
+    body: [
+      "## Steps",
+      "",
+      "1. Run the tests",
+      "2. Write the list of changes",
+      "3. Publish",
+      "",
+      "| Step | Owner | Done |",
+      "|------|:-----:|-----:|",
+      "| Tests | Alice | yes |",
+      "| Changes | Bob | no |",
+      "",
+      "- [x] Tests",
+      "- [ ] Changes",
+    ].join("\n"),
+    notes: "<h2>Risks</h2><p>The date is <strong>not</strong> fixed.</p>",
+    published: false,
+  },
+  {
+    title: "Code sample",
+    body: [
+      "A request for the list:",
+      "",
+      "```js",
+      'const response = await fetch("/api/articles")',
+      "const { results } = await response.json()",
+      "```",
+      "",
+      "The address is https://example.com/api, and `fetch` does the work.",
+    ].join("\n"),
+    notes: "<blockquote>Keep the sample short.</blockquote>",
+    published: true,
+  },
+  {
+    title: "Not safe",
+    body: 'A script in Markdown is text: <script>alert("markdown")</script>, and a link to\n[a script](javascript:alert(1)) is no link.',
+    notes:
+      '<p onclick="alert(1)">This HTML came with a handler, a script<script>alert("html")</script>' +
+      ' and a <a href="javascript:alert(2)">link that runs one</a>.</p>' +
+      '<img src="javascript:alert(3)" onerror="alert(4)" alt="An image with a handler">',
+    published: false,
+  },
+  { title: "Empty", body: "", notes: "", published: false },
+]
+
 function seed(count) {
   const teams = TEAMS.map((name, i) => ({ id: i + 1, name }))
   const users = Array.from({ length: count }, (_, i) => {
@@ -135,6 +203,18 @@ const SCHEMAS = {
       // As Rails REST Framework describes the attachments of Active Storage.
       file: { title: "File", type: "string", "x-rrf-attachment": "has_one_attached" },
       pages: { title: "Pages", type: "string", "x-rrf-attachment": "has_many_attached" },
+    },
+  },
+  Article: {
+    type: "object",
+    required: ["id", "title"],
+    properties: {
+      id: { title: "ID", type: "integer", readOnly: true },
+      title: { title: "Title", type: "string", default: "" },
+      body: { title: "Body", type: "string", format: "markdown" },
+      // As Rails REST Framework describes the rich text of Action Text.
+      notes: { title: "Notes", type: "string", "x-rrf-rich_text": true },
+      published: { title: "Published", type: "boolean" },
     },
   },
   Email: {
@@ -418,7 +498,13 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
   const account = { ...users[0], name: "Alice Smith", age: 34, status: "online" }
   delete account.manager_id
   delete account.team_ids
-  const nextId = { users: count + 1, teams: teams.length + 1, emails: emails.length + 1 }
+  const articles = ARTICLES.map((article, i) => ({ id: i + 1, ...article }))
+  const nextId = {
+    users: count + 1,
+    teams: teams.length + 1,
+    emails: emails.length + 1,
+    articles: articles.length + 1,
+  }
 
   // A user as Rails REST Framework sends it: with the associated records.
   function rrfUser(user) {
@@ -947,6 +1033,19 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
       })
     }
 
+    rest = at("/api/articles")
+    if (rest) {
+      if (!rest.length && method === "OPTIONS") {
+        const description = "Records with rich text: a body in Markdown, and notes in HTML."
+        return json(openapi("Article", "Articles", { description }))
+      }
+      return tableApi(request, url, rest, articles, {
+        name: "articles",
+        required: "title",
+        searchFields: ["title", "body", "notes"],
+      })
+    }
+
     rest = at("/api/documents")
     if (rest) {
       if (!rest.length && method === "OPTIONS") {
@@ -1005,5 +1104,5 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     return path.startsWith("/api/") ? notFound() : null
   }
 
-  return { handle, users, teams, emails, account, documents, files }
+  return { handle, users, teams, emails, account, documents, files, articles }
 }

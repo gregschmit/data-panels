@@ -309,3 +309,18 @@ test("reads the errors of nested records", () => {
     "tags.1.name": ["is blank"],
   })
 })
+
+test("keeps a rich text as the user typed it", () => {
+  const { fields } = buildResource(
+    mergeConfig({
+      src: "/api/posts",
+      fieldConfig: { body: { type: "markdown" }, notes: { type: "html" } },
+    }),
+  )
+
+  assert.equal(toInput(fields.body, "# Title\n\n  text  "), "# Title\n\n  text  ")
+  assert.equal(toInput(fields.notes, null), "")
+  assert.deepEqual(fromInput(fields.body, "  - item\n"), { value: "  - item\n" })
+  assert.deepEqual(fromInput(fields.notes, "<p> a </p>"), { value: "<p> a </p>" })
+  assert.deepEqual(fromInput(fields.notes, ""), { value: "" })
+})

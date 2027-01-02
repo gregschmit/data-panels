@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rich text: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Rich text</h1>
+
+      <p class="demo-lead">
+        A field of the type <code>markdown</code> or <code>html</code> is rich text. The table shows
+        its first words, the detail view shows it with its marks, and the form has an editor for it:
+        a bar of buttons, the text, and a preview. The panel brings all of this, with no other
+        library.
+      </p>
+
+      <h2>Markdown, and the HTML of Action Text</h2>
+      <p>
+        This API says that <code>body</code> is Markdown and that <code>notes</code> is the rich
+        text of Action Text, which is HTML. Open a record with <b>Show</b>, then change it with
+        <b>Edit</b>. A click on a value of the table opens its editor in a dialog. The record
+        <b>Not safe</b> has scripts in both texts: they show as text, or not at all.
+      </p>
+      <data-panel id="articles"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#articles").config = {
+          src: "/api/articles",
+          listFields: ["title", "body", "notes", "published"],
+          inlineEdit: true,
+        }
+      </script>
+
+      <h2>A field that the API does not describe</h2>
+      <p>
+        With no description from the API, <code>fieldConfig</code> says which fields are rich text.
+        Here the notes show as Markdown does: the text is HTML, so its marks show as text. The right
+        type matters.
+      </p>
+      <data-panel id="plain"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#plain").config = {
+          src: "/api/articles",
+          schema: false,
+          fields: ["title", "body", "notes"],
+          fieldConfig: { body: { type: "markdown" }, notes: { type: "markdown" } },
+          canCreate: false,
+          canDelete: false,
+        }
+      </script>
+
+      <h2>Markdown in a cell of the table</h2>
+      <p>
+        A renderer can show the whole text in the table. <code>markdownToHtml</code> gives the HTML
+        of a Markdown text, and <code>cleanHtml</code> gives the nodes of HTML that are safe to
+        show.
+      </p>
+      <data-panel id="cells"></data-panel>
+      <script type="module" class="shown">
+        import { cleanHtml, markdownToHtml } from "data-panels"
+
+        document.querySelector("#cells").config = {
+          src: "/api/articles",
+          listFields: ["title", "body"],
+          fieldConfig: {
+            body: {
+              render: (record, { html }) =>
+                html`<div class="dp-rich">${cleanHtml(markdownToHtml(record.body))}</div>`,
+            },
+          },
+          canCreate: false,
+          canUpdate: false,
+          canDelete: false,
+        }
+      </script>
+    </main>
+  </body>
+</html>

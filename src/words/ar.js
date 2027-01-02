@@ -88,6 +88,18 @@ export default {
   "max": "الأعلى",
   "count": "العدد",
 
+  // The editor of rich text.
+  "Formatting": "التنسيق",
+  "Bold": "غامق",
+  "Italic": "مائل",
+  "Heading": "عنوان",
+  "Link": "رابط",
+  "Bulleted list": "قائمة نقطية",
+  "Numbered list": "قائمة مرقمة",
+  "Quote": "اقتباس",
+  "Code": "كود",
+  "Preview": "معاينة",
+
   // What the panel says of its state. A number after the words needs no form of the noun.
   "Loading": "جارٍ التحميل",
   "Loading…": "جارٍ التحميل…",

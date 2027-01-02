@@ -1,10 +1,27 @@
 // A page in TypeScript that uses the package. `npm run types` compiles this file against the
 // declarations in `types/`, as the compiler of a user would. Nothing runs it.
 
-import { DataPanel, defaults, format, html, nothing } from "data-panels"
+import {
+  DataPanel,
+  cleanHtml,
+  codemirror,
+  defaults,
+  editors,
+  format,
+  html,
+  lexical,
+  markdownToHtml,
+  nothing,
+  quill,
+  tinymce,
+  trix,
+} from "data-panels"
 import type {
   Action,
   Config,
+  EditorContext,
+  EditorHandle,
+  EditorMount,
   FieldConfig,
   LiveConfig,
   ScopeGroupConfig,
@@ -12,7 +29,7 @@ import type {
   SummaryRowConfig,
   Words,
 } from "data-panels"
-import { describeOpenAPI, mergeConfig, phrase, phraseCount } from "data-panels/core"
+import { describeOpenAPI, mergeConfig, phrase, phraseCount, safeUrl } from "data-panels/core"
 import de from "data-panels/words/de"
 
 // The tag gives the element.
@@ -178,3 +195,40 @@ const resource = panel.resource
 const shown: string = resource ? format.formatValue(resource.fields.name, "Hi", resource) : ""
 const many: string | undefined = resource?.endpoints.deleteMany?.method
 void [text, gone, label, sizes, kinds, shown, many]
+
+// Rich text: the editors of the page, and the functions that make the content.
+const box: EditorMount = ({ host, value, change, format, id, label, record }: EditorContext) => {
+  const input = document.createElement("textarea")
+  input.id = id
+  input.value = value
+  input.placeholder = `${label} (${format}) ${record?.id ?? "new"}`
+  input.addEventListener("input", () => change(input.value))
+  host.append(input)
+  const handle: EditorHandle = { focus: () => input.focus(), destroy: () => input.remove() }
+
+  return handle
+}
+// A function can give nothing back.
+const bare: EditorMount = ({ host }) => host.append("text")
+editors.box = box
+const rich: Config = {
+  src: "/api/articles",
+  editors: { html: "trix", markdown: box, text: trix({ class: "wide" }) },
+  fieldConfig: {
+    body: { type: "markdown", editor: codemirror() },
+    notes: { type: "html", editor: tinymce({ menubar: false }) },
+    summary: { type: "html", editor: false },
+    other: { editor: quill({ theme: "bubble" }) },
+    last: { editor: bare },
+  },
+}
+// @ts-expect-error  An editor takes a context, not a text.
+const wrong: EditorMount = (value: string) => value
+// @ts-expect-error  The parts of Lexical are not optional.
+lexical()
+// @ts-expect-error  A field has one editor.
+const two: FieldConfig = { editor: ["trix"] }
+const markup: string = markdownToHtml("# Title")
+const content: DocumentFragment = cleanHtml(markup)
+const address: string | null = safeUrl("https://example.com")
+void [rich, wrong, two, content, address]

@@ -98,6 +98,9 @@ import { phrase } from "./words.js"
  * @property {Function|null} render  `(record, context) => content` for the table and detail view.
  * @property {Function|null} renderShow  Same, for the detail view only.
  * @property {Function|null} renderInput  `(context) => content` for the form.
+ * @property {string|import("../elements/editors.js").EditorMount|null} editor  The editor of the text
+ *   of the field, in place of the input of the panel: a name of `editors`, or a function that
+ *   puts an editor in the page.
  * @property {boolean} inlineEdit  The user can change the value in place. See `inlineEdit` in
  *   `DEFAULTS`.
  * @property {boolean} inlinePencil  A pencil button opens the input of `inlineEdit`.
@@ -170,6 +173,8 @@ import { phrase } from "./words.js"
  * @property {(record: Record<string, *>, context: *) => Content} [renderShow]  For the detail
  *   view only.
  * @property {(context: *) => Content} [renderInput]  For the form.
+ * @property {string|import("../elements/editors.js").EditorMount|false} [editor]  The editor of the
+ *   text of this field (see the `editors` option). False: the input of the panel.
  * @property {boolean} [inlineEdit]  The answer of this field to `inlineEdit` of the panel.
  * @property {boolean} [inlinePencil]  The answer of this field to `inlinePencil` of the panel.
  * @property {InlineModalConfig} [inlineModal]  The answer of this field to `inlineModal` of
@@ -406,6 +411,14 @@ export const DEFAULTS = {
    * @type {Record<string, (value: *, context: *) => Content>}
    */
   renderers: {},
+  /**
+   * Editors by field type, in place of the input of the panel: `{ html: "trix" }`. A value is
+   * a name of `editors` (`"trix"`, `"lexxy"`, `"tinymce"`, `"quill"`, `"codemirror"`), for an
+   * editor that the page has loaded, or a function that puts an editor in the page.
+   *
+   * @type {Record<string, string|import("../elements/editors.js").EditorMount>}
+   */
+  editors: {},
 
   canShow: true,
   canCreate: true,
@@ -719,6 +732,7 @@ const MERGED = {
   endpoints: 2,
   fieldConfig: 2,
   renderers: 1,
+  editors: 1,
   words: 1,
   inflections: 1,
   query: 1,
@@ -1240,6 +1254,7 @@ export function buildResource(config, schema = null, sample = null) {
     scopeFilters.filter(([, value]) => Array.isArray(value)).map(([name]) => name),
   )
 
+  const editors = isObject(config.editors) ? config.editors : {}
   const canSort =
     config.sortable ??
     (config.clientSide ||
@@ -1254,6 +1269,7 @@ export function buildResource(config, schema = null, sample = null) {
     const fromConfig = fieldConfig[name] || {}
     const type = fromConfig.type || fromSchema.type || (sample ? inferType(sample[name]) : "string")
     const computed = type === "virtual"
+    const rich = type === "markdown" || type === "html"
     const nested = type === "object" || type === "array"
     const options = fromConfig.options ?? fromSchema.options ?? null
     const file = type === "file"
@@ -1313,9 +1329,11 @@ export function buildResource(config, schema = null, sample = null) {
       render: fromConfig.render ?? null,
       renderShow: fromConfig.renderShow ?? null,
       renderInput: fromConfig.renderInput ?? null,
+      editor: (fromConfig.editor ?? (Object.hasOwn(editors, type) ? editors[type] : null)) || null,
       inlineEdit: Boolean(fromConfig.inlineEdit ?? config.inlineEdit),
       inlinePencil: Boolean(fromConfig.inlinePencil ?? config.inlinePencil),
-      inlineModal: inlineModal(fromConfig.inlineModal ?? config.inlineModal),
+      // An editor of rich text needs more room than the cell of a table has.
+      inlineModal: inlineModal(fromConfig.inlineModal ?? (config.inlineModal || rich)),
     }
   }
 

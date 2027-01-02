@@ -76,6 +76,18 @@ export default {
   "max": "Max.",
   "count": "Anzahl",
 
+  // The editor of rich text.
+  "Formatting": "Formatierung",
+  "Bold": "Fett",
+  "Italic": "Kursiv",
+  "Heading": "Überschrift",
+  "Link": "Link",
+  "Bulleted list": "Aufzählung",
+  "Numbered list": "Nummerierte Liste",
+  "Quote": "Zitat",
+  "Code": "Code",
+  "Preview": "Vorschau",
+
   // What the panel says of its state.
   "Loading": "Lädt",
   "Loading…": "Lädt…",

@@ -74,6 +74,18 @@ export default {
   "max": "máx.",
   "count": "recuento",
 
+  // The editor of rich text.
+  "Formatting": "Formato",
+  "Bold": "Negrita",
+  "Italic": "Cursiva",
+  "Heading": "Título",
+  "Link": "Enlace",
+  "Bulleted list": "Lista con viñetas",
+  "Numbered list": "Lista numerada",
+  "Quote": "Cita",
+  "Code": "Código",
+  "Preview": "Vista previa",
+
   // What the panel says of its state.
   "Loading": "Cargando",
   "Loading…": "Cargando…",

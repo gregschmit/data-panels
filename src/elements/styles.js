@@ -1192,6 +1192,169 @@ const CSS = `
   data-panel .dp-inline-dialog {
     width: min(26em, 94vw);
   }
+  /* An editor of rich text needs the room of a page of text. */
+  data-panel .dp-inline-dialog:has(.dp-editor) {
+    width: min(46em, 94vw);
+  }
+
+  /* Rich text: the Markdown or the HTML of a field, as the page shows it. */
+  data-panel .dp-rich {
+    overflow-wrap: anywhere;
+  }
+  data-panel .dp-rich > :first-child {
+    margin-block-start: 0;
+  }
+  data-panel .dp-rich > :last-child {
+    margin-block-end: 0;
+  }
+  data-panel .dp-rich :is(p, ul, ol, dl, blockquote, pre, table, figure, hr) {
+    margin-block: 0 0.7em;
+  }
+  data-panel .dp-rich :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 0.9em 0.4em;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  data-panel .dp-rich h1 {
+    font-size: 1.4em;
+  }
+  data-panel .dp-rich h2 {
+    font-size: 1.25em;
+  }
+  data-panel .dp-rich h3 {
+    font-size: 1.1em;
+  }
+  data-panel .dp-rich :is(h4, h5, h6) {
+    font-size: 1em;
+  }
+  data-panel .dp-rich :is(ul, ol) {
+    padding-inline-start: 1.6em;
+  }
+  data-panel .dp-rich li > :is(ul, ol) {
+    margin-block-end: 0;
+  }
+  data-panel .dp-rich li:has(> input[type="checkbox"]) {
+    list-style: none;
+    margin-inline-start: -1.4em;
+  }
+  data-panel .dp-rich blockquote {
+    margin-inline: 0;
+    padding-inline-start: 0.9em;
+    border-inline-start: 3px solid var(--_dp-border);
+    color: var(--_dp-muted);
+  }
+  data-panel .dp-rich :is(code, kbd, samp) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+  }
+  data-panel .dp-rich :not(pre) > code {
+    padding: 0.1em 0.3em;
+    background-color: var(--_dp-surface);
+    border-radius: 3px;
+  }
+  data-panel .dp-rich pre {
+    padding: 0.6em 0.8em;
+    overflow-x: auto;
+    background-color: var(--_dp-surface);
+    border-radius: var(--_dp-radius);
+    /* A line of code does not break: the block scrolls. */
+    overflow-wrap: normal;
+  }
+  data-panel .dp-rich a {
+    color: var(--_dp-accent);
+  }
+  data-panel .dp-rich img {
+    max-width: 100%;
+    height: auto;
+  }
+  data-panel .dp-rich hr {
+    border: 0;
+    border-block-start: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-rich table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  data-panel .dp-rich :is(th, td) {
+    padding: 0.25em 0.6em;
+    border: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-rich th {
+    background-color: var(--_dp-surface);
+    font-weight: 600;
+  }
+
+  /* The editor of rich text: a bar of buttons, then the text, or its preview. */
+  data-panel .dp-editor {
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+    background-color: var(--_dp-bg);
+  }
+  data-panel .dp-editor-mounted {
+    border: 0;
+  }
+  data-panel .dp-editor-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.1em;
+    padding: 0.2em 0.3em;
+    border-block-end: 1px solid var(--_dp-border);
+    background-color: var(--_dp-surface);
+    border-start-start-radius: var(--_dp-radius);
+    border-start-end-radius: var(--_dp-radius);
+  }
+  data-panel .dp-editor-bar > .dp-btn {
+    justify-content: center;
+    min-width: 2em;
+    min-height: 2em;
+    color: var(--_dp-fg);
+  }
+  data-panel .dp-editor-bar > .dp-btn:disabled {
+    opacity: 0.45;
+  }
+  data-panel .dp-editor-toggle {
+    margin-inline-start: auto;
+    padding-inline: 0.6em;
+  }
+  data-panel .dp-editor > .dp-editor-input {
+    display: block;
+    min-height: 8em;
+    border: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.92em;
+    resize: vertical;
+  }
+  /* The attribute decides: the rule above gives the text box a display of its own. */
+  data-panel .dp-editor > [hidden] {
+    display: none;
+  }
+  data-panel .dp-editor-preview {
+    min-height: 8em;
+    padding: 0.55em 0.7em;
+  }
+  data-panel .dp-invalid .dp-editor:not(.dp-editor-mounted),
+  data-panel .dp-invalid .dp-editor-host {
+    outline: 1px solid var(--_dp-danger);
+  }
+  /* Editors of other projects that come with no frame of their own: CodeMirror, and the box
+     that Lexical writes in. */
+  data-panel .dp-editor-host > .cm-editor {
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-editor-host > .cm-editor .cm-scroller {
+    min-height: 8em;
+    max-height: 32em;
+  }
+  data-panel .dp-editor-host > [contenteditable].dp-control {
+    min-height: 8em;
+  }
   /* The input of one field, with its message above it. */
   data-panel .dp-inline-modal {
     display: grid;

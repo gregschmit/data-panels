@@ -130,7 +130,7 @@ export function fromInput(field, raw, words) {
   }
 
   // A blank string is a real value for text, and "no value" for the other types.
-  if (field.type === "string" || field.type === "text") {
+  if (["string", "text", "markdown", "html"].includes(field.type)) {
     return { value: raw }
   }
   if (raw === "") {

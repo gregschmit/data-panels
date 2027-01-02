@@ -10,11 +10,13 @@ import * as format from "../../src/core/format.js"
 import de from "../../src/words/de.js"
 import { defaults, html, mount } from "../support/panel.js"
 
+const { cleanHtml, markdownToHtml } = await import("../../src/index.js")
+
 const ROOT = new URL("../../", import.meta.url)
 const DEV = new URL("dev/", ROOT)
 const EXAMPLES = PAGES.map((page) => page.path).filter(Boolean)
 // What an example can import, by the name that the example gives it.
-const IMPORTS = { html, format, de, defaults }
+const IMPORTS = { html, format, de, defaults, cleanHtml, markdownToHtml }
 
 test("has an entry of the menu for each page of examples, and a page for each entry", async () => {
   const files = (await readdir(new URL("examples/", DEV))).map((name) => `examples/${name}`)
