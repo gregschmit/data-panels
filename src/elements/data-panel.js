@@ -146,7 +146,8 @@ const RETRY_MS = 5000
 const DOTS = [".", ".."]
 
 const CONTROLS =
-  "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), .dp-editor-host"
+  "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), " +
+  '.dp-editor-preview[contenteditable="true"], .dp-editor-host'
 // What does its own work at a click, inside a value that a click can also edit.
 const INTERACTIVE =
   "a[href], button, input:not(:disabled), select, textarea, label, summary, audio, video, " +
@@ -727,8 +728,11 @@ export class DataPanel extends LitElement {
       const hosts = found ? [] : findAll(this, "form.dp-inline .dp-editor-host")
       const host =
         found?.closest(".dp-editor-host") ?? hosts.find((item) => item.dataset.for === id) ?? null
-      // A group of checkboxes has the id, and its first box takes the focus.
-      const control = found?.matches(CONTROLS) ? found : find(found, CONTROLS)
+      // A group of checkboxes has the id, and its first box takes the focus. So does the
+      // view of an editor that hides its text box.
+      const control = found?.matches(CONTROLS)
+        ? found
+        : (find(found, CONTROLS) ?? find(found?.closest(".dp-editor"), CONTROLS))
       const target = /** @type {HTMLElement|null} */ (host ?? control)
       target?.focus()
     }

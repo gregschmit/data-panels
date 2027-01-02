@@ -384,7 +384,9 @@ test("has an editor for a rich text field in the form", async () => {
   const bar = body.querySelector("[role=toolbar]")
   const input = body.querySelector("textarea")
   assert.equal(bar.getAttribute("aria-label"), "Formatting")
-  assert.equal(bar.getAttribute("aria-controls"), input.id)
+  // The bar is for the text box, and for the view that takes its place in the visual mode.
+  assert.equal(bar.getAttribute("aria-controls"), `${input.id} ${input.id}-visual`)
+  assert.ok(body.querySelector(".dp-editor-preview").id === `${input.id}-visual`)
   assert.ok(form(panel).querySelector(`label[for="${input.id}"]`), "the label of the field")
   assert.deepEqual(
     [...bar.querySelectorAll("button")].map((button) => [text(button), button.tabIndex]),

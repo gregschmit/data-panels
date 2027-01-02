@@ -590,13 +590,20 @@ const commands = []
 // The setting of the page for a new line, which the editor changes while the user is in the
 // view.
 const separators = []
+// The setting of the page for the look of text: an element, or a style.
+const styles = []
 const realCommand = document.execCommand
 function takeCommands(act = () => true) {
   commands.length = 0
   separators.length = 0
+  styles.length = 0
   document.execCommand = (name, ui, value) => {
     if (name === "defaultParagraphSeparator") {
       separators.push(value)
+      return true
+    }
+    if (name === "styleWithCSS") {
+      styles.push(value)
       return true
     }
     commands.push(value === null || value === undefined ? name : `${name} ${value}`)
@@ -725,8 +732,10 @@ test("shows a text that the visual mode cannot keep, and does not change it", as
   assert.equal(editor.dataset.mode, "preview")
   assert.notEqual(shown.contentEditable, "true")
   assert.equal(shown.getAttribute("aria-readonly"), "true")
-  assert.equal(shown.tabIndex, -1)
+  // The text does not change, and the view still takes the focus: it says why.
+  assert.equal(shown.tabIndex, 0)
   assert.ok(!note.hidden)
+  assert.equal(shown.getAttribute("aria-describedby"), note.id)
   assert.equal(
     text(note),
     "This text has parts that the visual editor cannot keep. Change it as text.",
@@ -745,6 +754,7 @@ test("shows a text that the visual mode cannot keep, and does not change it", as
   toggle.click()
   assert.equal(editor.dataset.mode, "visual")
   assert.ok(note.hidden)
+  assert.ok(!shown.hasAttribute("aria-describedby"))
 })
 
 test("opens the form in the visual mode when the page says so", async () => {
@@ -857,11 +867,11 @@ test("gives the buttons of the bar to the browser in the visual mode", async () 
   press("quote")
   assert.deepEqual(commands, ["formatBlock blockquote"])
 
-  // In a quote: out of it.
+  // In a quote: out of it. The paragraph of the quote stays a paragraph.
   takeCommands()
   cursorIn(shown.querySelector("blockquote p"))
   press("quote")
-  assert.deepEqual(commands, ["outdent", "formatBlock p"])
+  assert.deepEqual(commands, ["outdent"])
 
   // Words that the user selected are a code, with the cursor after it.
   takeCommands()
@@ -1090,23 +1100,65 @@ test("makes the first line a paragraph again when the user takes all the text aw
   toggle.click()
   takeCommands()
 
+  // What the browser does for the commands.
+  const act = (name) => {
+    const quote = shown.querySelector("blockquote")
+    if (name === "outdent") {
+      quote.replaceWith(...quote.childNodes)
+    } else if (name === "formatBlock") {
+      shown.innerHTML = "<p><br></p>"
+    } else if (name === "delete") {
+      shown.replaceChildren()
+    }
+    if (shown.firstChild) {
+      cursorIn(shown.querySelector("p") ?? shown.firstChild)
+    }
+    return true
+  }
+  takeCommands(act)
+
   // What a browser leaves of a text that started with a heading.
   shown.innerHTML = "<h1><br></h1>"
   cursorIn(shown.querySelector("h1"))
   typed(shown, "deleteContentBackward")
   assert.deepEqual(commands, ["formatBlock p"])
+  assert.equal(shown.innerHTML, "<p><br></p>")
   assert.equal(input.value, "")
 
   // An empty heading that the user made with the button stays.
-  takeCommands()
+  takeCommands(act)
+  shown.innerHTML = "<h1><br></h1>"
   typed(shown, "formatBlock")
   assert.deepEqual(commands, [])
 
-  // A quote: out of it first.
-  shown.innerHTML = "<blockquote><p><br></p></blockquote>"
+  // A quote in a quote: out of each first.
+  shown.innerHTML = "<blockquote><blockquote><p><br></p></blockquote></blockquote>"
   cursorIn(shown.querySelector("p"))
   typed(shown, "deleteContentBackward")
-  assert.deepEqual(commands, ["outdent"])
+  assert.deepEqual(commands, ["outdent", "outdent"])
+  assert.equal(shown.innerHTML, "<p><br></p>")
+
+  // What a browser leaves of a code: the next text would be a code too. All of it goes.
+  takeCommands(act)
+  shown.innerHTML = "<p><code><br></code></p>"
+  cursorIn(shown.querySelector("code"))
+  typed(shown, "deleteContentBackward")
+  assert.deepEqual(commands, ["delete", "formatBlock p"])
+  assert.equal(shown.innerHTML, "<p><br></p>")
+
+  // What a browser leaves after the line: a paragraph with no line in it.
+  takeCommands(act)
+  shown.innerHTML = "<p><br></p><p></p>"
+  cursorIn(shown.querySelector("p"))
+  typed(shown, "deleteContentBackward")
+  assert.deepEqual(commands, ["delete", "formatBlock p"])
+  assert.equal(shown.innerHTML, "<p><br></p>")
+  // Lines with nothing in them that the user made stay.
+  takeCommands(act)
+  shown.innerHTML = "<p><br></p><p><br></p>"
+  cursorIn(shown.querySelector("p"))
+  typed(shown, "insertParagraph")
+  assert.deepEqual(commands, [])
 
   // With text left, nothing.
   takeCommands()
@@ -1151,4 +1203,619 @@ test("has the preview only for a field that says so", async () => {
   assert.equal(body.dataset.mode, "preview")
   assert.notEqual(parts(body).shown.contentEditable, "true")
   assert.ok(parts(body).note.hidden)
+})
+
+// An editor in the visual mode, with the text of the field.
+async function visualEditor(name, value, more = {}) {
+  mock.api = createMockApi()
+  mock.api.articles[0][name] = value
+  const panel = await mount("/api/articles", { ...config, ...more })
+  await click(panel, rows(panel)[0], "Edit")
+  const editor = editorOf(panel, name)
+  parts(editor).toggle.click()
+  const press = (mark) => editor.querySelector(`[data-action=mark-${mark}]`).click()
+
+  return { panel, editor, press, ...parts(editor) }
+}
+const keyOn = (node, name, more = {}) =>
+  node.dispatchEvent(
+    new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more }),
+  )
+
+test("writes no text for a view that is as it was made", async () => {
+  // The HTML that the panel writes is not the text of the field, character by character.
+  const value = "<p>one</p>\n<p>two</p>"
+  const { panel, input, shown, row, press } = await visualEditor("notes", value)
+  let inputs = 0
+  form(panel).addEventListener("input", () => inputs++)
+  takeCommands()
+
+  // The row of a link, and no link.
+  cursorIn(shown.querySelector("p"))
+  press("link")
+  assert.ok(!row.hidden)
+  row.querySelector("[data-action=link-cancel]").click()
+  assert.equal(input.value, value)
+  assert.equal(inputs, 0)
+
+  // A change, and the change taken back: the text is the text of the field again.
+  shown.querySelector("p").append("!")
+  typed(shown)
+  assert.equal(input.value, "<p>one!</p><p>two</p>")
+  shown.querySelector("p").lastChild.remove()
+  typed(shown, "historyUndo")
+  assert.equal(input.value, value)
+  assert.equal(inputs, 2)
+})
+
+test("keeps the blocks of the text of the field, not of the text that it wrote last", async () => {
+  const value = "__one__\n\n* two"
+  const { input, shown } = await visualEditor("body", value)
+
+  shown.querySelector("strong").append("!")
+  typed(shown)
+  assert.equal(input.value, "**one!**\n\n* two")
+  // The change taken back: the paragraph is as the field has it.
+  shown.querySelector("strong").lastChild.remove()
+  typed(shown, "historyUndo")
+  assert.equal(input.value, value)
+})
+
+test("saves the link only for the Enter key in the address, and says a wrong address", async () => {
+  const { panel, input, shown, row } = await visualEditor("body", "A [here](docs/intro) link")
+  const address = row.querySelector("input")
+  const link = shown.querySelector("a")
+  let inputs = 0
+  form(panel).addEventListener("input", () => inputs++)
+  form(panel).addEventListener("change", () => inputs++)
+  takeCommands()
+  const open = () => {
+    cursorIn(link)
+    keyOn(shown, "k", { ctrlKey: true })
+  }
+
+  // The address is for a left to right text, and it is no input that a form starts at.
+  assert.equal(address.getAttribute("dir"), "ltr")
+  assert.ok(address.hidden)
+  open()
+  assert.ok(!address.hidden)
+  assert.equal(address.value, "docs/intro")
+
+  // The Enter key on the button that cancels is for that button.
+  address.value = "docs/other"
+  address.dispatchEvent(new Event("input", { bubbles: true }))
+  address.dispatchEvent(new Event("change", { bubbles: true }))
+  const cancel = row.querySelector("[data-action=link-cancel]")
+  assert.ok(keyOn(cancel, "Enter"), "the key is not taken")
+  assert.ok(!row.hidden)
+  cancel.click()
+  assert.ok(row.hidden)
+  assert.ok(address.hidden)
+  assert.equal(link.getAttribute("href"), "docs/intro")
+  // What the user writes in the row is no change of the form.
+  assert.equal(inputs, 0)
+
+  // A key of a character that the user composes is not for the row.
+  open()
+  assert.ok(keyOn(address, "Enter", { isComposing: true }))
+  assert.ok(keyOn(address, "Escape", { isComposing: true }))
+  assert.ok(!row.hidden)
+
+  // An address that is as it was stays as it was: a page of this site, also with a name
+  // that a site can have.
+  keyOn(address, "Enter")
+  assert.ok(row.hidden)
+  assert.equal(link.getAttribute("href"), "docs/intro")
+  assert.equal(input.value, "A [here](docs/intro) link")
+  link.setAttribute("href", "example.com/a")
+  open()
+  assert.equal(address.value, "example.com/a")
+  keyOn(address, "Enter")
+  assert.equal(link.getAttribute("href"), "example.com/a")
+
+  // A name of a file is a page of this site. A name of a site gets `https`.
+  for (const [given, href] of [
+    ["intro.html", "intro.html"],
+    ["docs/intro.md", "docs/intro.md"],
+    ["example.com:8080/a.html", "https://example.com:8080/a.html"],
+    ["www.example.org", "https://www.example.org"],
+    ["mailto:a@example.com", "mailto:a@example.com"],
+    ["#top", "#top"],
+  ]) {
+    open()
+    address.value = given
+    keyOn(address, "Enter")
+    assert.equal(link.getAttribute("href"), href, given)
+  }
+
+  // A wrong address: the row says so, with the focus in it, until the user writes again.
+  inputs = 0
+  open()
+  address.value = "javascript:alert(1)"
+  row.querySelector("[data-action=link-save]").focus()
+  row.querySelector("[data-action=link-save]").click()
+  assert.ok(!row.hidden)
+  assert.equal(address.getAttribute("aria-invalid"), "true")
+  assert.ok(document.activeElement === address)
+  address.dispatchEvent(new Event("input", { bubbles: true }))
+  assert.ok(!address.hasAttribute("aria-invalid"))
+  assert.equal(inputs, 0)
+})
+
+test("closes the row of a link when the view shows another text", async () => {
+  const { panel, shown, row } = await visualEditor("body", "One")
+  cursorIn(shown.querySelector("p"))
+  keyOn(shown, "k", { ctrlKey: true })
+  assert.ok(!row.hidden)
+
+  mock.api.articles[0].body = "Of another user"
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(text(shown), "Of another user")
+  assert.ok(row.hidden)
+})
+
+test("does nothing in a place where Markdown has no mark", async () => {
+  const value = "a `code` b\n\n```\none\n```\n\n| A |\n| --- |\n| cell |"
+  const { shown, press } = await visualEditor("body", value)
+  const all = ["bold", "italic", "heading", "bullets", "numbers", "quote"]
+  takeCommands()
+
+  // In a block of code, only the button that takes the block away.
+  cursorIn(shown.querySelector("pre code"))
+  all.forEach(press)
+  keyOn(shown, "b", { ctrlKey: true })
+  assert.deepEqual(commands, [])
+
+  // In a code, a block around the line and nothing in the code.
+  cursorIn(shown.querySelector("p code"))
+  ;["bold", "italic"].forEach(press)
+  assert.deepEqual(commands, [])
+  press("heading")
+  assert.deepEqual(commands, ["formatBlock h2"])
+
+  // In a cell of a table, a mark and no block.
+  takeCommands()
+  cursorIn(shown.querySelector("td"))
+  ;["heading", "bullets", "numbers", "quote", "code"].forEach(press)
+  assert.deepEqual(commands, [])
+  press("bold")
+  cursorIn(shown.querySelector("td"), true)
+  press("code")
+  assert.deepEqual(commands, ["bold", `insertHTML <code>cell</code>${CURSOR_HOLD}`])
+
+  // HTML has a place for each.
+  const html = await visualEditor("notes", "<pre>one</pre>")
+  takeCommands()
+  cursorIn(html.shown.querySelector("pre"))
+  html.press("bold")
+  assert.deepEqual(commands, ["bold"])
+})
+
+test("keeps the lists and the headings that a quote or a list has around the cursor", async () => {
+  const value = "> ## Title\n\n> - item\n\n- a\n  - b\n\n- [x] task\n\nend\n\n1. one\n\n> bare"
+  const { input, shown, press } = await visualEditor("body", value)
+  const bare = document.createElement("blockquote")
+  bare.textContent = "bare"
+  shown.lastChild.replaceWith(bare)
+  const unquote = (name) => {
+    if (name === "outdent") {
+      const quote = document.getSelection().anchorNode.parentElement.closest("blockquote")
+      quote.replaceWith(...quote.childNodes)
+    }
+    return true
+  }
+
+  // A heading in a quote stays a heading.
+  takeCommands(unquote)
+  cursorIn(shown.querySelector("blockquote h2"))
+  press("quote")
+  assert.deepEqual(commands, ["outdent"])
+  assert.equal(shown.firstChild.localName, "h2")
+
+  // Text of a quote with no element around it gets a paragraph.
+  takeCommands(unquote)
+  cursorIn(shown.lastChild)
+  press("quote")
+  assert.deepEqual(commands, ["outdent", "formatBlock p"])
+
+  // A list in a quote: a browser would take the item out of the list, so the panel takes
+  // the quote away.
+  takeCommands()
+  const item = shown.querySelector("blockquote li")
+  cursorIn(item)
+  press("quote")
+  assert.deepEqual(commands, [])
+  assert.ok(item.isConnected && !item.closest("blockquote"))
+  assert.ok(
+    document.getSelection().anchorNode.parentNode === item ||
+      item.contains(document.getSelection().anchorNode),
+  )
+  assert.ok(input.value.includes("\n\n- item\n\n"), input.value)
+
+  // An item of a list in an item of a list: no command.
+  takeCommands()
+  cursorIn(shown.querySelector("li li"))
+  press("bullets")
+  press("numbers")
+  assert.deepEqual(commands, [])
+
+  // A selection from an item of a list to a paragraph is no list to take away.
+  const task = shown.querySelector("input[type=checkbox]").closest("li")
+  const end = [...shown.querySelectorAll("p")].find((part) => text(part) === "end")
+  document.getSelection().setBaseAndExtent(task.lastChild, 1, end.firstChild, 1)
+  press("bullets")
+  assert.deepEqual(commands, ["insertUnorderedList"])
+
+  // The box of a task goes away with its item, and so does the space after it.
+  takeCommands((name) => {
+    if (name === "insertUnorderedList") {
+      const list = task.parentElement
+      list.replaceWith(...task.childNodes)
+    }
+    return true
+  })
+  cursorIn(task)
+  press("bullets")
+  assert.deepEqual(commands, ["insertUnorderedList", "formatBlock p"])
+  assert.ok(shown.querySelector("input[type=checkbox]") === null)
+  assert.ok(!shown.innerHTML.includes("> task"), shown.innerHTML)
+})
+
+test("puts text with its lines in a block of code, and one line in a code", async () => {
+  const { shown } = await visualEditor("body", "a `code` b\n\n```\none\n```")
+  const paste = (data) => {
+    const event = new Event("paste", { bubbles: true, cancelable: true })
+    event.clipboardData = { getData: (type) => data[type] ?? "" }
+
+    return shown.dispatchEvent(event)
+  }
+  const data = { "text/html": "<div><b>x</b></div><p>y</p>", "text/plain": "x\r\n  y\n\nz" }
+  takeCommands()
+
+  cursorIn(shown.querySelector("pre code"))
+  assert.ok(!paste(data), "the panel takes the paste")
+  assert.deepEqual(commands, [
+    "insertText x",
+    "insertLineBreak",
+    "insertText   y",
+    "insertLineBreak",
+    "insertLineBreak",
+    "insertText z",
+  ])
+
+  takeCommands()
+  cursorIn(shown.querySelector("p code"))
+  assert.ok(!paste(data))
+  assert.deepEqual(commands, ["insertText x y z"])
+})
+
+test("makes a new line for the Enter key on a selection in a block of code", async () => {
+  const { input, shown } = await visualEditor("body", "```\none two\n```")
+  const code = shown.querySelector("pre code")
+  takeCommands()
+
+  // With words selected, the key is a new line in the place of the words.
+  cursorIn(code, true)
+  assert.ok(!keyOn(shown, "Enter"), "the panel takes the key")
+  assert.deepEqual(commands, ["insertLineBreak"])
+  assert.equal(shown.querySelectorAll("pre").length, 1)
+
+  // On an empty line at the end, the key with Shift makes a line, and so does the key on
+  // spaces that the user selected there. Only the key alone leaves the block.
+  code.replaceChildren("one\n\n", "  ")
+  document.getSelection().collapse(code.firstChild, 5)
+  takeCommands()
+  assert.ok(!keyOn(shown, "Enter", { shiftKey: true }))
+  document.getSelection().setBaseAndExtent(code.firstChild, 5, code.lastChild, 2)
+  assert.ok(!keyOn(shown, "Enter"))
+  assert.deepEqual(commands, ["insertLineBreak", "insertLineBreak"])
+  assert.equal(shown.querySelectorAll("p").length, 0)
+  code.replaceChildren("one two")
+
+  // A cursor after the end of the last line is at the end of that line: the key makes a
+  // line, and does not leave the block.
+  const html = await visualEditor("notes", "<pre><code>one\n</code></pre>")
+  takeCommands()
+  cursorIn(html.shown.querySelector("code"))
+  assert.ok(!keyOn(html.shown, "Enter"))
+  assert.deepEqual(commands, ["insertLineBreak"])
+  assert.equal(html.shown.querySelectorAll("p").length, 0)
+
+  // A block with no line left is no block: the paragraph takes its place.
+  const block = document.createElement("pre")
+  block.append(document.createElement("br"), document.createElement("br"))
+  shown.replaceChildren(block)
+  document.getSelection().collapse(block, 1)
+  assert.ok(!keyOn(shown, "Enter"))
+  assert.equal(shown.innerHTML, "<p><br></p>")
+  assert.equal(input.value, "")
+})
+
+test("does not change a text that the page locks", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/articles", {
+    ...config,
+    fieldConfig: { body: { inputOptions: { readonly: true } }, notes: { visual: false } },
+  })
+  await click(panel, rows(panel)[0], "Edit")
+  const editor = editorOf(panel, "body")
+  const { input, shown, toggle, note } = parts(editor)
+  const before = input.value
+  const marks = () => [...editor.querySelectorAll("[data-action^=mark-]")]
+
+  // As text: the buttons and the keys of the bar do nothing.
+  assert.ok(marks().every((button) => button.disabled))
+  assert.equal(toggle.tabIndex, 0, "the one button that works is the stop of the Tab key")
+  input.setSelectionRange(0, 3)
+  keyOn(input, "b", { ctrlKey: true })
+  keyOn(input, "Enter")
+  assert.equal(input.value, before)
+
+  // As the reader sees it: the view does not change, and needs no reason for that.
+  toggle.click()
+  assert.equal(editor.dataset.mode, "preview")
+  assert.notEqual(shown.contentEditable, "true")
+  assert.equal(shown.getAttribute("aria-readonly"), "true")
+  assert.ok(note.hidden)
+  toggle.click()
+  assert.ok(marks().every((button) => button.disabled))
+
+  // A text box that is not locked has its buttons.
+  assert.ok(
+    [...editorOf(panel, "notes").querySelectorAll("[data-action^=mark-]")].every(
+      (button) => !button.disabled,
+    ),
+  )
+})
+
+test("shows the view again when the page locks the text box", async () => {
+  const { panel, editor, input, shown } = await visualEditor("body", "One")
+  assert.equal(editor.dataset.mode, "visual")
+
+  // The text is the same, and what the page says of the text box is not.
+  input.readOnly = true
+  panel.requestUpdate()
+  await settle(panel)
+  assert.equal(editor.dataset.mode, "preview")
+  assert.notEqual(shown.contentEditable, "true")
+  assert.ok([...editor.querySelectorAll("[data-action^=mark-]")].every((button) => button.disabled))
+})
+
+test("takes the settings of the page for the view with the focus, and gives them back", async () => {
+  const one = await visualEditor("body", "One")
+  const other = parts(editorOf(one.panel, "notes"))
+  other.toggle.click()
+  takeCommands()
+  document.queryCommandValue = () => "div"
+  document.queryCommandState = () => true
+
+  one.shown.dispatchEvent(new Event("focus"))
+  assert.deepEqual(separators, ["p"])
+  assert.deepEqual(styles, ["false"])
+  // The focus goes to the other view with no word of the browser to the first: the settings
+  // go back for the first, and the other takes them.
+  other.shown.dispatchEvent(new Event("focus"))
+  assert.deepEqual(separators, ["p", "div", "p"])
+  assert.deepEqual(styles, ["false", "true", "false"])
+
+  // The mode goes away with the focus in the view.
+  other.toggle.click()
+  assert.deepEqual(separators, ["p", "div", "p", "div"])
+  assert.deepEqual(styles, ["false", "true", "false", "true"])
+  other.shown.dispatchEvent(new Event("blur"))
+  assert.equal(separators.length, 4, "nothing to give back")
+
+  // Another editor changed the setting while the focus was away: the view takes it again.
+  one.shown.dispatchEvent(new Event("focus"))
+  one.shown.dispatchEvent(new Event("focus"))
+  assert.deepEqual(separators.slice(4), ["p", "p"])
+
+  // The view goes out of the page with the focus in it.
+  // The button of the form: the row of a link has one with the same name.
+  form(one.panel).querySelector(":scope > button[type=button]").click()
+  await settle(one.panel)
+  await new Promise((done) => setTimeout(done))
+  assert.deepEqual(separators.slice(4), ["p", "p", "div"])
+  delete document.queryCommandValue
+  delete document.queryCommandState
+})
+
+test("does the work of a button at the place where the cursor was", async () => {
+  const { shown, press } = await visualEditor("body", "One\n\nTwo\n\nThree")
+  const [first] = shown.querySelectorAll("p")
+  takeCommands()
+
+  // The browser tells of each place of the cursor while the view has the focus.
+  shown.dispatchEvent(new Event("focus"))
+  document.getSelection().collapse(first.firstChild, 2)
+  document.dispatchEvent(new Event("selectionchange"))
+  // The focus leaves the view, and a browser takes the selection away.
+  document.getSelection().removeAllRanges()
+  document.dispatchEvent(new Event("selectionchange"))
+  shown.dispatchEvent(new Event("blur"))
+
+  press("heading")
+  const { anchorNode, anchorOffset } = document.getSelection()
+  assert.ok(anchorNode === first.firstChild)
+  assert.equal(anchorOffset, 2)
+  assert.deepEqual(commands, ["formatBlock h2"])
+})
+
+test("keeps the cursor when it takes away an element that a browser wrote a style with", async () => {
+  const { input, shown } = await visualEditor("body", "One")
+  const paragraph = shown.querySelector("p")
+  const span = document.createElement("span")
+  span.style.fontWeight = "400"
+  span.append(document.createElement("br"))
+  paragraph.replaceChildren("One", span)
+  // The cursor is in the element that goes away, not in a text of it.
+  document.getSelection().collapse(span, 0)
+
+  typed(shown)
+  assert.equal(paragraph.innerHTML, "One<br>")
+  const { anchorNode, anchorOffset } = document.getSelection()
+  assert.ok(anchorNode === paragraph)
+  assert.equal(anchorOffset, 1)
+  assert.equal(input.value, "One")
+})
+
+test("reads the text when the user has composed a character, not before", async () => {
+  const { panel, input, shown } = await visualEditor("body", "One")
+  let inputs = 0
+  form(panel).addEventListener("input", () => inputs++)
+  const composing = () =>
+    shown.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }))
+
+  shown.querySelector("p").textContent = "One k"
+  composing()
+  shown.querySelector("p").textContent = "One か"
+  composing()
+  assert.equal(input.value, "One")
+  assert.equal(inputs, 0)
+
+  shown.dispatchEvent(new Event("compositionend", { bubbles: true }))
+  assert.equal(input.value, "One か")
+  assert.equal(inputs, 1)
+
+  // A browser can end the text that the user composes when the focus leaves the view.
+  shown.querySelector("p").textContent = "One かな"
+  shown.dispatchEvent(new Event("blur"))
+  assert.equal(input.value, "One かな")
+})
+
+test("goes past the text that holds the cursor, and gives none to another page", async () => {
+  const { shown } = await visualEditor("body", "One")
+  const paragraph = shown.querySelector("p")
+  paragraph.innerHTML = `a <code>b</code>${CURSOR_HOLD} c`
+  const held = paragraph.lastChild
+  const place = () => document.getSelection().anchorOffset
+
+  // A key that goes back starts before that text, and a key that goes on starts after it.
+  for (const [name, from, to] of [
+    ["Backspace", 1, 0],
+    ["ArrowLeft", 1, 0],
+    ["Delete", 0, 1],
+    ["ArrowRight", 0, 1],
+    ["Backspace", 2, 2],
+  ]) {
+    document.getSelection().collapse(held, from)
+    assert.ok(keyOn(shown, name), "the key is for the browser")
+    assert.equal(place(), to, name)
+  }
+
+  // What the user copies has none of it.
+  const copied = {}
+  const copy = () => {
+    const event = new Event("copy", { bubbles: true, cancelable: true })
+    event.clipboardData = { setData: (type, data) => (copied[type] = data) }
+
+    return shown.dispatchEvent(event)
+  }
+  document.getSelection().selectAllChildren(paragraph)
+  assert.ok(!copy(), "the panel writes what goes to the other page")
+  assert.equal(copied["text/html"], "a <code>b</code> c")
+  assert.ok(!copied["text/plain"].includes(CURSOR_HOLD))
+
+  // A selection with none of it is for the browser.
+  document.getSelection().selectAllChildren(paragraph.querySelector("code"))
+  assert.ok(copy())
+})
+
+test("puts no text that holds the cursor in a text that has that character", async () => {
+  const value = `a${CURSOR_HOLD}b word`
+  const { input, shown, press } = await visualEditor("body", value)
+  takeCommands()
+
+  cursorIn(shown.querySelector("p"), true)
+  press("code")
+  assert.deepEqual(commands, [`insertHTML <code>a${CURSOR_HOLD}b word</code>`])
+  // Each one in the text is of the writer of the text, and stays.
+  shown.querySelector("p").append("!")
+  typed(shown)
+  assert.equal(input.value, `a${CURSOR_HOLD}b word!`)
+})
+
+test("says in the view what the text box says of the field", async () => {
+  mock.api = createMockApi()
+  mock.api.handle = ((handle) => (request) =>
+    request.method === "PATCH"
+      ? new Response(JSON.stringify({ errors: { body: ["is too short"] } }), {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        })
+      : handle(request))(mock.api.handle)
+  const panel = await mount("/api/articles", {
+    ...config,
+    fieldConfig: { body: { visual: "first", inputOptions: { required: true } } },
+  })
+  await click(panel, rows(panel)[0], "Edit")
+  const { input, shown } = parts(editorOf(panel, "body"))
+  assert.equal(shown.getAttribute("aria-required"), "true")
+  assert.ok(!shown.hasAttribute("aria-invalid"))
+
+  shown.querySelector("h1").append("!")
+  typed(shown)
+  await submit(panel, form(panel))
+  assert.equal(shown.getAttribute("aria-invalid"), "true")
+  assert.equal(shown.getAttribute("aria-describedby"), input.getAttribute("aria-describedby"))
+  assert.equal(
+    text(document.getElementById(shown.getAttribute("aria-describedby"))),
+    "is too short",
+  )
+
+  // A click on the label of the field is a click on the text box, which the view hides.
+  takeCommands()
+  input.dispatchEvent(new Event("click", { bubbles: true }))
+  assert.ok(document.activeElement === shown)
+})
+
+test("opens the view of a field in a dialog with the focus in it", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/articles", {
+    ...config,
+    inlineEdit: true,
+    fieldConfig: { body: { visual: "first" } },
+  })
+  takeCommands()
+
+  rows(panel)[0].querySelector('td[data-inline="body"]').click()
+  await settle(panel)
+  const dialog = panel.querySelector(":scope > dialog.dp-inline-dialog")
+  const { shown, row } = parts(dialog.querySelector(".dp-editor"))
+  assert.equal(dialog.querySelector(".dp-editor").dataset.mode, "visual")
+  assert.ok(document.activeElement === shown)
+  // The text box had no height yet, so the view has the height of its styles.
+  assert.equal(shown.style.minHeight, "")
+
+  // An address that the user writes and cancels is no change of the value.
+  cursorIn(shown.querySelector("p"))
+  keyOn(shown, "k", { ctrlKey: true })
+  const address = row.querySelector("input")
+  address.value = "https://e.com"
+  address.dispatchEvent(new Event("input", { bubbles: true }))
+  keyOn(address, "Escape")
+  assert.ok(!panel._inlineDirty)
+})
+
+test("starts a new form at the view of a field that opens in the visual mode", async () => {
+  mock.api = createMockApi()
+  const host = document.createElement("dialog")
+  document.body.append(host)
+  host.open = true
+  const panel = place("/api/articles", {
+    ...config,
+    mode: "create",
+    createFields: ["body", "title"],
+    fieldConfig: { body: { visual: "first" } },
+  })
+  // The panel is in a dialog that the page opened.
+  host.append(panel)
+  await settle(panel)
+
+  const view = panel.querySelector(".dp-editor-preview")
+  assert.equal(view.contentEditable, "true")
+  // Not the text box that the view hides, and not the address of a link, which shows nothing.
+  assert.ok(document.activeElement === view)
+  host.remove()
 })

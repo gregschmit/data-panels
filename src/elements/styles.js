@@ -1383,6 +1383,8 @@ const CSS = `
     display: none;
   }
   data-panel .dp-editor-preview {
+    /* The view is as high as the text box that it takes the place of. */
+    box-sizing: border-box;
     min-height: 8em;
     padding: 0.55em 0.7em;
   }
@@ -1409,6 +1411,13 @@ const CSS = `
   data-panel .dp-editor-link > .dp-control {
     flex: 1 1 auto;
     min-width: 0;
+  }
+  /* The address is wrong when the row says so, not when the text of the field is. */
+  data-panel .dp-invalid .dp-editor-link > .dp-control {
+    border-color: var(--_dp-control-border);
+  }
+  data-panel .dp-editor-link > .dp-control[aria-invalid="true"] {
+    border-color: var(--_dp-danger);
   }
   data-panel .dp-editor-link > .dp-btn {
     flex: none;

@@ -12,6 +12,7 @@ import { richContent } from "./rich.js"
 import {
   CURSOR_HOLD,
   codeText,
+  holdsCursor,
   keepsText,
   pastedHtml,
   visualContent,
@@ -297,14 +298,74 @@ const markButtons = (node) =>
 const formatOf = (node) => /** @type {"markdown"|"html"} */ (editorOf(node).dataset.format)
 // True while the user changes the text as the reader sees it.
 const isVisual = (node) => editorOf(node).dataset.mode === "visual"
+// A text box that the page locks, by itself or by a group of fields around it.
+const isLocked = (input) => input.readOnly || input.matches(":disabled")
 
 function mark(input, name) {
   const { value, selectionStart: start, selectionEnd: end } = input
   applyEdit(input, MARKS[formatOf(input)][name]({ value, start, end }))
 }
 
-// The text that each view shows.
+// What each view shows: the text, and what decides how it shows.
 const shown = new WeakMap()
+const stateOf = (view) =>
+  [
+    formatOf(view),
+    toggleOf(view).dataset.action,
+    isLocked(inputOf(view)),
+    inputOf(view).value,
+  ].join("\0")
+
+/**
+ * The text that each view was made of, and for HTML the text that the panel writes for the
+ * view as it was made. The text of a view that is as it was made is the text that it was
+ * made of, each character of it.
+ *
+ * @type {WeakMap<HTMLElement, {source: string, base: string|null}>}
+ */
+const made = new WeakMap()
+
+// The place of the cursor in each view. Some browsers take the selection away when the focus
+// leaves the view, and a button of the bar is for the place where the cursor was.
+const ranges = new WeakMap()
+
+// The buttons that change the text do nothing for a text that does not change.
+function setButtons(editor) {
+  const locked = isLocked(inputOf(editor))
+  const off = locked || (!viewOf(editor).hidden && !isVisual(editor))
+  let stop = null
+  for (const button of markButtons(editor)) {
+    button.disabled = off
+    stop ??= button.tabIndex === 0 ? button : null
+  }
+  // A button that does nothing is no stop of the Tab key.
+  if (off && stop) {
+    stopAt(toggleOf(editor))
+  }
+}
+
+function setAttribute(element, name, value) {
+  if (value) {
+    element.setAttribute(name, value)
+  } else {
+    element.removeAttribute(name)
+  }
+}
+
+// The view says of the field what the text box says: that the value is wrong, and where the
+// reason is.
+function describe(view) {
+  if (!view.hasAttribute("role")) {
+    return
+  }
+
+  const input = inputOf(view)
+  const note = noteOf(view)
+  const reasons = [input.getAttribute("aria-describedby"), note.hidden ? null : note.id]
+  setAttribute(view, "aria-invalid", input.getAttribute("aria-invalid"))
+  setAttribute(view, "aria-describedby", reasons.filter(Boolean).join(" "))
+  setAttribute(view, "aria-required", input.required ? "true" : null)
+}
 
 /**
  * Show the text of the text box as the page will show it, when the view does not show it. In
@@ -314,27 +375,36 @@ function fillView(view) {
   const editor = editorOf(view)
   const input = inputOf(view)
   const toggle = toggleOf(view)
-  if (view.hidden || shown.get(view) === input.value) {
+  const format = formatOf(view)
+  const state = stateOf(view)
+  if (view.hidden || shown.get(view) === state) {
     return
   }
 
-  const locked = input.readOnly || input.disabled
-  const visual = toggle.dataset.action === "visual" && !locked
-  const edits = visual && keepsText(formatOf(view), input.value)
+  const textbox = toggle.dataset.action === "visual"
+  const visual = textbox && !isLocked(input)
+  const edits = visual && keepsText(format, input.value)
+  // The row of a link is for a place in the text that goes away.
+  closeLink(editor)
   editor.dataset.mode = edits ? "visual" : "preview"
-  shown.set(view, input.value)
+  shown.set(view, state)
   view.replaceChildren(
-    edits ? visualContent(formatOf(view), input.value) : richContent(formatOf(view), input.value),
+    edits ? visualContent(format, input.value) : richContent(format, input.value),
   )
+  made.set(view, {
+    source: input.value,
+    base: edits && format === "html" ? visualText(format, view, input.value) : null,
+  })
+  ranges.delete(view)
   view.contentEditable = String(edits)
-  view.tabIndex = edits ? 0 : -1
-  if (toggle.dataset.action === "visual") {
+  // A text box that does not change still takes the focus, as a text box of the browser does.
+  view.tabIndex = textbox ? 0 : -1
+  if (textbox) {
     view.setAttribute("aria-readonly", String(!edits))
   }
   noteOf(view).hidden = !visual || edits
-  for (const other of markButtons(view)) {
-    other.disabled = !edits
-  }
+  setButtons(editor)
+  describe(view)
 }
 
 // The one button of the bar that the Tab key stops at.
@@ -350,24 +420,28 @@ function toggleView(button) {
   const input = inputOf(button)
   const view = viewOf(button)
   const on = button.getAttribute("aria-pressed") !== "true"
+  // The editor keeps its height: what is below it does not move. A text box that is not
+  // shown yet, in a dialog that is not open, has no height to keep.
+  const height = input.offsetHeight
 
   button.setAttribute("aria-pressed", String(on))
-  // The editor keeps its height: what is below it does not move.
-  view.style.minHeight = on ? `${input.offsetHeight}px` : ""
+  view.style.minHeight = on && height ? `${height}px` : ""
   closeLink(editor)
   input.hidden = on
   view.hidden = !on
   if (on) {
     fillView(view)
   } else {
+    // No browser tells a view that it lost the focus when the view goes away.
+    giveSettings(view)
     shown.delete(view)
+    made.delete(view)
+    ranges.delete(view)
     view.replaceChildren()
     view.contentEditable = "false"
     editor.dataset.mode = "text"
     noteOf(view).hidden = true
-    for (const other of markButtons(view)) {
-      other.disabled = false
-    }
+    setButtons(editor)
   }
   // In a view that does not change, the other buttons do nothing, so this one is the stop of
   // the Tab key.
@@ -384,7 +458,7 @@ function command(name, value = null) {
   }
 }
 
-// The element with one of the names that the cursor is in, inside the view.
+// The element with one of the names that the cursor is in, inside the view: the nearest.
 function holderOf(view, names) {
   const selection = document.getSelection()
   let node = selection?.anchorNode ?? null
@@ -404,14 +478,25 @@ function holderOf(view, names) {
 // to the end of the text.
 function enter(view) {
   const selection = document.getSelection()
+  const inside = selection.anchorNode && view.contains(selection.anchorNode)
   view.focus()
-  if (selection && !(selection.anchorNode && view.contains(selection.anchorNode))) {
+  if (inside) {
+    return
+  }
+
+  const range = ranges.get(view)
+  if (range && view.contains(range.startContainer) && view.contains(range.endContainer)) {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  } else {
     selection.selectAllChildren(view)
     selection.collapseToEnd()
   }
 }
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+// The elements that hold a line of text. Text with none of them around it is bare.
+const LINES = ["p", "li", "pre", "td", "th", ...HEADINGS]
 
 /**
  * The place of the cursor in the text of the view, as a count of characters: the elements
@@ -450,15 +535,58 @@ function putCursor(view, at) {
   }
 }
 
+// The item of a list that a place of the selection is in.
+const itemOf = (view, node) => {
+  const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement
+  const item = element?.closest("li") ?? null
+
+  return item && view.contains(item) ? item : null
+}
+
+// The boxes of the tasks of the view: each is the first element of its item.
+const BOXES =
+  "li > input[type=checkbox]:first-child, li > p:first-child > input[type=checkbox]:first-child"
+
+// The box of a task is of an item of a list. It goes away with its item, and so does the
+// space after it.
+function dropBoxes(view, boxes, at) {
+  for (const box of boxes) {
+    if (!box.isConnected || box.closest("li")) {
+      continue
+    }
+
+    const next = box.nextSibling
+    if (next?.nodeType === Node.TEXT_NODE && next.data.startsWith(" ")) {
+      const before = document.createRange()
+      before.selectNodeContents(view)
+      before.setEnd(next, 0)
+      if (at && before.toString().length < at.count) {
+        at.count--
+      }
+      next.data = next.data.slice(1)
+    }
+    box.remove()
+  }
+}
+
 // Make a list of the line, or make the item of such a list a paragraph again.
 function list(view, name, tag) {
+  const selection = document.getSelection()
+  const items = [itemOf(view, selection.anchorNode), itemOf(view, selection.focusNode)]
+  // No browser has a sound command for an item of a list that is in an item of a list.
+  if (items.some((item) => item && itemOf(view, item.parentElement))) {
+    return
+  }
+
   // Chrome puts the cursor at the start of the item.
   const at = cursorAt(view)
-  const off = holderOf(view, ["li"])?.parentElement.localName === tag
+  const off = items.every((item) => item?.parentElement.localName === tag)
+  const boxes = off ? [...view.querySelectorAll(BOXES)] : []
   command(name)
   if (off) {
     // The browser leaves the text of the item with no element around it.
     command("formatBlock", "p")
+    dropBoxes(view, boxes, at)
   }
   putCursor(view, at)
 }
@@ -486,6 +614,27 @@ function codeToParagraph(block) {
   document.getSelection().collapseToEnd()
 }
 
+// Put the content of an element in its place, with the selection as it was.
+function unwrap(element) {
+  const selection = document.getSelection()
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  element.replaceWith(...element.childNodes)
+  if (anchorNode?.isConnected && focusNode?.isConnected) {
+    selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+  }
+}
+
+// True when the button for code makes a block: with no text selected, or with lines.
+function wantsBlock() {
+  const selection = document.getSelection()
+
+  return selection.isCollapsed || selection.toString().includes("\n")
+}
+
+// True when the editor can put the text that holds the cursor in the view.
+const holds = (view) => holdsCursor(made.get(view)?.source ?? "")
+const holdOf = (view) => (holds(view) ? CURSOR_HOLD : "")
+
 /** What each button of the bar does in the visual mode. */
 const COMMANDS = {
   // A heading is bold: the browser would write a style for words of it that are not.
@@ -495,15 +644,24 @@ const COMMANDS = {
   bullets: (view) => list(view, "insertUnorderedList", "ul"),
   numbers: (view) => list(view, "insertOrderedList", "ol"),
   quote: (view) => {
-    if (holderOf(view, ["blockquote"])) {
+    const quote = holderOf(view, ["blockquote"])
+    const item = holderOf(view, ["li"])
+    if (quote && item && quote.contains(item)) {
+      // For a list in a quote, some browsers take the item out of its list for the command
+      // that takes a block out of a quote. So this change is not in what Ctrl+Z takes back.
+      unwrap(quote)
+    } else if (quote) {
       command("outdent")
-      command("formatBlock", "p")
-    } else if (holderOf(view, ["li"])) {
+      // The browser can leave the text of the quote with no element around it. A heading
+      // that was in the quote stays a heading.
+      if (!holderOf(view, LINES)) {
+        command("formatBlock", "p")
+      }
+    } else if (item) {
       command("formatBlock", "blockquote")
     } else {
       // This command puts the paragraph in the quote, so the next paragraph is in it too.
       command("indent")
-      dropStyles(view)
     }
   },
   code: (view) => {
@@ -514,13 +672,48 @@ const COMMANDS = {
       codeToParagraph(block)
     } else if (span) {
       codeToText(span)
-    } else if (selection.isCollapsed || selection.toString().includes("\n")) {
+    } else if (wantsBlock()) {
       command("formatBlock", "pre")
     } else {
-      command("insertHTML", `<code>${escapeHtml(selection.toString())}</code>${CURSOR_HOLD}`)
+      command("insertHTML", `<code>${escapeHtml(selection.toString())}</code>${holdOf(view)}`)
     }
   },
   link: (view) => openLink(view),
+}
+
+// The buttons that make a block of the line.
+const BLOCK_MARKS = ["heading", "bullets", "numbers", "quote"]
+
+/**
+ * Whether a button does its work at the cursor. Markdown has no mark in a code, and no block
+ * in a cell of a table: there a command would show what the text cannot say.
+ */
+function permits(view, name) {
+  if (formatOf(view) !== "markdown") {
+    return true
+  }
+  if (holderOf(view, ["pre"])) {
+    return name === "code"
+  }
+
+  const block = BLOCK_MARKS.includes(name)
+  const cell = holderOf(view, ["td", "th"])
+  if (holderOf(view, ["code"])) {
+    return name === "code" || (block && !cell)
+  }
+
+  return !cell || (!block && !(name === "code" && wantsBlock()))
+}
+
+// What a button of the bar does in the view, and its key.
+function run(view, name) {
+  if (!permits(view, name)) {
+    return
+  }
+
+  COMMANDS[name](view)
+  dropStyles(view)
+  readView(view)
 }
 
 // The place in the text that each row for a link is for.
@@ -539,6 +732,8 @@ function openLink(view) {
   field.value = holderOf(view, ["a"])?.getAttribute("href") ?? ""
   field.removeAttribute("aria-invalid")
   row.hidden = false
+  // The input of a row that is not shown is no input that a form starts at.
+  field.hidden = false
   field.focus()
   field.select()
 }
@@ -551,8 +746,10 @@ function closeLink(editor, back = false) {
   }
 
   const range = linked.get(row)
+  const field = row.querySelector("input")
   row.hidden = true
-  row.querySelector("input").value = ""
+  field.hidden = true
+  field.value = ""
   linked.delete(row)
   if (!back) {
     return
@@ -567,23 +764,39 @@ function closeLink(editor, back = false) {
   }
 }
 
+// The endings of the names of files. A name that ends so is a page of this site.
+const FILE = /\.(?:html?|php|aspx?|pdf|png|jpe?g|gif|svg|webp|txt|md|js|css|json|xml|csv|zip)$/i
+const SITE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?=[:/?#]|$)/i
+
+// A name of a site with nothing before it: `example.com/page`. Not `docs/intro`, which is
+// a page of this site.
+function isSite(address) {
+  const name = SITE.exec(address)?.[0]
+
+  return Boolean(name) && !FILE.test(name)
+}
+
 // Make the link, change its address, or with no address take the link away.
 function saveLink(editor) {
   const row = linkRow(editor)
   const field = row.querySelector("input")
+  const view = viewOf(editor)
   const given = field.value.trim()
-  // A name of a site with nothing before it is not a page of this site.
-  const bare = given && !/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#?.])/.test(given)
-  const url = bare ? `https://${given}` : given
+  const url = isSite(given) ? `https://${given}` : given
   if (url && safeUrl(url) === null) {
     field.setAttribute("aria-invalid", "true")
+    field.focus()
     return
   }
 
-  const view = viewOf(editor)
   closeLink(editor, true)
   const selection = document.getSelection()
   const link = holderOf(view, ["a"])
+  if (link && given === (link.getAttribute("href") ?? "").trim()) {
+    // The address is as it was, and so is the link.
+    return
+  }
+
   if (link && url) {
     // Firefox puts a link in the link for the command that makes one.
     link.setAttribute("href", url)
@@ -594,15 +807,21 @@ function saveLink(editor) {
     command("unlink")
   } else if (selection.isCollapsed) {
     // The address is the text of the link. The next words are not of the link.
-    command("insertHTML", `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>${CURSOR_HOLD}`)
+    const address = escapeHtml(url)
+    command("insertHTML", `<a href="${address}">${address}</a>${holdOf(view)}`)
   } else {
     command("createLink", url)
   }
+  dropStyles(view)
   readView(view)
 }
 
 function onLinkKey(event) {
-  if (event.key === "Enter") {
+  // A key that writes a character of more than one key is not for the row.
+  if (event.isComposing) {
+    return
+  }
+  if (event.key === "Enter" && event.target.localName === "input") {
     // Not the form: the address is not a value of the record.
     event.preventDefault()
     saveLink(editorOf(event.currentTarget))
@@ -622,6 +841,12 @@ function onLinkClick(event) {
   }
 }
 
+// The address is no value of the record: the form must not take it for a change.
+function onLinkInput(event) {
+  event.stopPropagation()
+  event.target.removeAttribute("aria-invalid")
+}
+
 function onBarClick(event) {
   const button = event.target.closest("button")
   if (!button || button.disabled) {
@@ -639,8 +864,7 @@ function onBarClick(event) {
   if (isVisual(button)) {
     const view = viewOf(button)
     enter(view)
-    COMMANDS[name](view)
-    readView(view)
+    run(view, name)
   } else {
     mark(inputOf(button), name)
   }
@@ -657,7 +881,15 @@ function onBarPress(event) {
 function onInvalid(event) {
   const input = event.currentTarget
   if (input.hidden) {
-    toggleView(editorOf(input).querySelector(".dp-editor-toggle"))
+    toggleView(toggleOf(input))
+  }
+}
+
+// A click on the label of the field is a click on the text box. The view is in its place.
+function onInputClick(event) {
+  const input = event.currentTarget
+  if (input.hidden) {
+    enter(viewOf(input))
   }
 }
 
@@ -694,7 +926,9 @@ function onInputKey(event) {
   const name = command ? KEYS[event.key.toLowerCase()] : null
   if (name) {
     event.preventDefault()
-    mark(input, name)
+    if (!isLocked(input)) {
+      mark(input, name)
+    }
     return
   }
 
@@ -704,7 +938,7 @@ function onInputKey(event) {
   }
 
   const edit = continueList({ value, start, end })
-  if (edit) {
+  if (edit && !isLocked(input)) {
     event.preventDefault()
     applyEdit(input, edit)
   }
@@ -719,17 +953,37 @@ function dropStyles(view) {
   }
 
   const selection = document.getSelection()
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  let { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  // A place in an element that goes away is the same place in the element around it.
+  const moved = (node, offset, element) =>
+    node === element
+      ? [element.parentNode, [...element.parentNode.childNodes].indexOf(element) + offset]
+      : [node, offset]
   for (const element of styled) {
     element.removeAttribute("style")
     if (element.localName !== "span" && element.localName !== "font") {
       continue
     }
+    ;[anchorNode, anchorOffset] = moved(anchorNode, anchorOffset, element)
+    ;[focusNode, focusOffset] = moved(focusNode, focusOffset, element)
     element.replaceWith(...element.childNodes)
   }
   // The text that the cursor is in moved, and the cursor with it.
   if (anchorNode?.isConnected && focusNode?.isConnected && view.contains(anchorNode)) {
     selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+  }
+}
+
+// True while the editor does more than one command for one change of the user. The text of
+// the field is read at the end.
+let busy = false
+
+function together(act) {
+  busy = true
+  try {
+    act()
+  } finally {
+    busy = false
   }
 }
 
@@ -741,28 +995,43 @@ function resetEmpty(view) {
     return
   }
 
-  if (holderOf(view, ["blockquote"])) {
-    command("outdent")
-  }
-  if (!holderOf(view, ["p"])) {
-    command("formatBlock", "p")
+  together(() => {
+    const selection = document.getSelection()
+    // A quote in a quote: one step out for each.
+    for (let depth = 0; depth < 16 && holderOf(view, ["blockquote"]); depth++) {
+      command("outdent")
+    }
+    if (!holderOf(view, ["p"])) {
+      command("formatBlock", "p")
+    }
+    // A browser can leave the element of a code or of a mark around the empty line, and the
+    // next text would be in it. It can also leave a paragraph with no line in it.
+    if (view.querySelector(":not(p, br), p:empty")) {
+      selection.selectAllChildren(view)
+      command("delete")
+      command("formatBlock", "p")
+    }
     // The browser keeps the look of the text that was there for the next text. A cursor
     // that is put in its place again has no such look.
-    const selection = document.getSelection()
-    selection.collapse(selection.anchorNode, selection.anchorOffset)
-  }
+    if (selection.anchorNode) {
+      selection.collapse(selection.anchorNode, selection.anchorOffset)
+    }
+  })
 }
 
 // Give the text of the view to the text box, which is the input of the form.
 function readView(view) {
   const input = inputOf(view)
-  const text = visualText(formatOf(view), view, input.value)
+  const { source, base } = made.get(view)
+  const written = visualText(formatOf(view), view, source)
+  // The HTML of a view that is as it was made is the text that the view was made of.
+  const text = written === base ? source : written
   if (text === input.value) {
     return
   }
 
   input.value = text
-  shown.set(view, text)
+  shown.set(view, stateOf(view))
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
 
@@ -774,18 +1043,32 @@ function onViewInput(event) {
 
   // The form hears of the change from its input, not from the view.
   event.stopPropagation()
+  // The text of a character that the user still composes is no text of the field yet, and a
+  // change of the elements would end the composition.
+  if (busy || event.isComposing) {
+    return
+  }
+
   const box = event.target
   if (box !== view && box.localName === "input") {
     // The HTML of the view has the state of the box of a task only as an attribute.
     box.toggleAttribute("checked", box.checked)
-  } else if (!event.isComposing) {
-    // A change of the elements while the user composes a character ends the composition.
+  } else {
     dropStyles(view)
     if (event.inputType?.startsWith("delete")) {
       resetEmpty(view)
     }
   }
   readView(view)
+}
+
+// Some browsers tell of no change after the last character that the user composed.
+function onViewComposed(event) {
+  const view = event.currentTarget
+  if (isVisual(view)) {
+    dropStyles(view)
+    readView(view)
+  }
 }
 
 // The text of a block of code before the cursor, and after it.
@@ -804,12 +1087,19 @@ function aroundCursor(block) {
 
 // A paragraph after the block of code, with the cursor in it.
 function leaveCode(block) {
+  const pre = block.closest("pre")
+  // The empty lines at the end of the block go away, with the element of each.
   for (let last = block.lastChild; last; last = block.lastChild) {
     const text = last.nodeType === Node.TEXT_NODE ? /** @type {Text} */ (last) : null
-    const kept = text ? text.data.replace(/\n+$/, "") : null
-    if (kept) {
-      text.data = kept
-      break
+    if (text) {
+      let end = text.data.length
+      while (end && text.data[end - 1] === "\n") {
+        end--
+      }
+      if (end) {
+        text.data = text.data.slice(0, end)
+        break
+      }
     }
     if (text || /** @type {Element} */ (last).localName === "br") {
       last.remove()
@@ -821,8 +1111,30 @@ function leaveCode(block) {
 
   const paragraph = document.createElement("p")
   paragraph.append(document.createElement("br"))
-  block.closest("pre").after(paragraph)
+  // A block with no line left is no block: the paragraph takes its place.
+  if (codeText(pre)) {
+    pre.after(paragraph)
+  } else {
+    pre.replaceWith(paragraph)
+  }
   document.getSelection().collapse(paragraph, 0)
+}
+
+// The text that holds the cursor shows nothing, so a key that goes to the next character,
+// or takes it away, starts on the other side of that text.
+function passHold(view, key) {
+  const selection = document.getSelection()
+  const { anchorNode: node, anchorOffset: at } = selection
+  if (!holds(view) || !selection.isCollapsed || node?.nodeType !== Node.TEXT_NODE) {
+    return
+  }
+
+  const { data } = /** @type {Text} */ (node)
+  if ((key === "Backspace" || key === "ArrowLeft") && data[at - 1] === CURSOR_HOLD) {
+    selection.collapse(node, at - 1)
+  } else if ((key === "Delete" || key === "ArrowRight") && data[at] === CURSOR_HOLD) {
+    selection.collapse(node, at + 1)
+  }
 }
 
 function onViewKey(event) {
@@ -837,14 +1149,16 @@ function onViewKey(event) {
     const name = KEYS[event.key.toLowerCase()]
     if (name) {
       event.preventDefault()
-      COMMANDS[name](view)
-      readView(view)
+      run(view, name)
     }
     return
   }
+  if (!modified) {
+    passHold(view, event.key)
+  }
 
   const block = event.key === "Enter" && !modified ? holderOf(view, ["pre"]) : null
-  if (!block || !document.getSelection().isCollapsed) {
+  if (!block) {
     return
   }
 
@@ -852,7 +1166,10 @@ function onViewKey(event) {
   // block: the key then makes a paragraph below it.
   event.preventDefault()
   const [before, after] = aroundCursor(block)
-  if (!event.shiftKey && /\n$/.test(before) && !after.trim()) {
+  // The end of the last line shows nothing: a cursor after it is at the end of that line.
+  const line = !after && before.endsWith("\n") ? before.slice(0, -1) : before
+  const leaves = document.getSelection().isCollapsed && !event.shiftKey
+  if (leaves && line.endsWith("\n") && !after.trim()) {
     leaveCode(block)
   } else {
     command("insertLineBreak")
@@ -860,38 +1177,139 @@ function onViewKey(event) {
   readView(view)
 }
 
+// Text with lines, at the cursor in a block of code. For text with the end of a line in it,
+// some browsers make two blocks of the block.
+function insertLines(text) {
+  together(() => {
+    text
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .forEach((line, i) => {
+        if (i) {
+          command("insertLineBreak")
+        }
+        if (line) {
+          command("insertText", line)
+        }
+      })
+  })
+}
+
 // What the user pastes comes with the look of its page. Only what the field keeps goes in.
 function onViewPaste(event) {
   const view = event.currentTarget
-  const pasted = isVisual(view) ? event.clipboardData?.getData("text/html") : ""
-  if (!pasted) {
+  const data = event.clipboardData
+  if (!isVisual(view) || !data) {
+    return
+  }
+
+  const block = holderOf(view, ["pre"])
+  const span = block || formatOf(view) !== "markdown" ? null : holderOf(view, ["code"])
+  const pasted = block || span ? "" : data.getData("text/html")
+  if (block) {
+    // Code is text only, with its lines and its spaces as they are.
+    insertLines(data.getData("text/plain"))
+  } else if (span) {
+    command("insertText", data.getData("text/plain").replace(/\s+/g, " "))
+  } else if (pasted) {
+    command("insertHTML", pastedHtml(formatOf(view), pasted))
+  } else {
     return
   }
 
   event.preventDefault()
-  command("insertHTML", pastedHtml(formatOf(view), pasted))
+  dropStyles(view)
   readView(view)
 }
 
-// A new line of the view is a paragraph. The browser has one setting for the whole page, so
-// the setting goes back when the user leaves the view: another editor can need its own.
-let separator = null
+// The text that holds the cursor is no text for another page.
+function onViewCopy(event) {
+  const view = event.currentTarget
+  const selection = document.getSelection()
+  const data = event.clipboardData
+  const text = selection.toString()
+  if (!data || !isVisual(view) || !holds(view) || !text.includes(CURSOR_HOLD)) {
+    return
+  }
 
-function onViewFocus(event) {
-  if (separator === null && isVisual(event.currentTarget)) {
-    try {
-      separator = document.queryCommandValue("defaultParagraphSeparator") || "div"
-    } catch {
-      separator = "div"
-    }
-    command("defaultParagraphSeparator", "p")
+  const box = document.createElement("div")
+  box.append(selection.getRangeAt(0).cloneContents())
+  data.setData("text/html", box.innerHTML.replaceAll(CURSOR_HOLD, ""))
+  data.setData("text/plain", text.replaceAll(CURSOR_HOLD, ""))
+  event.preventDefault()
+  if (event.type === "cut") {
+    command("delete")
   }
 }
 
-function onViewBlur() {
-  if (separator !== null) {
-    command("defaultParagraphSeparator", separator)
-    separator = null
+/**
+ * The settings of the browser that the view with the focus changed, as they were. A new line
+ * of the view is a paragraph, and the look of text is an element and not a style. The
+ * browser has one setting of each for the whole page, so they go back when the user leaves
+ * the view: another editor can need its own.
+ *
+ * @type {{view: HTMLElement, separator: string, styled: boolean}|null}
+ */
+let settings = null
+
+function settingOf(read) {
+  try {
+    return read()
+  } catch {
+    return null
+  }
+}
+
+function onSelection() {
+  const view = settings?.view
+  const selection = document.getSelection()
+  const { anchorNode, focusNode } = selection ?? {}
+  if (view && selection.rangeCount && view.contains(anchorNode) && view.contains(focusNode)) {
+    ranges.set(view, selection.getRangeAt(0).cloneRange())
+  }
+}
+
+function takeSettings(view) {
+  if (settings && settings.view !== view) {
+    // No browser tells a view that it lost the focus when the view goes away.
+    giveSettings(settings.view)
+  }
+  if (!settings) {
+    settings = {
+      view,
+      separator: settingOf(() => document.queryCommandValue("defaultParagraphSeparator")) || "div",
+      styled: settingOf(() => document.queryCommandState("styleWithCSS")) === true,
+    }
+    document.addEventListener("selectionchange", onSelection)
+  }
+  // Each time: another editor can change them while the focus is not in the view.
+  command("defaultParagraphSeparator", "p")
+  command("styleWithCSS", "false")
+}
+
+function giveSettings(view) {
+  if (settings?.view !== view) {
+    return
+  }
+
+  command("defaultParagraphSeparator", settings.separator)
+  command("styleWithCSS", String(settings.styled))
+  document.removeEventListener("selectionchange", onSelection)
+  settings = null
+}
+
+function onViewFocus(event) {
+  if (isVisual(event.currentTarget)) {
+    takeSettings(event.currentTarget)
+  }
+}
+
+function onViewBlur(event) {
+  const view = event.currentTarget
+  giveSettings(view)
+  // A browser can end the text that the user composes here with no other word of it.
+  if (isVisual(view)) {
+    readView(view)
   }
 }
 
@@ -922,15 +1340,24 @@ export function renderEditor(panel, field, id, value, extra) {
   // The last part of the template: the parts before it have their values.
   const ready = (view) => {
     if (!view) {
+      // The view can go out of the page with the focus in it, and no browser tells it so.
+      queueMicrotask(() => {
+        if (settings && !settings.view.isConnected) {
+          giveSettings(settings.view)
+        }
+      })
       return
     }
     // The form opens in the visual mode, when the page says so.
     if (field.visual === "first" && !started.has(view)) {
       started.add(view)
-      toggleView(editorOf(view).querySelector(".dp-editor-toggle"))
+      toggleView(toggleOf(view))
     }
-    // The record can change under a form that the user did not touch.
+    // The record can change under a form that the user did not touch, and so can what the
+    // page says of the field.
     fillView(view)
+    setButtons(editorOf(view))
+    describe(view)
   }
 
   return html`<div
@@ -942,7 +1369,7 @@ export function renderEditor(panel, field, id, value, extra) {
       class="dp-editor-bar"
       role="toolbar"
       aria-label=${panel._t("Formatting")}
-      aria-controls=${id}
+      aria-controls=${visual ? `${id} ${id}-visual` : id}
       @click=${onBarClick}
       @mousedown=${onBarPress}
       @keydown=${onBarKey}
@@ -969,13 +1396,22 @@ export function renderEditor(panel, field, id, value, extra) {
     </div>
     ${
       visual
-        ? html`<div class="dp-editor-link" hidden @keydown=${onLinkKey} @click=${onLinkClick}>
+        ? html`<div
+            class="dp-editor-link"
+            hidden
+            @keydown=${onLinkKey}
+            @click=${onLinkClick}
+            @input=${onLinkInput}
+            @change=${onLinkInput}
+          >
             <input
               type="text"
               inputmode="url"
+              dir="ltr"
               class="dp-control"
               placeholder="https://"
               aria-label=${panel._t("Address of the link")}
+              hidden
             />
             ${panel._button({
               label: panel._t("Save"),
@@ -992,7 +1428,7 @@ export function renderEditor(panel, field, id, value, extra) {
           </div>`
         : nothing
     }
-    <p class="dp-editor-note dp-muted" hidden>
+    <p class="dp-editor-note dp-muted" id="${id}-note" hidden>
       ${panel._t("This text has parts that the visual editor cannot keep. Change it as text.")}
     </p>
     <textarea
@@ -1003,17 +1439,22 @@ export function renderEditor(panel, field, id, value, extra) {
       .defaultValue=${value}
       @keydown=${onInputKey}
       @invalid=${onInvalid}
+      @click=${onInputClick}
       ${extra}
     ></textarea>
     <div
       class="dp-editor-preview dp-rich"
+      id="${id}-visual"
       role=${visual ? "textbox" : nothing}
       aria-multiline=${visual ? "true" : nothing}
       aria-label=${visual ? panel._labelText(field) : nothing}
       hidden
       @input=${onViewInput}
+      @compositionend=${onViewComposed}
       @keydown=${onViewKey}
       @paste=${onViewPaste}
+      @copy=${onViewCopy}
+      @cut=${onViewCopy}
       @focus=${onViewFocus}
       @blur=${onViewBlur}
       ${ref(ready)}
