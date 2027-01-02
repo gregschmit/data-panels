@@ -139,12 +139,9 @@ function showCode() {
   }
 }
 
-// The lag of the API, in milliseconds: what the user set in the Advanced dialog, else what the
-// page asks for (`data-lag` on its root), else none.
+// The lag of the API, in milliseconds: what the user set in the Advanced dialog.
 function lag() {
-  const set = localStorage.getItem("lag") ?? document.documentElement.dataset.lag
-
-  return Math.max(0, Number(set) || 0)
+  return Math.max(0, Number(localStorage.getItem("lag")) || 0)
 }
 
 // Wait as a slow server does. A request that the panel stops does not wait to the end.
@@ -206,17 +203,16 @@ function advanced() {
     const ms = lag()
     button.textContent = ms ? `Advanced: ${ms} ms lag` : "Advanced"
   }
-  const asked = Number(document.documentElement.dataset.lag) || 0
   const input = el("input", {
     id: "demo-lag",
     type: "number",
     min: "0",
     max: "60000",
     step: "100",
-    placeholder: String(asked),
+    placeholder: "0",
   })
-  const hint = `Each answer of the API comes this much later, on every page of the demo. Leave
-    it blank for what the page asks for: ${asked ? `${asked} ms` : "no lag"} on this page.`
+  const hint = `Each answer of the API comes this much later, on every page of the demo, to
+    show the panels with a slow API. 3000 is 3 seconds. Leave it blank for no lag.`
   // Save is the only button that sends the form, so the Enter key saves too.
   const cancel = el("button", { type: "button" }, "Cancel")
   const form = el(

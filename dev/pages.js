@@ -9,5 +9,4 @@ export const PAGES = [
   { path: "examples/actions.html", title: "Actions" },
   { path: "examples/associations.html", title: "Associations" },
   { path: "examples/theme.html", title: "Theme and words" },
-  { path: "examples/slow.html", title: "A slow API" },
 ]
