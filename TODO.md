@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] The demo: a page with two panels of one API that is slow (3 seconds for each request).
-      An Advanced button in the bar at the top opens a dialog that sets the lag of the API.
 - [ ] Nested panels from the table. A column of a has-many association lists the records up to
       a limit, as a link. A click on the link opens a panel of those records below the row: it
       asks the API of the association, with a filter for the record of the row.

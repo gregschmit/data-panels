@@ -57,8 +57,16 @@ for (const path of EXAMPLES) {
       })
 
       const holders = {}
-      const fake = { querySelector: (selector) => (holders[selector] ??= {}) }
+      const fake = {
+        querySelector: (selector) => (holders[selector] ??= {}),
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+      }
       new Function("document", ...Object.keys(IMPORTS), body)(fake, ...Object.values(IMPORTS))
+      // A script can also connect the panels of the page, and give no configuration.
+      if (!Object.keys(holders).length) {
+        continue
+      }
       const [[selector, { config }]] = Object.entries(holders)
       assert.equal(Object.keys(holders).length, 1, "one panel for each script")
       assert.ok(page.includes(`<data-panel id="${selector.slice(1)}"></data-panel>`), selector)

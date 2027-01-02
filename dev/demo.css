@@ -52,6 +52,9 @@ a {
   margin-inline-start: auto;
 }
 .demo-bar select,
+.demo-advanced,
+.demo-dialog button,
+.demo-dialog input,
 .demo-menu summary {
   box-sizing: border-box;
   min-height: 2.25rem;
@@ -156,4 +159,51 @@ a {
   padding: 0.5rem;
   border: 1px solid var(--demo-border);
   border-radius: 1rem;
+}
+
+/* The Advanced dialog. */
+.demo-advanced,
+.demo-dialog button {
+  cursor: pointer;
+}
+.demo-dialog {
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--demo-border);
+  border-radius: 0.75rem;
+  background-color: light-dark(white, #1f2228);
+  color: inherit;
+}
+.demo-dialog::backdrop {
+  background-color: rgb(0 0 0 / 0.4);
+}
+.demo-dialog h2 {
+  margin: 0 0 1rem;
+  font-size: 1.2rem;
+}
+.demo-dialog label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+}
+.demo-dialog input {
+  width: 100%;
+}
+.demo-hint {
+  margin: 0.5rem 0 0;
+  color: var(--demo-muted);
+  font-size: 0.9rem;
+}
+.demo-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+.demo-dialog .demo-primary {
+  border-color: var(--demo-link);
+  background-color: var(--demo-link);
+  color: light-dark(white, #101114);
 }

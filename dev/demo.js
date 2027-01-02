@@ -139,15 +139,41 @@ function showCode() {
   }
 }
 
+// The lag of the API, in milliseconds: what the user set in the Advanced dialog, else what the
+// page asks for (`data-lag` on its root), else none.
+function lag() {
+  const set = localStorage.getItem("lag") ?? document.documentElement.dataset.lag
+
+  return Math.max(0, Number(set) || 0)
+}
+
+// Wait as a slow server does. A request that the panel stops does not wait to the end.
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    })
+  })
+}
+
+// Each answer of the API comes late by the lag of the demo.
+function slow(ask) {
+  return async (url, init) => {
+    const response = await ask(url, init)
+    const ms = lag()
+    if (ms) {
+      await wait(ms, init?.signal)
+    }
+
+    return response
+  }
+}
+
 // With no server, the page runs the mock API in place of `fetch`.
 function mockApi() {
   const api = createMockApi({ bulk: true })
-  defaults.fetch = async (url, init) => {
-    const target = new URL(url, location.href)
-    const mine = target.origin === location.origin && target.pathname.startsWith("/api/")
-
-    return (mine && (await api.handle(new Request(target, init)))) || fetch(url, init)
-  }
   // No server answers the link of a file, so the page gives the file.
   document.addEventListener("click", async (event) => {
     const link = event.target.closest?.("a.dp-file")
@@ -164,16 +190,77 @@ function mockApi() {
     save.click()
     setTimeout(() => URL.revokeObjectURL(save.href), 1000)
   })
+
+  return async (url, init) => {
+    const target = new URL(url, location.href)
+    const mine = target.origin === location.origin && target.pathname.startsWith("/api/")
+
+    return (mine && (await api.handle(new Request(target, init)))) || fetch(url, init)
+  }
 }
 
-if (!server) {
-  mockApi()
+// The Advanced button, and its dialog: the lag of the API.
+function advanced() {
+  const button = el("button", { type: "button", className: "demo-advanced" })
+  const label = () => {
+    const ms = lag()
+    button.textContent = ms ? `Advanced: ${ms} ms lag` : "Advanced"
+  }
+  const asked = Number(document.documentElement.dataset.lag) || 0
+  const input = el("input", {
+    id: "demo-lag",
+    type: "number",
+    min: "0",
+    max: "60000",
+    step: "100",
+    placeholder: String(asked),
+  })
+  const hint = `Each answer of the API comes this much later, on every page of the demo. Leave
+    it blank for what the page asks for: ${asked ? `${asked} ms` : "no lag"} on this page.`
+  // Save is the only button that sends the form, so the Enter key saves too.
+  const cancel = el("button", { type: "button" }, "Cancel")
+  const form = el(
+    "form",
+    // The arrows of the input go by 100, and the user can type any number.
+    { method: "dialog", noValidate: true },
+    el("h2", { id: "demo-advanced-title" }, "Advanced"),
+    el("label", { htmlFor: "demo-lag" }, "Lag of the API, in milliseconds"),
+    input,
+    el("p", { className: "demo-hint" }, hint.replace(/\s+/g, " ")),
+    el(
+      "div",
+      { className: "demo-dialog-actions" },
+      cancel,
+      el("button", { className: "demo-primary" }, "Save"),
+    ),
+  )
+  const dialog = el("dialog", { className: "demo-dialog" }, form)
+  dialog.setAttribute("aria-labelledby", "demo-advanced-title")
+  cancel.addEventListener("click", () => dialog.close())
+  form.addEventListener("submit", () => {
+    if (input.value.trim() === "") {
+      localStorage.removeItem("lag")
+    } else {
+      localStorage.setItem("lag", String(Math.max(0, Number(input.value) || 0)))
+    }
+    label()
+  })
+  button.addEventListener("click", () => {
+    input.value = localStorage.getItem("lag") ?? ""
+    dialog.showModal()
+  })
+  label()
+  document.body.append(dialog)
+
+  return button
 }
+
+defaults.fetch = slow(server ? (url, init) => fetch(url, init) : mockApi())
 document
   .querySelector(".demo-bar")
   .append(
     el("a", { className: "demo-home", href: ROOT.href }, "data-panels"),
     menu(),
-    el("span", { className: "demo-tools" }, modes(), languages()),
+    el("span", { className: "demo-tools" }, advanced(), modes(), languages()),
   )
 showCode()

@@ -743,7 +743,9 @@ The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists wha
 The demo is in `dev`: `index.html` is its first page, and `examples` has a page for each
 subject. To add a page, write it there and name it in `dev/pages.js`, which is the menu. A
 script with the class `shown` gives one panel its configuration, and the page shows the text of
-that script below the panel. A test runs each of those scripts.
+that script below the panel. A test runs each of those scripts. The Advanced button of the
+demo makes each answer of the API late, to show a panel with a slow API. A page can ask for a
+lag of its own with `data-lag` on its root element, as `examples/slow.html` does.
 
 The types are JSDoc comments in the source. `npm run types` does three things with them: it
 checks the source, it writes the declaration files of the package to `types/`, and it compiles
