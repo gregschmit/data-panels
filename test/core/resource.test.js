@@ -364,3 +364,27 @@ test("describes how the records of a subform go in a write", () => {
   )
   assert.equal(build({}).association.nested, null)
 })
+
+test("gives the owner's key to the new records of a nested resource", () => {
+  const resource = buildResource(
+    mergeConfig(DEFAULTS, {
+      src: "/api/users",
+      fieldConfig: {
+        emails: {
+          association: {
+            kind: "hasMany",
+            nestedSrc: "/api/users/{id}/emails",
+            foreignKey: "user_id",
+          },
+        },
+      },
+    }),
+    null,
+    { id: 1, emails: [] },
+  )
+  const config = nestedConfig(resource, resource.fields.emails, { id: 7 })
+
+  assert.equal(config.src, "/api/users/7/emails")
+  assert.deepEqual(config.createValues, { user_id: 7 })
+  assert.deepEqual(config.query, {}, "the URL is the filter")
+})

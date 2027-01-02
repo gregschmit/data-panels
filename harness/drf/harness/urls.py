@@ -1,0 +1,16 @@
+from django.urls import include, path
+from drf_spectacular.views import SpectacularAPIView
+from rest_framework.routers import DefaultRouter
+
+from api import views
+
+router = DefaultRouter()
+router.register("users", views.UserViewSet)
+router.register("teams", views.TeamViewSet)
+router.register("emails", views.EmailViewSet)
+
+urlpatterns = [
+    path("api/account/", views.AccountView.as_view()),
+    path("api/schema/", SpectacularAPIView.as_view()),
+    path("api/", include(router.urls)),
+]

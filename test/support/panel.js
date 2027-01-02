@@ -1,13 +1,15 @@
 // Shared setup for the tests of the `<data-panel>` element: a DOM emulator, and the mock API in
 // place of `fetch`.
 
-import assert from "node:assert/strict"
 import { afterEach } from "node:test"
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
 // Load the mock API before the DOM emulator replaces `Request` and `Response`.
 import { createMockApi } from "../../dev/mock-api.js"
+import { syncSelects, userActions, wait } from "./dom.js"
+
+export * from "./dom.js"
 
 const NativeRequest = globalThis.Request
 
@@ -72,8 +74,6 @@ export function hold(matches) {
   return release
 }
 
-export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
 // Let the pending work of the page run, but do not wait for a response that a test holds back.
 export async function tick(panel, turns = 5) {
   for (let i = 0; i < turns; i++) {
@@ -89,15 +89,10 @@ export async function settle(panel) {
     await panel.updateComplete
   }
 
-  // A browser selects the option that has the `selected` attribute. The emulator does not.
-  for (const select of panel.querySelectorAll("select:not([data-synced])")) {
-    select.dataset.synced = ""
-    const option = select.querySelector("option[selected]")
-    if (option) {
-      option.selected = true
-    }
-  }
+  syncSelects(panel)
 }
+
+export const { click, change, submit } = userActions(settle)
 
 /**
  * Put a panel in the page, and wait for its first load.
@@ -128,53 +123,6 @@ export function place(src, config = {}, prepare = null) {
 }
 
 export { createMockApi }
-
-export const text = (node) => node.textContent.replace(/\s+/g, " ").trim()
-// The rows, and the other parts, of this panel only: a panel can hold nested panels.
-export const rows = (panel) => [
-  ...panel.querySelectorAll(":scope > .dp-body > .dp-table-wrapper > table > tbody > tr.dp-record"),
-]
-export const cells = (row) => [...row.querySelectorAll(":scope > td")].map(text)
-export const header = (panel) => panel.querySelector(":scope > .dp-header")
-export const footer = (panel) => panel.querySelector(":scope > .dp-body > .dp-footer")
-export const count = (panel) => text(footer(panel).querySelector(".dp-count"))
-export const button = (root, label) =>
-  [...root.querySelectorAll("button")].find((item) => text(item) === label)
-
-export async function click(panel, root, label) {
-  const found = button(root, label)
-  assert.ok(found, `no "${label}" button`)
-  found.click()
-  await settle(panel)
-}
-
-export function fill(form, name, value) {
-  const control = form.querySelector(`[name="${name}"]`)
-  assert.ok(control, `no "${name}" input`)
-  if (control.type === "checkbox") {
-    control.checked = value
-  } else {
-    control.value = value
-  }
-}
-
-/** Set the value of an input, and tell the page, as a browser does when the user leaves it. */
-export async function change(panel, control, value, type = "change") {
-  assert.ok(control, "no control to change")
-  if (control.type === "checkbox") {
-    control.checked = value
-  } else {
-    control.value = value
-  }
-  control.dispatchEvent(new Event(type, { bubbles: true }))
-  await settle(panel)
-}
-
-export async function submit(panel, form) {
-  assert.ok(form, "no form to submit")
-  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-  await settle(panel)
-}
 
 afterEach(() => {
   document.body.replaceChildren()

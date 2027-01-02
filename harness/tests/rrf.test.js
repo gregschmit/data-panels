@@ -1,0 +1,278 @@
+// Live tests against Rails REST Framework. Start them with `npm run test:rrf`.
+//
+// The application keeps its records through the run, so each test makes the records that it
+// changes, and the first tests only read.
+//
+// Do not give a DOM node to `assert.equal`: when it fails, Node takes a minute to print the node.
+
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  api,
+  button,
+  calls,
+  cells,
+  change,
+  click,
+  column,
+  count,
+  fill,
+  header,
+  last,
+  mount,
+  rows,
+  sent,
+  settle,
+  submit,
+  text,
+  type,
+} from "../support.js"
+
+const value = (panel, row, label) => cells(rows(panel)[row])[column(panel, label)]
+const alertText = (panel) => text(panel.querySelector(".dp-alert span"))
+const tags = (picker) => [...picker.querySelectorAll(".dp-tag > span")].map(text)
+
+// Make a user to work on, and give a panel that shows only that user.
+async function userPanel(login, config = {}, attributes = {}) {
+  const user = await api("/api/users", { method: "POST", body: { login, ...attributes } })
+  const panel = await mount(`/api/users?login=${login}`, config)
+  assert.equal(rows(panel).length, 1)
+
+  return { user, panel }
+}
+
+test("builds a panel from the API's description", async () => {
+  const panel = await mount("/api/users")
+
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.path}`),
+    ["OPTIONS /api/users", "GET /api/users"],
+  )
+  assert.equal(text(panel.querySelector(".dp-title")), "Users")
+  assert.equal(count(panel), "20 of 57 Total")
+  assert.equal(value(panel, 1, "Login"), "bob2")
+  assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
+  assert.equal(value(panel, 1, "Manager"), "alice1")
+  assert.equal(value(panel, 1, "Teams"), "Sales")
+
+  // The extra actions of the controller.
+  assert.ok(button(header(panel), "Ping"))
+  assert.ok(button(rows(panel)[1], "Promote"))
+})
+
+test("pages, sorts, searches and filters on the server", async () => {
+  const panel = await mount("/api/users", { filterFields: ["status", "is_admin"] })
+
+  await click(panel, panel, "2")
+  assert.equal(sent(), "GET /api/users?page=2")
+  assert.equal(value(panel, 0, "ID"), "21")
+
+  panel.querySelector("th[aria-sort] .dp-sort").click()
+  await settle(panel)
+  await click(panel, panel, "ID")
+  assert.match(sent(), /ordering=-id/)
+  assert.equal(value(panel, 0, "ID"), "57")
+
+  await type(panel, header(panel).querySelector(".dp-search"), "bob")
+  assert.match(sent(), /search=bob/)
+  assert.equal(count(panel), "7 of 7 Total")
+
+  await type(panel, header(panel).querySelector(".dp-search"), "")
+  await click(panel, header(panel), "Filter")
+  await change(panel, panel.querySelector(".dp-filters select"), "1")
+  assert.match(sent(), /status=online/)
+  assert.ok(rows(panel).length > 0)
+  assert.ok(rows(panel).every((row, i) => value(panel, i, "Status") === "Online"))
+})
+
+test("creates a record, and shows the validation errors of the server", async () => {
+  const panel = await mount("/api/users")
+
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  fill(form, "name", "No Login")
+  await submit(panel, form)
+  assert.equal(last("POST").status, 400)
+  assert.equal(text(form.querySelector(".dp-invalid-text")), "can't be blank")
+
+  fill(form, "login", "live-create")
+  fill(form, "age", "33")
+  await submit(panel, form)
+  assert.equal(last("POST").status, 201)
+  assert.deepEqual(last("POST").body, {
+    login: "live-create",
+    name: "No Login",
+    is_admin: false,
+    age: 33,
+  })
+  assert.ok(!panel.querySelector(".dp-new"))
+
+  const made = await api("/api/users?login=live-create")
+  assert.equal(made.results[0].age, 33)
+})
+
+test("updates a record with only the changed values, and deletes it", async () => {
+  const { user, panel } = await userPanel("live-update", {}, { name: "Before", age: 20 })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.equal(form.querySelector("[name=name]").value, "Before")
+  fill(form, "name", "After")
+  fill(form, "age", "-5")
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 400)
+  assert.match(text(form), /must be greater than or equal to 0/)
+
+  fill(form, "age", "20")
+  await submit(panel, form)
+  assert.equal(`${last("PATCH").method} ${last("PATCH").path}`, `PATCH /api/users/${user.id}`)
+  assert.deepEqual(last("PATCH").body, { name: "After" })
+  assert.equal(value(panel, 0, "Name"), "After")
+
+  await click(panel, rows(panel)[0], "Delete")
+  assert.equal(last("DELETE").path, `/api/users/${user.id}`)
+  assert.equal(rows(panel).length, 0)
+})
+
+test("runs the extra actions of the controller", async () => {
+  const { user, panel } = await userPanel("live-action")
+
+  await click(panel, header(panel), "Ping")
+  assert.equal(sent(), "GET /api/users/ping")
+  assert.equal(alertText(panel), "pong")
+
+  await click(panel, rows(panel)[0], "Promote")
+  assert.equal(last("POST").path, `/api/users/${user.id}/promote`)
+  assert.equal(alertText(panel), "live-action is now an admin.")
+  assert.equal((await api(`/api/users/${user.id}`)).is_admin, true)
+})
+
+test("chooses the records of a belongs-to and of a many-to-many association", async () => {
+  const { user, panel } = await userPanel("live-associations", {
+    fieldConfig: {
+      manager: { association: { src: "/api/users" } },
+      teams: { association: { src: "/api/teams" } },
+    },
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const manager = form.querySelector("select[name=manager]")
+  assert.ok([...manager.options].some((option) => text(option) === "carol3"))
+  manager.value = "3"
+
+  const teams = form.querySelector("[data-dp-set=teams]")
+  teams.querySelector(".dp-picker-search").click()
+  await settle(panel)
+  for (const name of ["Sales", "Design"]) {
+    button(teams, name).click()
+    await settle(panel)
+  }
+  assert.deepEqual(tags(teams), ["Sales", "Design"])
+
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { manager_id: 3, team_ids: [2, 4] })
+  assert.equal(value(panel, 0, "Manager"), "carol3")
+  assert.equal(value(panel, 0, "Teams"), "Sales, Design")
+
+  const saved = await api(`/api/users/${user.id}`)
+  assert.equal(saved.manager.login, "carol3")
+})
+
+test("shows the records of a has-many association in a nested panel", async () => {
+  // One panel filters a resource of the top level. The other uses a nested resource.
+  for (const association of [
+    { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" },
+    { kind: "hasMany", nestedSrc: "/api/users/{id}/emails", foreignKey: "user_id" },
+  ]) {
+    const login = `live-nested-${association.src ? "filter" : "resource"}`
+    const newest = () => calls.findLast((call) => call.method === "POST")
+    const { user, panel } = await userPanel(login, {
+      fieldConfig: { emails: { association: { ...association, panel: { recordTitle: "Email" } } } },
+    })
+
+    await click(panel, rows(panel)[0], "Show")
+    const nested = panel.querySelector(".dp-nested data-panel")
+    assert.equal(rows(nested).length, 0)
+
+    await click(nested, header(nested), "New")
+    const form = nested.querySelector(".dp-new form")
+    assert.ok(!form.querySelector("[name=user_id]"), "the owner is known")
+    fill(form, "email", `${login}@example.com`)
+    await submit(nested, form)
+    await settle(panel)
+
+    assert.equal(rows(nested).length, 1)
+    assert.equal(newest().path, association.src ?? `/api/users/${user.id}/emails`)
+    const emails = await api(`/api/emails?user_id=${user.id}`)
+    assert.deepEqual(
+      emails.results.map((email) => email.email),
+      [`${login}@example.com`],
+    )
+  }
+})
+
+test("makes, changes and removes the records of a subform with nested attributes", async () => {
+  const config = {
+    fieldConfig: {
+      emails: {
+        association: { input: "form", src: "/api/emails", foreignKey: "user_id", panel: false },
+      },
+    },
+  }
+  const { user, panel } = await userPanel("live-subform", config)
+  const items = (form) => [...form.querySelectorAll("[data-dp-sub=emails] > [data-dp-item]")]
+  const emails = async () =>
+    (await api(`/api/emails?user_id=${user.id}&ordering=id`)).results.map((email) => email.email)
+
+  // The schema gives the key of the nested attributes.
+  assert.deepEqual(panel.resource.fields.emails.association.nested, {
+    param: "emails_attributes",
+    destroyKey: "_destroy",
+    replace: false,
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  let form = panel.querySelector(".dp-edit form")
+  for (const address of ["one@example.com", "two@example.com"]) {
+    await click(panel, form, "Add Emails")
+    fill(items(form).at(-1), "email", address)
+  }
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 200)
+  assert.deepEqual(await emails(), ["one@example.com", "two@example.com"])
+
+  await click(panel, rows(panel)[0], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  assert.equal(items(form).length, 2, "the API sends the records of the subform")
+  fill(items(form)[0], "email", "first@example.com")
+  await click(panel, items(form)[1], "Remove")
+  await submit(panel, form)
+  assert.equal(last("PATCH").body.emails_attributes.length, 2)
+  assert.deepEqual(await emails(), ["first@example.com"])
+
+  // The server refuses an email with no address.
+  await click(panel, rows(panel)[0], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  await click(panel, form, "Add Emails")
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 400)
+  assert.match(text(form.querySelector("[data-dp-sub] .dp-invalid-text")), /can't be blank/)
+})
+
+test("shows and edits a resource that is one record", async () => {
+  const panel = await mount("/api/account", { inlineEdit: true })
+
+  assert.equal(text(panel.querySelector(".dp-title")), "Account")
+  assert.ok(!panel.querySelector("table"))
+
+  panel.querySelector(".dp-show [data-action=edit-name]").click()
+  await settle(panel)
+  const form = panel.querySelector("form.dp-inline")
+  fill(form, "name", "Alice Live")
+  await submit(panel, form)
+  assert.equal(`${last("PATCH").method} ${last("PATCH").path}`, "PATCH /api/account")
+  assert.deepEqual(last("PATCH").body, { name: "Alice Live" })
+  assert.equal((await api("/api/account")).name, "Alice Live")
+})

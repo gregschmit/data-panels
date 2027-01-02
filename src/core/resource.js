@@ -32,7 +32,8 @@
  * @property {object|null} create  The form lets the user make a new associated record. The
  *   object is the configuration of that form's panel.
  * @property {string|null} foreignKey  The field of the associated records that points back to
- *   this record. With `src`, it gives a nested panel: `src` filtered by this record.
+ *   this record. With `src`, it gives a nested panel: `src` filtered by this record. The forms of
+ *   a nested panel and of a subform do not ask for it.
  * @property {string|null} nestedSrc  The URL of a nested resource, such as
  *   `/api/users/{id}/emails`. Gives a nested panel.
  * @property {object|null} panel  The configuration of the nested panel in the detail view, or
@@ -694,7 +695,12 @@ export function nestedConfig(resource, field, record) {
   const given = association.panel
   // A nested resource is under the record's URL. Else the panel filters a top-level resource.
   const base = association.nestedSrc
-    ? { src: association.nestedSrc, singular: association.many ? null : true }
+    ? {
+        src: association.nestedSrc,
+        singular: association.many ? null : true,
+        // The URL names the owner already. With the key, the form does not ask for it.
+        createValues: association.foreignKey ? { [association.foreignKey]: pk } : {},
+      }
     : {
         src: association.src,
         query: { [association.foreignKey]: pk },
