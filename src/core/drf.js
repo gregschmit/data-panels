@@ -27,6 +27,10 @@ export function isDRFMetadata(doc) {
 function metadataField(info) {
   const field = { type: TYPES[info.type] || "string" }
 
+  // A phone shows the keyboard for an address, and the browser checks the value.
+  if (info.type === "email" || info.type === "url") {
+    field.inputOptions = { type: info.type }
+  }
   if (info.label) field.label = info.label
   if (info.read_only) field.readonly = true
   if (info.required) field.required = true

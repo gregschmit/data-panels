@@ -112,7 +112,9 @@ test("describes a resource in a document for a whole API", () => {
             price: { type: "string", format: "decimal" },
             released_at: { type: ["string", "null"], format: "date-time" },
             size: { enum: ["S", "M"] },
-            secret: { type: "string", writeOnly: true },
+            secret: { type: "string", format: "password", writeOnly: true },
+            contact: { type: "string", format: "email" },
+            site: { type: ["string", "null"], format: "uri" },
           },
         },
       },
@@ -130,7 +132,15 @@ test("describes a resource in a document for a whole API", () => {
     delete: false,
   })
   assert.equal(schema.updateMethod, "PUT")
-  assert.deepEqual(Object.keys(schema.fields), ["sku", "price", "released_at", "size", "secret"])
+  assert.deepEqual(Object.keys(schema.fields), [
+    "sku",
+    "price",
+    "released_at",
+    "size",
+    "secret",
+    "contact",
+    "site",
+  ])
   assert.equal(schema.fields.price.type, "decimal")
   assert.equal(schema.fields.released_at.type, "datetime")
   assert.deepEqual(schema.fields.size.options, [
@@ -138,6 +148,14 @@ test("describes a resource in a document for a whole API", () => {
     { value: "M", label: "M" },
   ])
   assert.equal(schema.fields.secret.writeOnly, true)
+  // The format of a text gives the type of its input.
+  assert.deepEqual(schema.fields.secret.inputOptions, {
+    type: "password",
+    autocomplete: "new-password",
+  })
+  assert.deepEqual(schema.fields.contact.inputOptions, { type: "email" })
+  assert.deepEqual(schema.fields.site.inputOptions, { type: "url" })
+  assert.equal(schema.fields.price.inputOptions, undefined)
 
   // The list response is a page: the record schema is inside it.
   delete doc.paths["/api/products/{sku}/"]

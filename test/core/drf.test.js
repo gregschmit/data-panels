@@ -33,6 +33,8 @@ const metadata = {
         choices: [{ value: 1, display_name: "Monday" }],
       },
       manager: { type: "field", required: false, read_only: false, label: "Manager" },
+      contact: { type: "email", required: false, read_only: false, label: "Contact" },
+      site: { type: "url", required: false, read_only: false, label: "Site" },
     },
   },
 }
@@ -54,6 +56,13 @@ test("describes a resource from the metadata of Django REST Framework", () => {
   assert.equal(schema.fields.days.type, "array")
   assert.equal(schema.fields.days.multiple, true)
   assert.equal(schema.fields.manager.type, "string")
+  // An address is text, with an input for it.
+  assert.deepEqual(schema.fields.contact, {
+    type: "string",
+    inputOptions: { type: "email" },
+    label: "Contact",
+  })
+  assert.deepEqual(schema.fields.site.inputOptions, { type: "url" })
 })
 
 test("gives no schema when the metadata names no fields", () => {

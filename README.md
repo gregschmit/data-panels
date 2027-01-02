@@ -177,6 +177,10 @@ The panel warns in the console about an option that it does not know.
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
 
+A text that the API describes as an email address, a URL or a password gets an input of that type:
+a phone shows the keyboard for it, and a password does not show. For an API with no description,
+say it with `inputOptions`: `{ type: "password", autocomplete: "new-password" }`.
+
 ### Search, filters and order
 
 The panel asks the server by default: `?search=ali&status=online&ordering=-age&page=2`. Change the

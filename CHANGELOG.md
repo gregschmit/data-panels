@@ -23,6 +23,7 @@ The first version for use. Version 0.0.1 only held the name on npm.
   that the API takes only as nested records, with fields that the API names, gets a subform by
   itself.
 - Edit one field at a time in the detail view (`inlineEdit`).
+- Inputs for an email address, a URL and a password, when the API describes a text as one.
 - Load the record for Show and Edit when the list leaves fields out (`fetchRecord`).
 - Live updates over a WebSocket or server-sent events (`live`), and a load at an interval
   (`autoRefreshSeconds`). The user can pause both.

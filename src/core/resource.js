@@ -591,7 +591,10 @@ export function buildResource(config, schema = null, sample = null) {
       default: fromConfig.default ?? fromSchema.default,
       serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,
-      inputOptions: fromConfig.inputOptions ?? null,
+      inputOptions:
+        fromSchema.inputOptions || fromConfig.inputOptions
+          ? { ...fromSchema.inputOptions, ...fromConfig.inputOptions }
+          : null,
       filter: fieldFilter(name, type, options, fromConfig, config, schema, association),
       filterParam: fromConfig.filterParam ?? null,
       displayFields: fromConfig.displayFields ?? fromSchema.displayFields ?? null,

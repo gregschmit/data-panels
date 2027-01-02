@@ -26,6 +26,7 @@ import { humanize, INFLECTIONS } from "./format.js"
  * @property {Option[]} [options]
  * @property {boolean} [multiple]  The value is a list of options.
  * @property {*} [default]
+ * @property {Record<string, *>} [inputOptions]  Attributes for the form input, such as its type.
  * @property {string[]} [displayFields]  For an association: the sub-fields that identify a record.
  * @property {SchemaAssociation} [association]
  */
@@ -98,6 +99,15 @@ const FIELD_TYPES = new Set([
 ])
 
 const STRING_FORMATS = { date: "date", "date-time": "datetime", time: "time", decimal: "decimal" }
+
+// The input of a form for a text with one of these formats. A phone shows the keyboard for it,
+// the browser checks the value, and a password does not show.
+const INPUT_OPTIONS = {
+  email: { type: "email" },
+  uri: { type: "url" },
+  url: { type: "url" },
+  password: { type: "password", autocomplete: "new-password" },
+}
 
 export function isOpenAPI(doc) {
   return Boolean(doc && typeof doc === "object" && doc.openapi && doc.paths)
@@ -268,6 +278,9 @@ function schemaField(doc, name, rawProperty, required) {
 
   const options = fieldOptions(doc, property)
   if (options) field.options = options
+  if (field.type === "string" && !options && INPUT_OPTIONS[property.format]) {
+    field.inputOptions = { ...INPUT_OPTIONS[property.format] }
+  }
 
   // A list of options, such as a multiple choice.
   if (field.type === "array" && !options) {

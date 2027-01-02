@@ -197,6 +197,7 @@ test("gives each form the fields that its write takes", () => {
   }
   const fieldConfig = { note: { type: "virtual" } }
   const resource = buildResource(mergeConfig({ src: "/a", fieldConfig }), schema)
+  assert.equal(resource.fields.name.inputOptions, null)
 
   assert.deepEqual(resource.createFields, ["name", "invite", "note"])
   assert.deepEqual(resource.updateFields, ["name", "note"])
@@ -624,4 +625,24 @@ test("gives a subform to an association that the API takes only as nested record
   ]
   assert.equal(input({ form: { fieldConfig: { number: {} } } }).input, "list")
   assert.equal(input({ form: { createFields: ["number"] } }).input, "form")
+})
+
+test("gives an input the attributes of the schema, and then those of the page", () => {
+  const schema = {
+    fields: {
+      id: { type: "integer" },
+      secret: { type: "string", inputOptions: { type: "password", autocomplete: "new-password" } },
+      contact: { type: "string", inputOptions: { type: "email" } },
+    },
+  }
+  const fieldConfig = { secret: { inputOptions: { minlength: 12, autocomplete: "off" } } }
+  const { fields } = buildResource(mergeConfig({ src: "/a", fieldConfig }), schema)
+
+  assert.deepEqual(fields.secret.inputOptions, {
+    type: "password",
+    autocomplete: "off",
+    minlength: 12,
+  })
+  assert.deepEqual(fields.contact.inputOptions, { type: "email" })
+  assert.equal(fields.id.inputOptions, null)
 })
