@@ -183,6 +183,7 @@ panel and for the panels that it makes.
 | `listFields`, `showFields`, `createFields`, `updateFields`     | `fields`                        | The fields of each view. A form list can hold groups: `["login", { Contact: ["email"] }]`.                                                                                                 |
 | `renderers`                                                    |                                 | Renderers by field type: `{ boolean: (value, context) => … }`.                                                                                                                             |
 | `editors`                                                      |                                 | Editors of other projects by field type, in place of the input of the panel: `{ html: "trix" }` (see Rich text, below).                                                                    |
+| `markdown`                                                     | markdown-it of the page         | The parser of Markdown: a parser of markdown-it, or a function that gives the HTML of a text. `false`: Markdown is text (see Rich text, below).                                            |
 | `canShow`, `canCreate`, `canUpdate`, `canDelete`, `canRefresh` | `true`                          | Set to `false` to remove an action that the API has.                                                                                                                                       |
 | `actionPermissionField`                                        | `"can_$action?"`                | A record refuses an action with `false` in this field, e.g. `"can_update?": false`.                                                                                                        |
 | `collectionActions`, `memberActions`                           |                                 | Your own actions (see below).                                                                                                                                                              |
@@ -241,7 +242,6 @@ panel and for the panels that it makes.
 | `render`, `renderShow`                      | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                                                                       |
 | `renderInput`                               | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.                                               |
 | `editor`                                    | An editor of another project for the text of this field: a name of `editors`, a function, or `false` for the input of the panel (see Rich text, below).                                                   |
-| `visual`                                    | For rich text in the editor of the panel: `false` for no visual mode, `"first"` to open the form in it (see The editor of the panel, below).                                                              |
 | `inlineEdit`, `inlinePencil`, `inlineModal` | The answer of this field to the option of the panel with the same name: `false` keeps one field out, and a value turns one field on.                                                                      |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
@@ -846,7 +846,7 @@ drf-spectacular describes a file as a URL, unless its
 
 A field of the type `markdown` or `html` holds text with marks. The table shows its first words,
 with no marks. The detail view shows the text as the marks say: headings, lists, links, tables.
-The form has an editor for it.
+The form has a text box for the text as the API keeps it, with a **Preview** button.
 
 The panel knows such a field from an OpenAPI document: a string with `format: "markdown"` or
 `format: "html"`, a string with `contentMediaType: "text/markdown"` or `"text/html"`, and a text
@@ -860,103 +860,62 @@ panel.config = {
 }
 ```
 
-The text of an API is never put in the page as it came:
+#### The parser of Markdown
 
-- **Markdown.** The panel reads Markdown itself: headings, paragraphs, emphasis, strikethrough,
-  code, lists (also nested, and with tasks), quotes, rules, tables, links, images and bare
-  addresses. HTML in Markdown shows as text. The panel does not read code blocks that are only
-  indented (use a fence), and links by reference (`[text][ref]`).
-- **HTML.** The panel keeps the elements and the attributes of rich text, and leaves out the
-  others: scripts, handlers, styles, frames, forms, and addresses that run a script. An element
-  that it does not know, such as the attachment of Action Text, gives its content.
+The package has no parser of Markdown, and does not depend on one. A page that has loaded
+[markdown-it](https://github.com/markdown-it/markdown-it) with its script needs nothing more: the
+panel finds `markdownit`, and makes a parser with the settings of markdown-it.
+
+A page with a bundler, or with settings or a parser of its own, gives the parser with the
+`markdown` option. It takes a parser of markdown-it, another thing with a `render(text)`
+function, or a function that gives the HTML of a text:
+
+```js
+import markdownit from "markdown-it"
+import { defaults } from "data-panels"
+
+// For each panel of the page.
+defaults.markdown = markdownit({ linkify: true })
+
+// For one panel, with another library.
+panel.config = { src: "/api/articles", markdown: (text) => marked.parse(text) }
+```
+
+With no parser, and with `markdown: false`, Markdown is text: the table and the detail view
+show it as it is, and the form has a plain text box. HTML needs no parser.
+
+#### What the page shows
+
+The text of an API is never put in the page as it came, and neither is the HTML that a parser
+makes. The panel keeps the elements and the attributes of rich text, and leaves out the others:
+scripts, handlers, styles, frames, forms, and addresses that run a script. An element that it
+does not know, such as the attachment of Action Text, gives its content.
 
 An address with a scheme must be `http:`, `https:`, `mailto:` or `tel:` for a link, and `http:` or
 `https:` for an image. A link does not give the page that it opens a way back to this one.
 
-The package has the two functions for your own renderers. `markdownToHtml(text)` gives HTML as
-text, and `cleanHtml(html)` gives a `DocumentFragment` that is safe to put in the page:
+`cleanHtml(html)` does this work for your own renderers. It gives a `DocumentFragment` that is
+safe to put in the page:
 
 ```js
-import { cleanHtml, markdownToHtml } from "data-panels"
+import { cleanHtml } from "data-panels"
 
 panel.config = {
-  fieldConfig: { summary: { render: (record) => cleanHtml(markdownToHtml(record.summary)) } },
+  fieldConfig: { summary: { render: (record) => cleanHtml(parser.render(record.summary)) } },
 }
 ```
 
-#### The editor of the panel
+#### The text box and its preview
 
-The editor opens with the text as the API keeps it, Markdown or HTML. In this mode it changes
-nothing that the user did not change: an attachment of Action Text stays as it was. It has:
+The input of a rich text is a text box with letters of one width, which holds the Markdown or the
+HTML as the API keeps it. **Preview** shows the text as the detail view will show it, and the
+same button goes back to the text box. The panel changes nothing in the text.
 
-- A bar of buttons that put the marks around the selection, or take them away: bold, italic,
-  heading, link, bulleted list, numbered list, quote and code. The arrow keys go from button to
-  button.
-- The keys Ctrl+B, Ctrl+I and Ctrl+K (Cmd on a Mac) for bold, italic and link. The undo of the
-  browser works.
-- In Markdown, the Enter key starts the next item of a list. An item with no text ends the list.
-- **Visual**, which shows the text as the detail view shows it. The user changes the text there.
+The panel has no buttons that write the marks, and no editor that shows the text as the reader
+sees it. For those, use an editor of another project (see below).
 
-In the visual mode the buttons and the keys of the bar do the same work on the text that the user
-sees. The link button opens a row for the address: the name of a site (`example.com/a`) gets
-`https://`, `localhost` and an address of four numbers (`127.0.0.1:3000`) get `http://`, and a
-path (`docs/intro`) or the name of a file (`intro.html`, `report.pdf`) stays a page of this
-site. Enter in a block of code makes a new line, and Enter in an empty line at its end leaves
-the block (Shift+Enter makes a line there too). The user can set the box of a task.
-
-What the user pastes from another page goes in with its headings, lists, links, bold and italic,
-and without its look and its scripts. In a block of code it goes in as text, with its lines. In
-a code and in the cell of a table of a Markdown text it goes in as one line of text, because
-Markdown has no blocks there.
-
-The panel writes the text of the field from what the user made. It takes care of the text that
-was there:
-
-- In Markdown, a block that the user did not change (a paragraph, a list, a table) stays as it is
-  written, each character of it. A block that the user changed is written again, in one style:
-  `**bold**`, `_italic_`, `-` for a list. So is a block beside it, when the two would read as
-  one with their own marks.
-- The panel reads the Markdown that it writes, and compares. Text that Markdown would take for a
-  mark gets a backslash. Other text stays as the user wrote it, also text that the panel shows as
-  text and another reader of Markdown takes for HTML.
-- HTML is written with the elements and the attributes of rich text only, as the detail view
-  shows them. A change writes all of the text again. With no change, or with each change taken
-  back, the text stays as it was.
-- A text that the mode cannot keep opens there with a note, and does not change. That is HTML
-  with something that the detail view does not show (an attachment of Action Text, a class, a
-  style, a comment, an `id`, a `span`), and Markdown with a block that shows nothing (a heading
-  with no text). The user changes such a text as text.
-- A text box that the page locks (`readonly`, `disabled`) shows its text, and no button changes
-  it. The view of one that is `disabled` takes no focus, as the text box takes none, and its
-  links are no stops of the Tab key.
-
-The visual mode is the editor of the browser (`contenteditable`), with no library. Its limits:
-
-- It has no buttons for tables and images (change them as text), and the bar does not show which
-  marks the text at the cursor has.
-- Markdown has no marks in code and no blocks in the cell of a table, so the bar does nothing
-  there for a Markdown text. That is also so for a selection with a part of a block of code in
-  it: to make all of a text with such a block bold, select the parts around the block. The list
-  buttons do nothing for an item of a list that is in another list.
-- Ctrl+Z takes back what the browser did: the text that the user wrote, and the work of the bar.
-  Four changes are the work of the panel, and Ctrl+Z does not take them back: a code that the
-  button makes text again, the paragraph after a block of code, a quote taken from around a list,
-  and the box of a task that goes away with its item. To take a quote or a list away can be two
-  steps of Ctrl+Z.
-
-`visual` on a field sets the mode:
-
-```js
-fieldConfig: {
-  // The form opens with the text as the reader sees it.
-  body: { visual: "first" },
-  // No visual mode: the user changes the text as text, and a Preview button shows the result.
-  notes: { visual: false },
-}
-```
-
-With `inlineEdit`, a rich text opens in a dialog, because a cell of the table has no room for an
-editor. `inlineModal: false` on the field keeps it in the cell.
+With `inlineEdit`, a rich text opens in a dialog, because a cell of the table has no room for it.
+`inlineModal: false` on the field keeps it in the cell.
 
 #### Editors of other projects
 

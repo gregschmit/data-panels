@@ -16,20 +16,15 @@
   form shows the images that the user chose, below the input. `preview: false` of a field
   leaves the link only.
 - A field of the type `markdown` or `html` holds rich text. The table shows its first words,
-  and the detail view shows the text with its marks. The panel reads Markdown itself, and it
-  cleans the HTML of an API before it shows it: no script, no handler, no address that runs a
-  script. The panel knows such a field from `format` or `contentMediaType` of an OpenAPI
-  document, and from a text of Action Text that Rails REST Framework describes. The package
-  exports `markdownToHtml` and `cleanHtml`.
-- The form has an editor for rich text, with no dependency: the text as the API keeps it, a bar
-  of buttons for the marks, the keys of bold, italic and link, and lists that go on at the
-  Enter key. With `inlineEdit`, a rich text opens in a dialog.
-- The editor has a visual mode, where the user changes the text as the reader sees it. The
-  panel writes the Markdown or the HTML of the result. In Markdown, a block that the user did
-  not change stays as it is written, each character of it. A text that the mode cannot keep,
-  such as HTML with an attachment of Action Text, shows there and does not change.
-  `visual: "first"` of a field opens the form in this mode, and `visual: false` gives the
-  editor a preview in its place.
+  and the detail view shows the text with its marks. The panel cleans the HTML before it shows
+  it: no script, no handler, no address that runs a script. The panel knows such a field from
+  `format` or `contentMediaType` of an OpenAPI document, and from a text of Action Text that
+  Rails REST Framework describes. The package exports `cleanHtml`.
+- The package has no parser of Markdown. The panel uses markdown-it when the page has loaded
+  it, and the `markdown` option gives another parser, or the settings of the page. With no
+  parser, Markdown is text.
+- The form has a text box for rich text, with the text as the API keeps it and a Preview
+  button. With `inlineEdit`, a rich text opens in a dialog.
 - `editors` and `editor` of a field put an editor that the page has loaded in the form, in
   place of the input of the panel: `"trix"`, `"lexxy"`, `"tinymce"`, `"quill"`, `"codemirror"`,
   `lexical(…)`, or a function of your own. The package brings none of these editors. The
