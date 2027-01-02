@@ -250,9 +250,10 @@ export const DEFAULTS = {
    */
   pkField: null,
   /**
-   * The name of the panel. Default: from the API, else from the last part of `src`.
+   * The name of the panel. Default: from the API, else from the last part of `src`. False, or a
+   * blank text: the panel has no name above it.
    *
-   * @type {string|null}
+   * @type {string|false|null}
    */
   title: null,
   /**
@@ -1067,10 +1068,12 @@ export function buildResource(config, schema = null, sample = null) {
     baseQuery: [...new URLSearchParams(queryString)],
     pkField,
     title:
-      config.title ??
-      schema?.title ??
-      (humanize(path.split("/").findLast(Boolean) ?? "", inflections) ||
-        phrase(config.words, "records")),
+      config.title === false
+        ? ""
+        : (config.title ??
+          schema?.title ??
+          (humanize(path.split("/").findLast(Boolean) ?? "", inflections) ||
+            phrase(config.words, "records"))),
     recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
     description: (config.description ?? schema?.description) || null,
     locale: validLocale(config.locale),

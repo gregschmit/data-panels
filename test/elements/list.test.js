@@ -1534,29 +1534,65 @@ async function sized(t, width, config) {
   return { panel, resize, observers }
 }
 
-test("has the search box after the buttons of a narrow panel, where it shows", async (t) => {
+test("keeps the search box before the buttons at every width, with what the user typed", async (t) => {
   const { panel, resize } = await sized(t, 1200, {})
   const order = () =>
     [...header(panel).querySelectorAll(".dp-search, .dp-buttons")].map((node) => node.className)
   assert.deepEqual(order(), ["dp-search", "dp-buttons"])
 
-  // The user is in the search box when the panel gets narrow.
+  // The user is in the search box when the panel gets narrow. The box shows above the buttons
+  // there, so it is the same box at the same place in the document.
   const search = header(panel).querySelector(".dp-search")
   await change(panel, search, "bob", "input")
   search.focus()
   search.setSelectionRange(1, 2)
   await resize(400)
   assert.ok(panel.classList.contains("dp-compact"))
-  assert.deepEqual(order(), ["dp-buttons", "dp-search"])
-  const moved = header(panel).querySelector(".dp-search")
-  assert.ok(moved !== search)
-  assert.equal(moved.value, "bob")
-  assert.ok(panel.ownerDocument.activeElement === moved)
-  assert.deepEqual([moved.selectionStart, moved.selectionEnd], [1, 2])
+  assert.deepEqual(order(), ["dp-search", "dp-buttons"])
+  assert.ok(header(panel).querySelector(".dp-search") === search)
+  assert.equal(search.value, "bob")
+  assert.ok(panel.ownerDocument.activeElement === search)
+  assert.deepEqual([search.selectionStart, search.selectionEnd], [1, 2])
 
   await resize(1200)
   assert.deepEqual(order(), ["dp-search", "dp-buttons"])
-  assert.equal(header(panel).querySelector(".dp-search").value, "bob")
+  assert.ok(header(panel).querySelector(".dp-search") === search)
+})
+
+test("puts the search box at the start of a header that has no title and no description", async () => {
+  const parts = (panel) => [...header(panel).children].map((node) => node.className)
+  const toolbar = (panel) =>
+    [...header(panel).querySelector(".dp-toolbar").children].map((node) => node.className)
+
+  const named = await mount("/api/users")
+  assert.equal(header(named).classList.contains("dp-untitled"), false)
+  assert.deepEqual(parts(named), ["dp-heading", "dp-toolbar"])
+  assert.deepEqual(toolbar(named), ["dp-search", "dp-buttons"])
+
+  // A blank text and a false both take the title away.
+  for (const title of ["", false]) {
+    const panel = await mount("/api/users", { title, description: false })
+    assert.equal(header(panel).classList.contains("dp-untitled"), true)
+    assert.deepEqual(parts(panel), ["dp-toolbar"])
+    // The sign of a load has a place of its own, between the box and the buttons.
+    assert.deepEqual(toolbar(panel), ["dp-search", "dp-title dp-busy", "dp-buttons"])
+    assert.equal(text(header(panel).querySelector(".dp-busy")), "")
+  }
+
+  // A description alone keeps the heading.
+  const described = await mount("/api/users", { title: "" })
+  assert.equal(header(described).classList.contains("dp-untitled"), false)
+
+  // The sign of a load in progress still shows.
+  const panel = await mount("/api/users", { title: "", description: false })
+  const release = hold((call) => call.method === "GET")
+  panel.refresh()
+  await tick(panel)
+  assert.ok(header(panel).querySelector(".dp-busy .dp-spinner"))
+  release()
+  mock.gate = null
+  await settle(panel)
+  assert.ok(header(panel).querySelector(".dp-busy .dp-spinner") === null)
 })
 
 test("leaves out the columns that the page names when the panel is too narrow for them", async (t) => {

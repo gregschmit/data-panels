@@ -11,6 +11,10 @@
 - A field can have its own `inlineEdit`, `inlinePencil` and `inlineModal` in `fieldConfig`.
 - `searchWidth` gives the search box another width, and so does `--dp-search-width` in the
   theme.
+- `title: false` gives a panel with no heading. With no description either, the search box is
+  at the start of the header, and the buttons stay at its end.
+- In a narrow panel, the search box is above the buttons, and the buttons are just above the
+  records.
 - The button that opens the filters is named "Filters". The tables of words for the other
   languages name it with their word for the filters too.
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the

@@ -257,6 +257,15 @@ const CSS = `
     gap: 0.1em;
     margin-inline-start: auto;
   }
+  /* With no title and no description, the search box is at the start of the header, and the
+     buttons stay at its end. The sign of a load in progress is beside the box. */
+  data-panel .dp-untitled > .dp-toolbar {
+    flex: 1 1 auto;
+    margin-inline-start: 0;
+  }
+  data-panel .dp-untitled .dp-busy {
+    margin-inline-end: auto;
+  }
   /* The buttons are a group of their own only in a narrow panel (see below). */
   data-panel .dp-buttons {
     display: contents;
@@ -1116,9 +1125,9 @@ const CSS = `
       clip-path: inset(50%);
       white-space: nowrap;
     }
-    /* The buttons stay beside the title when they have room there. The search box has a row
-       as wide as the panel, below them. It is after them in the document too; the order is
-       for the moment before the panel moves it there. */
+    /* The search box has a row as wide as the panel, below the title. The buttons are below
+       it, just above the records. With no search box, they stay beside the title when they
+       have room there. */
     :scope .dp-toolbar {
       display: contents;
     }
@@ -1132,9 +1141,8 @@ const CSS = `
     }
     :scope .dp-search {
       flex: 1 1 100%;
-      order: 1;
       width: 100%;
-      margin: 0.2em 0 0;
+      margin: 0;
     }
     /* The table scrolls sideways: each column keeps the width of its values, up to a limit. */
     :scope td[data-label] {
