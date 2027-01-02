@@ -519,3 +519,20 @@ test("gives the words of a resource to the resources of its fields", () => {
     ["SKU Id", "URL"],
   )
 })
+
+test("pages by an offset when the API lists that parameter and no page", () => {
+  const fields = { id: { type: "integer" } }
+  const params = (queryParams, config = {}) =>
+    buildResource(mergeConfig({ src: "/a", ...config }), { fields, queryParams }).pagination.params
+
+  assert.deepEqual(params(["limit", "offset", "ordering"]), {
+    page: "page",
+    pageSize: "limit",
+    offset: "offset",
+  })
+  assert.equal(params(["page", "page_size"]).offset, null)
+  assert.equal(params(["page", "offset"]).offset, null, "a page number comes first")
+  assert.equal(params(["offset", "page_size"]).pageSize, "page_size")
+  const own = params(["limit", "offset"], { pagination: { params: { offset: "skip" } } })
+  assert.deepEqual(own, { page: "page", pageSize: "page_size", offset: "skip" })
+})

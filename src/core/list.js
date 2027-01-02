@@ -62,6 +62,8 @@ export function cycleSort(keys, field) {
  * @property {Record<string, string>} [filters]  What the user put into each filter input, by
  *   field name.
  * @property {number|null} [seenPageSize]  The size of a full page in an earlier response.
+ * @property {number} [offset]  For an API that pages by an offset: the place of the first
+ *   record, when the sizes of the pages before do not give it.
  */
 
 /**
@@ -212,13 +214,18 @@ export function listQuery(resource, state) {
       ? Object.entries(resource.sortParam(state.sort) || {})
       : [[resource.sortParam, formatSort(state.sort)]]
 
+  // An API that pages by an offset gets the place of the first record of the page.
+  const size = state.pageSize ?? state.seenPageSize
+  const offset = state.offset ?? (size ? ((state.page || 1) - 1) * size : 0)
+  const place = params.offset ? [params.offset, offset || null] : [params.page, state.page]
+
   const own = resource.clientSide
     ? []
     : [
         ...sort,
         [resource.searchParam, resource.searchable ? state.search : ""],
         ...filters,
-        [params.page, state.page],
+        place,
         [params.pageSize, state.pageSize],
       ]
 

@@ -43,8 +43,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Ship tables of words for some languages. The page can give its own with `words`.
 - [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
       English words, and it mirrors. Check it with the words of such a language.
-- [ ] Pages by offset and by cursor: follow the `next` link of the API. Today the panel asks
-      for a page by its number, in the list and in the export.
+- [ ] Pages by a cursor: follow the `next` link of the API. Today the panel asks for a page by
+      its number or by its offset, in the list and in the export.
 - [ ] File inputs (attachments), and an editor for rich text.
 - [ ] Delete several records in one request, for an API that can.
 - [ ] A subform inside a subform. Today a subform has one level.

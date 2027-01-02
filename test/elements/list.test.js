@@ -921,3 +921,54 @@ test("shows the reason when an option of the page stops a request", async () => 
   assert.equal(text(panel.querySelector(".dp-alert-error span")), "No token")
   assert.equal(header(panel).querySelector(".dp-spinner"), null)
 })
+
+test("pages by an offset for an API that takes one", async (t) => {
+  const files = downloads(t)
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    canExport: true,
+    fields: ["id", "login"],
+    pagination: { params: { offset: "offset", pageSize: "limit" }, pageSize: [10, 20] },
+  })
+  assert.equal(sent(), "GET /api/drf/users/?limit=10")
+
+  await click(panel, footer(panel), "2")
+  assert.equal(sent(), "GET /api/drf/users/?offset=10&limit=10")
+  assert.equal(cells(rows(panel)[0])[0], "11")
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
+  assert.equal(count(panel), "10 of 57 Total")
+
+  await change(panel, panel.querySelector(".dp-page-size select"), "20")
+  assert.equal(sent(), "GET /api/drf/users/?limit=20")
+  assert.equal(rows(panel).length, 20)
+
+  mock.calls.length = 0
+  await click(panel, header(panel), "Export")
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    [
+      "/api/drf/users/?limit=20",
+      "/api/drf/users/?offset=20&limit=20",
+      "/api/drf/users/?offset=40&limit=20",
+    ],
+  )
+  assert.equal((await exported(files[0])).length, 57)
+})
+
+test("pages by an offset with the size of the pages that the API chose", async () => {
+  const config = { schema: false, fields: ["id"], pagination: { params: { offset: "offset" } } }
+  const panel = await mount("/api/drf/users/", config)
+
+  await click(panel, footer(panel), "2")
+  assert.equal(sent(), "GET /api/drf/users/?offset=10")
+  assert.equal(cells(rows(panel)[0])[0], "11")
+
+  // In the browser, the panel asks for each page from the place where the last one ended.
+  panel.remove()
+  const local = await mount("/api/drf/users/", { ...config, clientSide: true })
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    ["", 10, 20, 30, 40, 50].map((place) => `/api/drf/users/${place && `?offset=${place}`}`),
+  )
+  assert.equal(count(local), "57 Total")
+})

@@ -256,6 +256,24 @@ function rrfPage(list, params) {
 
 // A page in the format of Django REST Framework.
 function drfPage(list, url) {
+  // Its `LimitOffsetPagination` takes the place of the first record in place of a page.
+  if (url.searchParams.has("limit") || url.searchParams.has("offset")) {
+    const limit = Math.min(Number(url.searchParams.get("limit")) || 10, 50)
+    const offset = Math.max(Number(url.searchParams.get("offset")) || 0, 0)
+    const link = (place) => {
+      const other = new URL(url)
+      other.searchParams.set("offset", place)
+      return other.toString()
+    }
+
+    return {
+      count: list.length,
+      next: offset + limit < list.length ? link(offset + limit) : null,
+      previous: offset > 0 ? link(Math.max(offset - limit, 0)) : null,
+      results: list.slice(offset, offset + limit),
+    }
+  }
+
   const pageSize = Number(url.searchParams.get("page_size")) || 10
   const page = Math.max(Number(url.searchParams.get("page")) || 1, 1)
   const link = (number) => {

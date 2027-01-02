@@ -854,8 +854,9 @@ export class DataPanel extends LitElement {
 
     if (resource.clientSide) {
       // The page of the state is that of the list in the browser: the API gets its own pages.
-      const { page } = resource.pagination.params
-      const queryOf = (number) => (number === 1 ? query : [...query, [page, number]])
+      const { page, offset } = resource.pagination.params
+      const queryOf = (number, received) =>
+        number === 1 ? query : [...query, offset ? [offset, received] : [page, number]]
       const list = await this._loadPages(resource, queryOf, stale)
 
       return "records" in list ? { ...list, page: null } : list
@@ -869,7 +870,8 @@ export class DataPanel extends LitElement {
    * Ask the API for every page of a list.
    *
    * @param {import("../core/resource.js").Resource} resource
-   * @param {(number: number) => Array<[string, *]>} queryOf  The query of a page.
+   * @param {(number: number, received: number) => Array<[string, *]>} queryOf  The query of a
+   *   page, from its number and from the count of the records that came before it.
    * @param {() => boolean} stale  True when nobody waits for the list any more.
    * @returns {Promise<{records: object[], partial?: boolean, changed?: boolean}
    *   | {record: object} | {error: string}>}  `partial`: the list has more pages than the panel
@@ -888,7 +890,7 @@ export class DataPanel extends LitElement {
     for (let number = 1; number <= MAX_PAGES; number++) {
       let query
       try {
-        query = queryOf(number)
+        query = queryOf(number, received)
       } catch (error) {
         return { error: error?.message || String(error) }
       }
@@ -966,7 +968,8 @@ export class DataPanel extends LitElement {
     // The largest page that the panel offers, for the fewest requests.
     const sizes = resource.pagination.pageSize
     const pageSize = sizes.length ? Math.max(...sizes) : null
-    const queryOf = (number) => listQuery(resource, { ...state, page: number, pageSize })
+    const queryOf = (number, offset) =>
+      listQuery(resource, { ...state, page: number, pageSize, offset })
 
     return this._loadPages(resource, queryOf, stale)
   }

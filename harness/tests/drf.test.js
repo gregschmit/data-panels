@@ -131,6 +131,29 @@ test("pages, sorts, searches and filters on the server", async () => {
   assert.ok(ages.length > 0 && ages.every((age) => age >= 30 && age <= 40), String(ages))
 })
 
+test("pages by an offset when the document of the API lists one", async () => {
+  const panel = await mount("/api/offset-users/", {
+    schema: SCHEMA,
+    pagination: { pageSize: [10, 20] },
+  })
+
+  assert.deepEqual(panel.resource.pagination.params, {
+    page: "page",
+    pageSize: "limit",
+    offset: "offset",
+  })
+  assert.equal(sent(), "GET /api/offset-users/?limit=10")
+  assert.equal(count(panel), "10 of 57 Total")
+
+  await click(panel, panel, "2")
+  assert.equal(sent(), "GET /api/offset-users/?offset=10&limit=10")
+  assert.equal(value(panel, 0, "ID"), "11")
+
+  await click(panel, panel, "6")
+  assert.equal(sent(), "GET /api/offset-users/?offset=50&limit=10")
+  assert.equal(rows(panel).length, 7)
+})
+
 test("works from the configuration only, without a question to the API", async () => {
   const panel = await mount("/api/users/", {
     schema: false,
@@ -314,10 +337,18 @@ test("filters by a record of an association", async () => {
   panel.querySelector("[data-filter=teams] [data-action=remove-filter]").click()
   await settle(panel)
 
-  // The users do not fit on one page, so the filter takes the key of one.
+  // The users do not fit on one page, so the filter searches them.
   await addFilter(panel, "Manager")
-  await change(panel, panel.querySelector("[data-filter=manager] input"), "3")
+  const manager = panel.querySelector("[data-filter=manager]")
+  const search = manager.querySelector(".dp-picker-search")
+  search.value = "carol3"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  await settle(panel)
+  button(manager, "carol3").click()
+  await settle(panel)
   assert.equal(sent(), "GET /api/users/?manager=3")
+  assert.deepEqual(tags(manager), ["carol3"])
   const managers = rows(panel).map((row, i) => value(panel, i, "Manager"))
   assert.ok(managers.length > 0 && managers.every((login) => login === "carol3"), String(managers))
 })

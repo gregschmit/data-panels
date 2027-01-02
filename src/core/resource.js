@@ -227,8 +227,9 @@ export const DEFAULTS = {
   frequentFilters: 3,
 
   pagination: {
-    /** The names of the query parameters. */
-    params: { page: "page", pageSize: "page_size" },
+    /** The names of the query parameters. With `offset`, the panel sends the place of the
+     * first record of the page in place of the number of the page. */
+    params: { page: "page", pageSize: "page_size", offset: null },
     /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`. */
     keys: {
       results: "results",
@@ -633,6 +634,7 @@ export function buildResource(config, schema = null, sample = null) {
     description: (config.description ?? schema?.description) || null,
     locale: validLocale(config.locale),
     inflections,
+    pagination: { ...config.pagination, params: pageParams(config.pagination.params, schema) },
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
@@ -708,6 +710,18 @@ function fieldFilter(name, type, options, fromConfig, config, schema, associatio
     (dated && Boolean(schema?.anyQuery))
 
   return known ? "range" : "value"
+}
+
+// An API that lists `limit` and `offset`, and no page number, pages by an offset: the
+// `LimitOffsetPagination` of Django REST Framework, for one.
+function pageParams(params, schema) {
+  const known = schema?.queryParams || []
+  if (params.offset || known.includes(params.page) || !known.includes("offset")) {
+    return params
+  }
+
+  const limit = !known.includes(params.pageSize) && known.includes("limit")
+  return { ...params, offset: "offset", pageSize: limit ? "limit" : params.pageSize }
 }
 
 /**

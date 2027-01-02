@@ -52,6 +52,22 @@ test("builds the query of a list request", () => {
   ])
 })
 
+test("gives the place of the first record to an API that pages by an offset", () => {
+  const params = { ...resource.pagination.params, offset: "offset", pageSize: "limit" }
+  const paged = { ...resource, pagination: { ...resource.pagination, params } }
+  const query = (state) => new URLSearchParams(listQuery(paged, { sort: [], ...state })).toString()
+
+  assert.equal(query({ page: 3, pageSize: 5 }), "is_admin=true&offset=10&limit=5&team=3")
+  assert.equal(query({ page: 1, pageSize: 5 }), "is_admin=true&limit=5&team=3")
+  // The API chose the size of its pages, and an earlier page showed it.
+  assert.equal(
+    query({ page: 3, pageSize: null, seenPageSize: 20 }),
+    "is_admin=true&offset=40&team=3",
+  )
+  assert.equal(query({ page: null, pageSize: null }), "is_admin=true&team=3")
+  assert.equal(query({ page: 9, pageSize: 5, offset: 7 }), "is_admin=true&offset=7&limit=5&team=3")
+})
+
 test("reads a Rails REST Framework page", () => {
   const payload = JSON.parse(
     readFileSync(new URL("../fixtures/rrf/users.list.json", import.meta.url), "utf8"),

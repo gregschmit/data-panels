@@ -248,10 +248,18 @@ test("filters by a record of an association", async () => {
   panel.querySelector("[data-filter=teams] [data-action=remove-filter]").click()
   await settle(panel)
 
-  // The users do not fit on one page, so the filter takes the key of one.
+  // The users do not fit on one page, so the filter searches them.
   await addFilter(panel, "Manager")
-  await change(panel, panel.querySelector("[data-filter=manager] input"), "3")
+  const manager = panel.querySelector("[data-filter=manager]")
+  const search = manager.querySelector(".dp-picker-search")
+  search.value = "carol3"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  await settle(panel)
+  button(manager, "carol3").click()
+  await settle(panel)
   assert.equal(sent(), "GET /api/users?manager=3")
+  assert.deepEqual(tags(manager), ["carol3"])
   const managers = rows(panel).map((row, i) => value(panel, i, "Manager"))
   assert.ok(managers.length > 0 && managers.every((login) => login === "carol3"), String(managers))
 })

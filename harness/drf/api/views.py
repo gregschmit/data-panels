@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .models import Email, Team, User
+from .pagination import OffsetPagination
 from .serializers import (
     AccountSerializer,
     EmailSerializer,
@@ -42,6 +43,14 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=False)
     def ping(self, request):
         return Response({"message": "pong"})
+
+
+# The same users, in pages that start at an offset.
+class OffsetUserViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = User.objects.all()
+    serializer_class = UserSerializer
+    pagination_class = OffsetPagination
+    ordering_fields = ["id", "login"]
 
 
 class TeamViewSet(viewsets.ModelViewSet):

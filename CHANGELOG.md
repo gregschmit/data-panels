@@ -10,7 +10,8 @@ The first version for use. Version 0.0.1 only held the name on npm.
   Framework, drf-spectacular) or the `OPTIONS` metadata of Django REST Framework. It also works
   with no description, from the configuration or from the first record.
 - The description that the API gives of the resource shows below the title (`description`).
-- Sort, search, filter and page, on the server or in the browser (`clientSide`).
+- Sort, search, filter and page, on the server or in the browser (`clientSide`). Pages by a
+  number, or by an offset (`pagination.params.offset`).
 - Filters that the user adds from a list of the fields, pinned filters, filters that show from
   the start when the user adds them often, ranges for numbers and dates, a choice of the records
   of an association, and a place beside the records for a wide panel (`filterPlace`).
