@@ -817,6 +817,13 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
 
+Lit is one file, `src/vendor/lit-all.min.js`. The modules of the package import it from
+`src/lit.js`, which keeps the warning of that bundle out of the console of the page.
+
+A text that a panel says is in English in the source: `this._t("No records.")`, or `_n` for a
+text with a count. Each table of `src/words` has an entry for it. A test finds the texts of the
+source and compares the tables with them, so add a new text to each table.
+
 The demo is in `dev`: `index.html` is its first page, and `examples` has a page for each
 subject. To add a page, write it there and name it in `dev/pages.js`, which is the menu. A
 script with the class `shown` gives one panel its configuration, and the page shows the text of

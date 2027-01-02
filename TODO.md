@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] The bundle of Lit writes a warning in the console of each page ("Lit has been loaded from
-      a bundle"). The package uses the bundle on purpose, so it must not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so

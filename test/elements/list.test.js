@@ -10,6 +10,7 @@ import {
   count,
   footer,
   header,
+  html,
   hold,
   mock,
   mount,
@@ -21,8 +22,6 @@ import {
   tick,
   wait,
 } from "../support/panel.js"
-// After the support file, which gives the page that Lit needs.
-import { html } from "../../src/vendor/lit-all.min.js"
 
 test("sorts and pages on the server", async () => {
   const panel = await mount("/api/users", { pagination: { pageSize: [5, 20] } })

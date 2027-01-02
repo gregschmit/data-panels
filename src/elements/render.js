@@ -1,6 +1,6 @@
 // Templates for field values and for form inputs.
 
-import { html, live, nothing, ref, repeat } from "../vendor/lit-all.min.js"
+import { html, live, nothing, ref, repeat } from "../lit.js"
 import { icon } from "./icons.js"
 import { booleanText, fileRefs, formatValue, isBlank, linkUrl, summarize } from "../core/format.js"
 import { joinRange, splitRange } from "../core/list.js"

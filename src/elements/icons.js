@@ -1,7 +1,7 @@
 // The icons of the panel. Each one is a path on a 24 by 24 grid, drawn as a line. They are part
 // of the library, so that a panel needs no icon font or image from elsewhere.
 
-import { html } from "../vendor/lit-all.min.js"
+import { html } from "../lit.js"
 
 const PATHS = {
   plus: "M12 5v14M5 12h14",

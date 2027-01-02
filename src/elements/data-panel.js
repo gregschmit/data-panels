@@ -1,13 +1,4 @@
-import {
-  LitElement,
-  guard,
-  html,
-  keyed,
-  live,
-  nothing,
-  repeat,
-  styleMap,
-} from "../vendor/lit-all.min.js"
+import { LitElement, guard, html, keyed, live, nothing, repeat, styleMap } from "../lit.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"

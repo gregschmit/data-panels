@@ -14,4 +14,4 @@ export { DEFAULTS, defaults } from "./core/resource.js"
 export * as format from "./core/format.js"
 
 // For custom renderers: `render: (record) => html\`<b>${record.name}</b>\``.
-export { html, nothing } from "./vendor/lit-all.min.js"
+export { html, nothing } from "./lit.js"
