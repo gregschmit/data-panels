@@ -129,3 +129,48 @@ test("leaves the address alone without the option", async () => {
   await click(panel, footer(panel), "2")
   assert.equal(location.search, "?page=3")
 })
+
+test("uses a filter of the address for a field that the first record makes known", async () => {
+  history.replaceState(null, "", "/?p.filter.login=bob2")
+  const config = { schema: false, urlState: "p", filterFields: ["login"] }
+  const panel = await mount("/api/users", config)
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    ["/api/users", "/api/users?login=bob2"],
+    "the first record tells the fields, then the filter goes to the server",
+  )
+  assert.equal(rows(panel).length, 1)
+  assert.equal(panel.querySelector(".dp-filters input").value, "bob2")
+  assert.equal(location.search, "?p.filter.login=bob2")
+
+  panel.remove()
+  const local = await mount("/api/plain/users", { ...config, clientSide: true })
+  assert.equal(mock.calls.length, 1, "in the browser, one request is enough")
+  assert.equal(rows(local).length, 3, "each login with these letters in it")
+  assert.equal(location.search, "?p.filter.login=bob2")
+})
+
+test("takes from the address only an order that the panel offers", async () => {
+  history.replaceState(null, "", "/?p.sort=-secret,age")
+  const panel = await mount("/api/users", { urlState: "p" })
+  assert.equal(sent(), "GET /api/users?ordering=age")
+
+  panel.remove()
+  history.replaceState(null, "", "/?p.sort=-age")
+  await mount("/api/users", { urlState: "p", sortable: false })
+  assert.equal(sent(), "GET /api/users")
+})
+
+test("says in the address that the user went back from a later first page", async () => {
+  const config = { urlState: "p", pagination: { pageSize: 5, initialPage: 3 } }
+  const panel = await mount("/api/users", config)
+  assert.equal(location.search, "", "nothing to say of the first list")
+
+  await click(panel, footer(panel), "1")
+  assert.equal(location.search, "?p.page=1")
+
+  panel.remove()
+  const again = await mount("/api/users", config)
+  assert.equal(text(again.querySelector("[aria-current=page]")), "1")
+})

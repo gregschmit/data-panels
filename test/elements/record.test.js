@@ -142,3 +142,61 @@ test("drops the record of a row that goes away", async () => {
   assert.equal(panel.querySelector(".dp-view-row"), null)
   assert.equal(panel.querySelector(".dp-alert-error"), null)
 })
+
+test("keeps the record of a form that opens while a newer record loads", async () => {
+  const panel = await mount("/api/users", { fetchRecord: true, fetch: brief })
+  await click(panel, rows(panel)[1], "Show")
+
+  const release = hold((call) => call.path === "/api/users/2")
+  mock.api.users[1].name = "Robert Jones"
+  await panel.refresh()
+  rows(panel)[1].querySelector("[data-action=edit]").click()
+  await tick(panel)
+  assert.equal(panel.querySelector(".dp-edit form [name=name]").value, "Bob Jones")
+
+  release()
+  await settle(panel)
+  const form = panel.querySelector(".dp-edit form")
+  assert.equal(form.querySelector("[name=name]").value, "Bob Jones")
+
+  // The form compares with the record that it shows.
+  fill(form, "login", "bob")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, { login: "bob" })
+})
+
+test("asks for a record once while the list loads many times", async () => {
+  const panel = await mount("/api/users", { fetchRecord: true, fetch: brief })
+  const asked = () => gets().filter((path) => path === "/api/users/2").length
+  const release = hold((call) => call.path === "/api/users/2")
+
+  rows(panel)[1].querySelector("[data-action=show]").click()
+  await tick(panel)
+  await panel.refresh()
+  await panel.refresh()
+  assert.equal(asked(), 1)
+  assert.ok(shown(panel).querySelector(".dp-loading"))
+
+  release()
+  await settle(panel)
+  assert.equal(nameOf(panel), "Bob Jones")
+  assert.equal(asked(), 2, "one more time, for the lists that came during the first")
+})
+
+test("refuses a record with another key than that of its row", async () => {
+  const other = async (url, init) => {
+    const response = await fetch(url, init)
+    if (new URL(url, "http://localhost:8080/").pathname !== "/api/users/2") {
+      return response
+    }
+
+    const body = { ...JSON.parse(await response.text()), id: 3 }
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/users", { fetchRecord: true, fetch: other })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const view = panel.querySelector(".dp-view-row .dp-edit")
+  assert.equal(text(view.querySelector(".dp-alert-error span")), "Expected one record")
+  assert.equal(view.querySelector("form"), null, "no form that writes to the other record")
+})

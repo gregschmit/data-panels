@@ -88,7 +88,7 @@ export const WORDS = {
   expectedRecord: "Expected one record",
   expectedOne: "Expected one record, but got a list",
   expectedList: "Expected a list of records",
-  invalidPayload: "Invalid payload ({reason})",
+  invalidPayload: "The response is not a list and not a record.",
   requestFailed: "Request failed ({error})",
   badResponse: "Bad response (invalid JSON)",
   mustBeWhole: "must be a whole number",
@@ -107,7 +107,9 @@ export const WORDS = {
  * @returns {string}
  */
 export function phrase(words, key, values = {}) {
-  const entry = words?.[key] ?? WORDS[key] ?? key
+  const own = words?.[key]
+  // An entry that is no text and no function is a mistake: the panel's own words are better.
+  const entry = ["string", "function"].includes(typeof own) ? own : (WORDS[key] ?? key)
   if (typeof entry === "function") {
     return String(entry(values))
   }

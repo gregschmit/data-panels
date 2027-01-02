@@ -162,17 +162,12 @@ function dig(object, path) {
  * @returns {{records: object[], page: PageInfo|null} | {record: object} | {error: string}}
  */
 export function parseList(payload, resource, state) {
-  if (payload === null || payload === undefined) {
-    return { error: phrase(resource.words, "invalidPayload", { reason: "null" }) }
-  }
-
   if (Array.isArray(payload)) {
     return { records: payload, page: null }
   }
 
-  if (typeof payload !== "object") {
-    const reason = "not an array or object"
-    return { error: phrase(resource.words, "invalidPayload", { reason }) }
+  if (payload === null || typeof payload !== "object") {
+    return { error: phrase(resource.words, "invalidPayload") }
   }
 
   // The record of a singular resource can have a list under the same key as a page has.

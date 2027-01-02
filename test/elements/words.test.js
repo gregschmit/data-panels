@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { afterEach, test } from "node:test"
 
-import { WORDS } from "../../src/core/words.js"
+import { phrase, WORDS } from "../../src/core/words.js"
 import {
   cells,
   change,
@@ -240,4 +240,13 @@ test("gives its words and its locale to the panels inside it", async () => {
   await press(nested, header(nested), "new")
   assert.equal(text(nested.querySelector(".dp-new .dp-view-title")), "E-Mail anlegen")
   assert.equal(text(nested.querySelector(".dp-new button[type=submit]")), "Anlegen")
+})
+
+test("uses its own words for an entry that is no text and no function", () => {
+  const words = { save: {}, cancel: 7, close: "Fermer", count: ({ shown }) => `${shown} en tout` }
+
+  assert.equal(phrase(words, "save"), "Save")
+  assert.equal(phrase(words, "cancel"), "Cancel")
+  assert.equal(phrase(words, "close"), "Fermer")
+  assert.equal(phrase(words, "count", { shown: 3 }), "3 en tout")
 })

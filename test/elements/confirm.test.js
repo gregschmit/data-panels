@@ -243,3 +243,28 @@ test("asks again, after a wait, for an associated record that the server failed 
   assert.equal(lookups(), 2)
   assert.equal(cells(rows(panel)[1])[2], "alice37")
 })
+
+test("does nothing when a record refuses an action of the page at the time of the answer", async () => {
+  const seen = []
+  const panel = await mount("/api/users", {
+    confirm: null,
+    memberActions: [
+      {
+        name: "greet",
+        inline: true,
+        confirm: "Greet?",
+        run: ({ record }) => seen.push(record.name),
+      },
+    ],
+  })
+
+  button(rows(panel)[1], "Greet").click()
+  await settle(panel)
+  mock.api.users[1]["can_greet?"] = false
+  await panel.refresh()
+  assert.equal(button(rows(panel)[1], "Greet"), undefined, "the row offers it no longer")
+  await click(panel, question(panel), "Greet")
+
+  assert.deepEqual(seen, [])
+  assert.equal(alertText(panel, "warning"), "The records changed, so nothing was done.")
+})

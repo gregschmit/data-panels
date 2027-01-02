@@ -41,8 +41,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Live updates: test against Action Cable and Django Channels in the harnesses. The fast
       tests use a fake socket, and the demo uses server-sent events.
 - [ ] Ship tables of words for some languages. The page can give its own with `words`.
-- [ ] Text that reads from right to left. The styles use logical properties, but nothing was
-      checked with `dir="rtl"`.
+- [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
+      English words, and it mirrors. Check it with the words of such a language.
 - [ ] More filters: a range for numbers and dates, and a choice of records for an association.
 - [ ] File inputs (attachments), and an editor for rich text.
 - [ ] Delete several records in one request, for an API that can.

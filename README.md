@@ -178,8 +178,9 @@ once and does the work in the browser.
 With `urlState`, the panel keeps its page, order, search and filters in the address of the page:
 `?users.page=2&users.sort=-age&users.search=ali&users.filter.status=online`. A reload, or a link,
 then shows the same records. `urlState: true` takes the name from the `id` of the element, and
-`urlState: "users"` gives it. The name tells the panels of one page apart. The panel changes the
-address in place: it adds no entry to the history of the browser.
+`urlState: "users"` gives it. The name tells the panels of one page apart, so give each panel a
+name of its own: two panels with one name (or with no name) write over each other. The panel
+changes the address in place: it adds no entry to the history of the browser.
 
 ### Actions
 

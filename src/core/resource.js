@@ -578,7 +578,7 @@ export function buildResource(config, schema = null, sample = null) {
       schema?.title ??
       (humanize(path.split("/").findLast(Boolean) ?? "") || phrase(config.words, "records")),
     recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
-    locale: config.locale || undefined,
+    locale: validLocale(config.locale),
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
@@ -608,6 +608,22 @@ export function buildResource(config, schema = null, sample = null) {
       config.memberActions,
       discovered.filter((action) => action.member),
     ),
+  }
+}
+
+// A name that the browser does not take, such as `en_US`, would make each number and each date
+// throw an error.
+function validLocale(locale) {
+  if (!locale) {
+    return undefined
+  }
+
+  try {
+    Intl.getCanonicalLocales(locale)
+    return locale
+  } catch {
+    console.warn(`data-panels: "${locale}" is not a locale`)
+    return undefined
   }
 }
 

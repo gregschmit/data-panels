@@ -259,3 +259,13 @@ test("searches, filters, sorts and pages in the browser", () => {
     hasNext: false,
   })
 })
+
+test("reports a body that is no list and no record, with the words of the panel", () => {
+  const resource = buildResource(mergeConfig({ src: "/a" }))
+  const error = "The response is not a list and not a record."
+  assert.deepEqual(parseList(null, resource, {}), { error })
+  assert.deepEqual(parseList(7, resource, {}), { error })
+
+  const french = buildResource(mergeConfig({ src: "/a", words: { invalidPayload: "Réponse ?" } }))
+  assert.deepEqual(parseList("text", french, {}), { error: "Réponse ?" })
+})

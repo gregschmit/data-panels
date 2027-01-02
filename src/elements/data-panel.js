@@ -266,6 +266,7 @@ export class DataPanel extends LitElement {
     this._search = ""
     /** @type {Record<string, string>} What each filter input holds, by field name. */
     this._filters = {}
+    this._heldFilters = {}
     this._filtersOpen = false
     this._wantPage = null
     this._wantPageSize = null
@@ -296,7 +297,6 @@ export class DataPanel extends LitElement {
     this._subResources = new Map()
     /** With `fetchRecord`: what the API said of the record of each open row, by row key. */
     this._full = new Map()
-    this._fullId = 0
 
     this._setupId = 0
     this._ready = false
@@ -437,6 +437,7 @@ export class DataPanel extends LitElement {
     this._selected = new Set()
     this._search = ""
     this._filters = {}
+    this._heldFilters = {}
     this._filtersOpen = false
     this._paused = false
     this._dialog = null
@@ -650,6 +651,11 @@ export class DataPanel extends LitElement {
         return this.refresh({ quiet }, false)
       }
 
+      // A filter of the address waited for the first record: ask again, with the filter.
+      if (this._sample(list.records)) {
+        return this.refresh({ quiet }, retry)
+      }
+
       this._isSingular = false
       if (list.page?.hasNext && list.page.pageSize) {
         this._seenPageSize = list.page.pageSize
@@ -685,8 +691,11 @@ export class DataPanel extends LitElement {
 
     const resource = this._resource
     const state = readUrlState(location.search, prefix)
+    const fields = Object.keys(resource.fields).length > 0
     if (state.sort !== null) {
-      this._sort = parseSort(state.sort)
+      this._sort = parseSort(state.sort).filter((key) =>
+        fields ? resource.fields[key.field]?.sortable : resource.sortable,
+      )
     }
     if (state.page) {
       this._wantPage = state.page
@@ -698,13 +707,33 @@ export class DataPanel extends LitElement {
     if (state.search !== null && resource.searchable) {
       this._search = state.search
     }
-    const filters = Object.entries(state.filters).filter(([name]) =>
-      resource.filterFields.includes(name),
-    )
-    if (filters.length) {
-      this._filters = Object.fromEntries(filters)
+    const filters = Object.entries(state.filters)
+    const now = filters.filter(([name]) => resource.filterFields.includes(name))
+    if (now.length) {
+      this._filters = Object.fromEntries(now)
       this._filtersOpen = true
     }
+    // With no schema, the first record can make the field of a filter known (see `_sample`).
+    const configured = this._described() ? [] : this._config.filterFields || []
+    const later = filters.filter(
+      ([name]) => !(name in resource.fields) && configured.includes(name),
+    )
+    this._heldFilters = Object.fromEntries(later)
+  }
+
+  // Use the filters of the address that had to wait for their fields.
+  _takeHeld() {
+    const held = Object.entries(this._heldFilters).filter(([name]) =>
+      this._resource.filterFields.includes(name),
+    )
+    this._heldFilters = {}
+    if (!held.length) {
+      return false
+    }
+
+    this._filters = { ...Object.fromEntries(held), ...this._filters }
+    this._filtersOpen = true
+    return true
   }
 
   // Put the list that the panel shows in the address of the page. No entry goes in the history.
@@ -717,8 +746,9 @@ export class DataPanel extends LitElement {
     const config = this._config
     const sort = formatSort(this._sort)
     const filters = Object.entries(this._filters).filter(([, raw]) => !isBlank(raw))
+    const firstPage = config.pagination.initialPage || 1
     const search = writeUrlState(location.search, prefix, {
-      page: this._page?.page > 1 ? this._page.page : null,
+      page: this._page && this._page.page !== firstPage ? this._page.page : null,
       pageSize:
         this._wantPageSize && this._wantPageSize !== config.pagination.pageSize[0]
           ? this._wantPageSize
@@ -726,7 +756,7 @@ export class DataPanel extends LitElement {
       // An empty value says that the user took the first order away.
       sort: sort === formatSort(parseSort(config.initialSort)) ? null : sort,
       search: this._search || null,
-      filters: Object.fromEntries(filters),
+      filters: { ...this._heldFilters, ...Object.fromEntries(filters) },
     })
     if (search !== location.search) {
       history.replaceState(history.state, "", location.pathname + search + location.hash)
@@ -741,31 +771,57 @@ export class DataPanel extends LitElement {
    */
   async _loadList(resource, state, stale) {
     const url = collectionUrl(resource)
-    const query = listQuery(resource, state)
+    let query
+    try {
+      query = listQuery(resource, state)
+    } catch (error) {
+      // The `sortParam` option can be a function of the page.
+      return { error: error?.message || String(error) }
+    }
     const result = await this._request(url, { query })
     if (!result.ok) {
       return { error: result.error }
     }
 
-    const list = parseList(result.data, resource, state)
-    if (!resource.clientSide || !("records" in list)) {
+    if (!resource.clientSide) {
+      return parseList(result.data, resource, state)
+    }
+
+    // The page and the page size of the state are those of the list in the browser. The pages
+    // of the server start at 1, and the first of them shows their size.
+    const server = { ...state, page: 1, pageSize: null, seenPageSize: null }
+    const list = parseList(result.data, resource, server)
+    if (!("records" in list)) {
       return list
     }
 
     let { records, page } = list
-    while (page?.hasNext && !stale()) {
+    const size = records.length
+    while (page && !stale()) {
+      const more = page.count === null ? page.hasNext : records.length < page.count
+      if (!more) {
+        break
+      }
       const number = page.page + 1
       if (number > MAX_PAGES) {
         return { records, page: null, partial: true }
       }
 
-      const more = await this._request(url, {
+      const response = await this._request(url, {
         query: [...query, [resource.pagination.params.page, number]],
       })
-      if (!more.ok) {
-        return { error: more.error }
+      // The list can get shorter between two requests: then a page is past its end.
+      if (response.status === 404) {
+        break
       }
-      const next = parseList(more.data, resource, { ...state, page: number })
+      if (!response.ok) {
+        return { error: response.error }
+      }
+      const next = parseList(response.data, resource, {
+        ...server,
+        page: number,
+        seenPageSize: size,
+      })
       if (!("records" in next) || !next.records.length) {
         break
       }
@@ -784,13 +840,23 @@ export class DataPanel extends LitElement {
     this._saveUrl()
   }
 
-  // With no schema, the first record gives the types (and the fields, if nothing names them).
+  _described() {
+    return Object.keys(this._schema?.fields || {}).length > 0
+  }
+
+  /**
+   * With no schema, the first record gives the types (and the fields, if nothing names them).
+   *
+   * @returns {boolean}  The record made a filter of the address known, so the list needs it.
+   */
   _sample(records) {
-    const described = Object.keys(this._schema?.fields || {}).length > 0
-    if (!described && !this._sampled && records[0]) {
-      this._sampled = true
-      this._resource = buildResource(this._config, this._schema, records[0])
+    if (this._described() || this._sampled || !records[0]) {
+      return false
     }
+
+    this._sampled = true
+    this._resource = buildResource(this._config, this._schema, records[0])
+    return this._takeHeld()
   }
 
   _show(records, page) {
@@ -1013,30 +1079,56 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const id = ++this._fullId
     const old = quiet ? this._full.get(key)?.record : null
-    this._full.set(key, { id, record: old || null, error: null })
+    const entry = { record: old || null, error: null, pending: true, again: false }
+    this._full.set(key, entry)
     this.requestUpdate()
 
     const result = await this._request(this._recordUrl(listed))
-    const entry = this._full.get(key)
-    if (entry?.id !== id) {
+    if (this._full.get(key) !== entry) {
+      return
+    }
+    entry.pending = false
+    // The view can be a form by now.
+    const view = this._rowViews.get(key)
+    if (old && !this._takesNew(view)) {
       return
     }
 
-    if (result.ok && isObject(result.data)) {
-      entry.record = { ...listed, ...result.data }
+    const pk = resource.pkField
+    const record = result.ok && isObject(result.data) ? result.data : null
+    // A record with another key is another record. A write would go to its URL.
+    const same = record && (isBlank(record[pk]) || String(record[pk]) === String(listed[pk]))
+    if (same) {
+      entry.record = { ...listed, ...record }
     } else if (!old) {
       entry.error = result.ok ? this._t("expectedRecord") : result.error
     }
     this.requestUpdate()
+
+    if (entry.again && this._takesNew(view)) {
+      this._loadFull(key, true)
+    }
   }
 
-  // The list came again, so the records of the open detail views can be old too. A form keeps
-  // its record, because new values would replace what the user typed.
+  // A detail view takes a newer record. A form keeps its record, because new values would
+  // replace what the user typed.
+  _takesNew(view) {
+    return view?.kind === "show" && !view.editing && !view.busy
+  }
+
+  // The list came again, so the records of the open detail views can be old too.
   _reloadFull() {
     for (const [key, view] of this._rowViews) {
-      if (view.kind === "show" && !view.editing && !view.busy && this._full.has(key)) {
+      const entry = this._full.get(key)
+      if (!entry || !this._takesNew(view)) {
+        continue
+      }
+      // One request at a time for a record, so that many loads of the list do not keep its
+      // view waiting.
+      if (entry.pending) {
+        entry.again = true
+      } else {
         this._loadFull(key, true)
       }
     }
@@ -1378,10 +1470,11 @@ export class DataPanel extends LitElement {
    * @param {string} options.action  The name of the action that asks.
    * @param {object[]} options.records  The records of the action.
    * @param {string|null} [options.permit]  The action that each record must still permit.
+   * @param {boolean} [options.reach]  Each record must still have a URL.
    * @returns {Promise<object[]|null>}  With a yes: the records as the list has them now. Null
    *   with a no, and when the action can no longer go on.
    */
-  async _ask(message, { label, danger = false, action, records, permit = null }) {
+  async _ask(message, { label, danger = false, action, records, permit = null, reach = true }) {
     const setupId = this._setupId
     const custom = this._resource.confirm
     // One question at a time: a new question is a "no" to the old one.
@@ -1411,7 +1504,7 @@ export class DataPanel extends LitElement {
 
     // The list can load again while the user reads the question.
     const now = this._current(records)
-    if (!now || (permit && !this._permitsAll(now, permit))) {
+    if (!now || (permit && !this._permitsAll(now, permit, reach))) {
       this._alert = { type: "warning", message: this._t("recordsChanged") }
       this._keepFocus(true)
       return null
@@ -1483,9 +1576,11 @@ export class DataPanel extends LitElement {
     await this._keepFocus(inside)
   }
 
-  _permitsAll(records, action) {
+  // An action with code of its own needs no URL: `reach` is false for it.
+  _permitsAll(records, action, reach = true) {
     return records.every(
-      (record) => this._reachable(record) && recordPermits(this._resource, record, action),
+      (record) =>
+        (!reach || this._reachable(record)) && recordPermits(this._resource, record, action),
     )
   }
 
@@ -1551,8 +1646,8 @@ export class DataPanel extends LitElement {
    * @param {object[]|null} records  The records to act on. Null for an action on the collection.
    */
   async _runAction(action, records = null) {
-    const byRequest = records && !action.run
-    if (byRequest && !this._permitsAll(records, action.name)) {
+    const reach = !action.run
+    if (records && !this._permitsAll(records, action.name, reach)) {
       return
     }
     const inside = this.contains(document.activeElement)
@@ -1562,7 +1657,8 @@ export class DataPanel extends LitElement {
         danger: action.danger,
         action: action.name,
         records: records || [],
-        permit: byRequest ? action.name : null,
+        permit: records ? action.name : null,
+        reach,
       })
       if (!sure) {
         return
@@ -1948,6 +2044,10 @@ export class DataPanel extends LitElement {
   _subResource(field) {
     const cached = this._subResources.get(field.name)
     if (cached) {
+      // A record of the association can come later, with the full record of a row.
+      if (!cached.sample && (cached.sample = this._subSample(field))) {
+        cached.resource = buildResource(cached.config, cached.schema, cached.sample)
+      }
       return cached.resource
     }
 
@@ -1960,22 +2060,33 @@ export class DataPanel extends LitElement {
       association.form || {},
       { src },
     )
-    const sample =
-      (this._records || []).flatMap((record) => record[field.name] ?? []).find(isObject) ?? null
-    const entry = { resource: buildResource(config, null, sample) }
+    const sample = this._subSample(field)
+    const entry = { config, schema: null, sample, resource: buildResource(config, null, sample) }
     this._subResources.set(field.name, entry)
 
     if (association.src && config.schema !== false) {
       const setupId = this._setupId
       this._loadSchema(config, entry.resource).then((schema) => {
         if (schema && setupId === this._setupId) {
-          entry.resource = buildResource(config, schema, sample)
+          entry.schema = schema
+          entry.resource = buildResource(config, schema, entry.sample)
           this.requestUpdate()
         }
       })
     }
 
     return entry.resource
+  }
+
+  // A record of the association, to tell the types of its fields.
+  _subSample(field) {
+    const full = [...this._full.values()].map((entry) => entry.record).filter(Boolean)
+
+    return (
+      [...(this._records || []), ...full]
+        .flatMap((record) => record[field.name] ?? [])
+        .find(isObject) ?? null
+    )
   }
 
   // The inputs of one record of a subform.

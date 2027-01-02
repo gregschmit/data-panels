@@ -326,3 +326,44 @@ test("shows a blank choice as the empty option of the form, and not as a filter"
     ["On", ""],
   )
 })
+
+test("loads every page of the server again from a later page of the list in the browser", async () => {
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    clientSide: true,
+    fields: ["id", "login"],
+    pagination: { pageSize: 5 },
+  })
+  await click(panel, footer(panel), "2")
+  assert.equal(cells(rows(panel)[0])[0], "6")
+
+  mock.calls.length = 0
+  await panel.refresh()
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    [
+      "/api/drf/users/",
+      "/api/drf/users/?page=2",
+      "/api/drf/users/?page=3",
+      "/api/drf/users/?page=4",
+      "/api/drf/users/?page=5",
+      "/api/drf/users/?page=6",
+    ],
+  )
+  assert.equal(count(panel), "5 of 57 Total")
+  assert.equal(cells(rows(panel)[0])[0], "6", "the same page of the same list")
+})
+
+test("reports a function of the page for the sort order that fails", async () => {
+  const panel = await mount("/api/users", {
+    sortParam: (sort) => {
+      if (sort.length) {
+        throw new Error("No such order")
+      }
+    },
+  })
+
+  await click(panel, panel.querySelector("thead"), "Age")
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "No such order")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null, "the load is over")
+})

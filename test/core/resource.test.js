@@ -390,3 +390,14 @@ test("gives the owner's key to the new records of a nested resource", () => {
   assert.deepEqual(config.createValues, { user_id: 7 })
   assert.deepEqual(config.query, {}, "the URL is the filter")
 })
+
+test("leaves out a locale that the browser does not take", (t) => {
+  const warn = t.mock.method(console, "warn", () => {})
+
+  assert.equal(buildResource(mergeConfig({ src: "/a", locale: "de-DE" })).locale, "de-DE")
+  assert.equal(warn.mock.callCount(), 0)
+
+  // `toLocaleString` throws an error for this name.
+  assert.equal(buildResource(mergeConfig({ src: "/a", locale: "en_US" })).locale, undefined)
+  assert.equal(warn.mock.calls[0].arguments[0], 'data-panels: "en_US" is not a locale')
+})
