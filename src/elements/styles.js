@@ -1032,6 +1032,35 @@ const CSS = `
   data-panel .dp-file {
     overflow-wrap: anywhere;
   }
+  /* A file that is an image: the image, then the name of the file. */
+  data-panel .dp-file:has(> .dp-file-image) {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25em;
+    max-width: 100%;
+  }
+  /* No part of the width of the link: the link is as wide as the image and the name are. */
+  data-panel .dp-file-image {
+    display: block;
+    max-width: 12em;
+    max-height: 8em;
+    border: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius);
+    object-fit: contain;
+  }
+  data-panel .dp-file-image[hidden] {
+    display: none;
+  }
+  data-panel :is(.dp-files-shown, .dp-files-new) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5em 1em;
+  }
+  data-panel .dp-files-new:not(:empty) {
+    margin-top: 0.4em;
+  }
 
   /* An input that searches: a tag for each chosen record, and the results below the search box. */
   data-panel .dp-tag {

@@ -486,14 +486,15 @@ const BINARY = "application/octet-stream"
 const mediaType = (type) => (/^[\w.+-]+\/[\w.+-]+$/.test(type || "") ? type : BINARY)
 
 /**
- * @param {{users?: number, bulk?: boolean}} [options]  How many users to start with, and whether
- *   the description of the users says that the list deletes many of them in one request (the
- *   `bulk` option of Rails REST Framework). The list does it with and without these words.
+ * @param {{users?: number, bulk?: boolean, images?: boolean}} [options]  How many users to start
+ *   with, and whether the description of the users says that the list deletes many of them in
+ *   one request (the `bulk` option of Rails REST Framework). The list does it with and without
+ *   these words. `images` adds a document whose files are images.
  * @returns {{handle: (request: Request) => Promise<Response|null>, users: object[],
  *   teams: object[], emails: object[], account: object, documents: object[],
  *   files: Map<string, {filename: string, type: string, bytes: Uint8Array}>}}
  */
-export function createMockApi({ users: count = 57, bulk = false } = {}) {
+export function createMockApi({ users: count = 57, bulk = false, images = false } = {}) {
   const { users, teams, emails } = seed(count)
   const account = { ...users[0], name: "Alice Smith", age: 34, status: "online" }
   delete account.manager_id
@@ -567,6 +568,24 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     },
     { id: 2, title: "Empty", file: null, pages: [] },
   ]
+  if (images) {
+    const image = (filename, fill) => {
+      const shapes = `<rect width="120" height="80" fill="${fill}"/><circle cx="60" cy="40" r="22" fill="#fff"/>`
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">${shapes}</svg>`
+
+      return keepFile(filename, "image/svg+xml", bytesOf(svg))
+    }
+    documents.push({
+      id: 3,
+      title: "Logo",
+      file: image("logo.svg", "#2563eb"),
+      pages: [
+        image("light.svg", "#93c5fd"),
+        image("dark.svg", "#1e3a8a"),
+        text("notes.txt", "Notes.\n"),
+      ],
+    })
+  }
   let nextDocument = documents.length + 1
 
   function fileOut(key) {

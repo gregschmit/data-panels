@@ -8,6 +8,7 @@ import {
   cells,
   choose,
   click,
+  createMockApi,
   fetch,
   fill,
   header,
@@ -526,4 +527,161 @@ test("sends the file of a record of a subform as a value of JSON", async () => {
     ["a.txt", "scan", "bob2@example.com"],
     ["b.txt", "scan", null],
   ])
+})
+
+// The images that an element shows, each with the text that a screen reader says for it.
+const images = (root) =>
+  [...root.querySelectorAll("img.dp-file-image")].map((image) => [
+    image.getAttribute("src"),
+    image.getAttribute("alt"),
+  ])
+
+test("shows a file that is an image, in the detail view and in the form", async () => {
+  mock.api = createMockApi({ images: true })
+  const panel = await mount("/api/documents")
+  const row = () => rows(panel)[2]
+
+  // The table has the names only.
+  assert.deepEqual(cells(row()).slice(1, 4), ["Logo", "logo.svg", "light.svg, dark.svg, notes.txt"])
+  assert.deepEqual(images(row()), [])
+
+  await click(panel, row(), "Show")
+  const shown = panel.querySelector(".dp-view-row .dp-show")
+  assert.deepEqual(images(shown), [
+    ["/api/files/file-4/logo.svg", ""],
+    ["/api/files/file-5/light.svg", ""],
+    ["/api/files/file-6/dark.svg", ""],
+  ])
+  // The image is in the link of its file, before the name. A file that is no image is a link.
+  const links = [...shown.querySelectorAll(".dp-files-shown")[1].querySelectorAll("a.dp-file")]
+  assert.deepEqual(
+    links.map((link) => [text(link), link.firstElementChild?.localName ?? null]),
+    [
+      ["light.svg", "img"],
+      ["dark.svg", "img"],
+      ["notes.txt", null],
+    ],
+  )
+
+  // An image that does not come shows nothing, and shows again when it comes.
+  const [image] = shown.querySelectorAll("img")
+  image.dispatchEvent(new Event("error"))
+  assert.equal(image.hidden, true)
+  image.dispatchEvent(new Event("load"))
+  assert.equal(image.hidden, false)
+
+  await click(panel, row(), "Edit")
+  const form = editForm(panel)
+  assert.deepEqual(images(form.querySelector(".dp-files-old")), [
+    ["/api/files/file-4/logo.svg", ""],
+  ])
+  assert.equal(images(form).length, 3)
+})
+
+test("shows no image of a file that is none, or when the page says so", async () => {
+  mock.api = createMockApi({ images: true })
+  const plain = await mount("/api/documents", { fieldConfig: { file: { preview: false } } })
+  await click(plain, rows(plain)[2], "Show")
+  const shown = plain.querySelector(".dp-view-row .dp-show")
+  assert.deepEqual(
+    images(shown).map(([src]) => src),
+    ["/api/files/file-5/light.svg", "/api/files/file-6/dark.svg"],
+  )
+  await click(plain, rows(plain)[2], "Edit")
+  assert.equal(editForm(plain).querySelector("[data-dp-files=file] .dp-files-new"), null)
+  assert.ok(editForm(plain).querySelector("[data-dp-files=pages] .dp-files-new"))
+
+  // A record with no image has its files as before, with no place for images.
+  const panel = await mount("/api/documents")
+  await click(panel, rows(panel)[0], "Show")
+  const texts = panel.querySelector(".dp-view-row .dp-show")
+  assert.equal(texts.querySelector(".dp-files-shown"), null)
+  assert.equal(texts.querySelectorAll("a.dp-file").length, 3)
+})
+
+test("knows an image by the type that the API tells, else by its name or its address", async () => {
+  const values = {
+    file: { filename: "scan", url: "/files/9", content_type: "image/png" },
+    pages: [
+      "/media/photo.JPG?size=2",
+      { name: "report.png", url: "/files/10", content_type: "application/pdf" },
+      { filename: "picture.webp", url: null },
+      { filename: "script.svg", url: "javascript:alert(1)" },
+      { url: "/files/11/chart.gif" },
+    ],
+  }
+  const answer = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method !== "GET") {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    Object.assign(body.results[0], values)
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/documents", { fetch: answer })
+
+  await click(panel, rows(panel)[0], "Show")
+  const shown = panel.querySelector(".dp-view-row .dp-show")
+  assert.deepEqual(
+    images(shown).map(([src]) => src),
+    ["/files/9", "/media/photo.JPG?size=2", "/files/11/chart.gif"],
+  )
+  assert.deepEqual(
+    [...shown.querySelectorAll(".dp-file")].map((item) => [item.localName, text(item)]),
+    [
+      ["a", "scan"],
+      ["a", "photo.JPG"],
+      ["a", "report.png"],
+      ["span", "picture.webp"],
+      ["span", "script.svg"],
+      ["a", "chart.gif"],
+    ],
+  )
+})
+
+test("shows the images that the user chose, below the input", async (t) => {
+  const made = []
+  const gone = []
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    made.push(blob.name)
+    return `blob:test/${made.length}`
+  })
+  t.mock.method(URL, "revokeObjectURL", (url) => gone.push(url))
+  const panel = await mount("/api/documents")
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector("form")
+  const input = form.querySelector("input[type=file][name=pages]")
+  const place = form.querySelector("[data-dp-files=pages] .dp-files-new")
+  const change = () => input.dispatchEvent(new Event("change", { bubbles: true }))
+
+  choose(
+    form,
+    "pages",
+    file("a", "a.png", "image/png"),
+    file("b", "b.txt"),
+    file("c", "c.svg", "image/svg+xml"),
+  )
+  change()
+  assert.deepEqual(images(place), [
+    ["blob:test/1", "a.png"],
+    ["blob:test/2", "c.svg"],
+  ])
+  assert.deepEqual(made, ["a.png", "c.svg"])
+
+  // The address goes when the browser has the picture. A picture that it cannot read goes too.
+  const [first, second] = place.querySelectorAll("img")
+  first.dispatchEvent(new Event("load"))
+  second.dispatchEvent(new Event("error"))
+  assert.deepEqual(gone, ["blob:test/1", "blob:test/2"])
+  assert.deepEqual(images(place), [["blob:test/1", "a.png"]])
+
+  // Another choice takes the place of the first.
+  choose(form, "pages", file("d", "d.gif", "image/gif"))
+  change()
+  assert.deepEqual(images(place), [["blob:test/3", "d.gif"]])
+  choose(form, "pages")
+  change()
+  assert.deepEqual(images(place), [])
 })

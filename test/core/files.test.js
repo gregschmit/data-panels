@@ -6,7 +6,7 @@ import { test } from "node:test"
 
 import { describeDRF } from "../../src/core/drf.js"
 import { readForm } from "../../src/core/form.js"
-import { fileRefs, formatValue, linkUrl } from "../../src/core/format.js"
+import { fileRefs, formatValue, isImage, linkUrl } from "../../src/core/format.js"
 import { request } from "../../src/core/http.js"
 import { describeOpenAPI } from "../../src/core/openapi.js"
 import { buildResource, mergeConfig } from "../../src/core/resource.js"
@@ -26,11 +26,14 @@ test("reads the files of a record: an address, or an object with a name", () => 
       name: "The manual.txt",
       url: "http://host/media/documents/The%20manual.txt?x=1",
       id: null,
+      type: null,
     },
   ])
   // Rails REST Framework, for a file of Active Storage.
   const one = { filename: "one.txt", signed_id: "abc", url: "/files/abc/one.txt" }
-  assert.deepEqual(fileRefs(one), [{ name: "one.txt", url: "/files/abc/one.txt", id: "abc" }])
+  assert.deepEqual(fileRefs(one), [
+    { name: "one.txt", url: "/files/abc/one.txt", id: "abc", type: null },
+  ])
   assert.deepEqual(
     fileRefs([one, { name: "two.txt", id: 7 }, "/files/three.txt", null, 5, ""]).map(
       ({ name, id }) => [name, id],
@@ -55,16 +58,56 @@ test("sees no file in a value that names none", () => {
   assert.deepEqual(fileRefs([{}, [], ["/a.txt"], { filename: "", signed_id: "" }]), [])
   // A blank name does not hide the name that the address has, and a blank key is no key.
   assert.deepEqual(fileRefs({ filename: "", url: "/files/manual.txt", signed_id: "" }), [
-    { name: "manual.txt", url: "/files/manual.txt", id: null },
+    { name: "manual.txt", url: "/files/manual.txt", id: null, type: null },
   ])
   // Zero is a key.
-  assert.deepEqual(fileRefs({ id: 0, name: "zero.txt" }), [{ name: "zero.txt", url: null, id: 0 }])
+  assert.deepEqual(fileRefs({ id: 0, name: "zero.txt" }), [
+    { name: "zero.txt", url: null, id: 0, type: null },
+  ])
 
   // So a write that replaces the record does not send a blank key for the file.
   const { fields } = resourceOf({ file: { type: "file" } })
   const blank = { file: { filename: "", url: "/files/manual.txt", signed_id: "" } }
   const input = { files: [], removed: [] }
   assert.deepEqual(readForm([fields.file], { file: input }, blank, true).body, {})
+})
+
+test("knows a file that is an image", () => {
+  const image = (value) => fileRefs(value).map(isImage)
+
+  // By the end of the name, or of the address with no query.
+  assert.deepEqual(image(["/media/a.png", "/media/a.PNG?x=1#top", "/media/a.jpeg", "/a.svg"]), [
+    true,
+    true,
+    true,
+    true,
+  ])
+  assert.deepEqual(image(["/media/a.txt", "/media/png", "/media/a.png.zip", "/a.pdf"]), [
+    false,
+    false,
+    false,
+    false,
+  ])
+  assert.deepEqual(image({ filename: "scan.webp", signed_id: "abc" }), [true])
+  assert.deepEqual(image({ filename: "scan", url: "/files/abc/scan.avif" }), [true])
+  // The type that the API tells says more than a name.
+  assert.deepEqual(image({ filename: "scan", content_type: "image/png" }), [true])
+  assert.deepEqual(image({ filename: "a.png", contentType: "application/pdf" }), [false])
+  assert.deepEqual(image({ filename: "a.png", content_type: "" }), [true])
+  assert.equal(fileRefs({ filename: "a", content_type: "IMAGE/GIF" })[0].type, "IMAGE/GIF")
+  assert.equal(fileRefs({ filename: "a", content_type: 5 })[0].type, null)
+  // A type alone names no file.
+  assert.deepEqual(fileRefs({ content_type: "image/png" }), [])
+
+  const { fields } = resourceOf({
+    file: { type: "file" },
+    plain: { type: "file", preview: false },
+    title: { preview: true },
+  })
+  assert.deepEqual(
+    [fields.file.preview, fields.plain.preview, fields.title.preview],
+    [true, false, false],
+  )
 })
 
 test("makes a link only from the address of a page or of a file", () => {

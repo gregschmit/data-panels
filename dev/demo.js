@@ -170,7 +170,7 @@ function slow(ask) {
 
 // With no server, the page runs the mock API in place of `fetch`.
 function mockApi() {
-  const api = createMockApi({ bulk: true })
+  const api = createMockApi({ bulk: true, images: true })
   // No server answers the link of a file, so the page gives the file.
   document.addEventListener("click", async (event) => {
     const link = event.target.closest?.("a.dp-file")
@@ -187,6 +187,22 @@ function mockApi() {
     save.click()
     setTimeout(() => URL.revokeObjectURL(save.href), 1000)
   })
+  // Nor the address of an image: the page gives the image in its place.
+  const onError = async (event) => {
+    const image = event.target
+    const target = image.matches?.("img.dp-file-image") && new URL(image.src)
+    if (target?.origin !== location.origin || !target.pathname.startsWith("/api/files/")) {
+      return
+    }
+
+    // The panel hides an image that does not load. This one comes.
+    event.stopPropagation()
+    const response = await api.handle(new Request(target))
+    if (response?.ok) {
+      image.src = URL.createObjectURL(await response.blob())
+    }
+  }
+  document.addEventListener("error", onError, true)
 
   return async (url, init) => {
     const target = new URL(url, location.href)

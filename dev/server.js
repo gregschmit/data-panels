@@ -23,7 +23,7 @@ const TYPES = {
   ".txt": "text/plain; charset=utf-8",
 }
 
-const api = createMockApi({ bulk: true })
+const api = createMockApi({ bulk: true, images: true })
 
 // One page of the demo shows editors of other projects. They are development dependencies, and
 // the first start of the server collects their files.

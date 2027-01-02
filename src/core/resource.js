@@ -86,6 +86,7 @@ import { phrase } from "./words.js"
  *   `"rrf"`: the file goes in the JSON as Rails REST Framework takes it for Active Storage.
  *   A function gives the value to send for a file, or a promise of it. It can send the file to
  *   a store first, and give the key that the store answered.
+ * @property {boolean} preview  For a file: an image shows, in the detail view and in the form.
  * @property {*} default  The value that a new record's form starts with.
  * @property {*} serverDefault  The value that the server gives a new record by itself.
  * @property {*} format  Options for the formatter of the field's type.
@@ -154,6 +155,8 @@ import { phrase } from "./words.js"
  * @property {Option[]} [options]  The permitted values: `[{ value, label }]`.
  * @property {boolean} [multiple]  The value is a list of options, or of files.
  * @property {Field["upload"]} [upload]  For a file: the form that the API takes it in.
+ * @property {boolean} [preview]  For a file: false shows an image as a link only, with no
+ *   picture of it.
  * @property {Record<string, *>} [format]  `Intl` options for a number, a date or a time. For a
  *   boolean: `{ style, true, false, null }`.
  * @property {boolean} [readonly]  Not in the forms.
@@ -1314,6 +1317,7 @@ export function buildResource(config, schema = null, sample = null) {
       options,
       multiple,
       upload: file ? (fromConfig.upload ?? fromSchema.upload ?? "multipart") : null,
+      preview: file && fromConfig.preview !== false,
       default: fromConfig.default ?? fromSchema.default,
       serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,

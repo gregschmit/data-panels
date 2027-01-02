@@ -5,7 +5,15 @@ import { renderEditor } from "./editor.js"
 import { editorOf, mountEditor } from "./editors.js"
 import { icon } from "./icons.js"
 import { isRich, richContent, richText } from "./rich.js"
-import { booleanText, fileRefs, formatValue, isBlank, linkUrl, summarize } from "../core/format.js"
+import {
+  booleanText,
+  fileRefs,
+  formatValue,
+  isBlank,
+  isImage,
+  linkUrl,
+  summarize,
+} from "../core/format.js"
 import { joinRange, splitRange } from "../core/list.js"
 import { phrase } from "../core/words.js"
 import { toInput } from "../core/form.js"
@@ -75,17 +83,87 @@ function renderList(panel, field, list, record, detail) {
   return more > 0 ? `${text} ${panel._t("+{count} more", { count: more })}` : text
 }
 
-// A file of a record: a link when the API gives an address for it.
-function renderFile(file) {
-  const url = linkUrl(file.url)
+// An image that does not load shows nothing: the name of the file is beside it.
+const hideImage = (event) => (event.target.hidden = true)
+const showImage = (event) => (event.target.hidden = false)
 
-  return url
-    ? html`<a class="dp-file" href=${url} target="_blank" rel="noopener">${file.name}</a>`
-    : html`<span class="dp-file">${file.name}</span>`
+/**
+ * A file of a record: a link when the API gives an address for it.
+ *
+ * @param {import("../core/format.js").FileRef} file
+ * @param {boolean} [preview]  An image shows above its name.
+ */
+function renderFile(file, preview = false) {
+  const url = linkUrl(file.url)
+  if (!url) {
+    return html`<span class="dp-file">${file.name}</span>`
+  }
+
+  // The name is the text of the link, so the image says nothing more to a screen reader.
+  const image =
+    preview && isImage(file)
+      ? html`<img
+          class="dp-file-image"
+          src=${url}
+          alt=""
+          loading="lazy"
+          @error=${hideImage}
+          @load=${showImage}
+        />`
+      : nothing
+  return html`<a class="dp-file" href=${url} target="_blank" rel="noopener"
+    >${image}${file.name}</a
+  >`
 }
 
-function renderFiles(value) {
-  return fileRefs(value).map((file, i) => html`${i ? ", " : nothing}${renderFile(file)}`)
+/**
+ * @param {Field} field
+ * @param {*} value
+ * @param {boolean} detail  True for the detail view: it has room for the images.
+ */
+function renderFiles(field, value, detail) {
+  const files = fileRefs(value)
+  if (detail && field.preview && files.some((file) => file.url !== null && isImage(file))) {
+    return html`<div class="dp-files-shown">${files.map((file) => renderFile(file, true))}</div>`
+  }
+
+  return files.map((file, i) => html`${i ? ", " : nothing}${renderFile(file)}`)
+}
+
+// The images of the files that the user chose, below the input. The write has not sent them.
+function showChosen(event) {
+  const input = /** @type {HTMLInputElement} */ (event.target)
+  const place = input.parentElement.querySelector(".dp-files-new")
+  if (!place) {
+    return
+  }
+
+  const images = []
+  for (const file of input.files ?? []) {
+    if (!file.type.startsWith("image/")) {
+      continue
+    }
+
+    const image = document.createElement("img")
+    image.className = "dp-file-image"
+    image.alt = file.name
+    image.title = file.name
+    // The browser keeps the picture that it has drawn, so the address can go at once.
+    const done = () => URL.revokeObjectURL(image.src)
+    image.addEventListener("load", done)
+    image.addEventListener("error", () => {
+      done()
+      image.remove()
+    })
+    try {
+      image.src = URL.createObjectURL(file)
+    } catch {
+      // No picture of the file: the input still has its name.
+      continue
+    }
+    images.push(image)
+  }
+  place.replaceChildren(...images)
 }
 
 /**
@@ -125,7 +203,7 @@ export function renderValue(panel, resource, field, record, detail = false) {
     return html`<pre>${JSON.stringify(value, null, 2)}</pre>`
   }
   if (field.type === "file") {
-    return renderFiles(value)
+    return renderFiles(field, value, detail)
   }
   // The label of a choice is the value to show, also for a choice of rich text.
   if (isRich(field) && !field.options && typeof value === "string") {
@@ -471,7 +549,7 @@ function renderFileInput(panel, field, id, record, extra) {
               (file, i) => (distinct ? keys[i] : i),
               (file, i) =>
                 html`<li>
-                  ${renderFile(file)}
+                  ${renderFile(file, field.preview)}
                   ${
                     removable
                       ? html`<label>
@@ -495,8 +573,10 @@ function renderFileInput(panel, field, id, record, extra) {
       id=${id}
       name=${field.name}
       ?multiple=${field.multiple}
+      @change=${field.preview ? showChosen : nothing}
       ${extra}
     />
+    ${field.preview ? html`<div class="dp-files-new"></div>` : nothing}
   </div>`
 }
 

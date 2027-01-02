@@ -327,6 +327,7 @@ function summaryFields(field, record) {
  * @property {string|null} url
  * @property {string|number|null} id  What the API knows the file by. A write can name the file
  *   by it, to keep the file.
+ * @property {string|null} type  The media type of the file, when the API tells it.
  */
 
 // The last part of the path of a URL.
@@ -372,7 +373,7 @@ export function linkUrl(url) {
 export function fileRefs(value) {
   return [].concat(value ?? []).flatMap((item) => {
     if (typeof item === "string" && item) {
-      return [{ name: lastPart(item), url: item, id: null }]
+      return [{ name: lastPart(item), url: item, id: null, type: null }]
     }
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return []
@@ -388,8 +389,27 @@ export function fileRefs(value) {
       return []
     }
 
-    return [{ name: String(name ?? ""), url, id }]
+    const type = said(item.content_type) ?? said(item.contentType)
+
+    return [{ name: String(name ?? ""), url, id, type: typeof type === "string" ? type : null }]
   })
+}
+
+// The ends of the names of the images that a browser shows.
+const IMAGE = /\.(?:apng|avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i
+
+/**
+ * Whether a file is an image that a browser can show. The media type tells, when the API gives
+ * it. Else the end of the name does, or the end of the address.
+ *
+ * @param {FileRef} file
+ */
+export function isImage(file) {
+  if (file.type) {
+    return /^image\//i.test(file.type)
+  }
+
+  return IMAGE.test(file.name) || (file.url !== null && IMAGE.test(lastPart(file.url)))
 }
 
 /**
