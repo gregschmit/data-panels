@@ -172,6 +172,42 @@ test("sets the filters of a scope, and offers no filter of their fields", async 
   assert.ok(rows(panel).every((row) => text(row.querySelector("td:nth-child(3)")) === "Busy"))
 })
 
+test("asks for the range of a scope, for a field that has one value for the user", async () => {
+  const panel = await mount("/api/users", {
+    listFields: ["login", "age"],
+    pagination: { pageSize: 5 },
+    scopes: [
+      { name: "thirties", filters: { age: [30, 39] } },
+      { name: "seniors", filters: { age: [50, null] } },
+    ],
+  })
+  const [group] = bars(panel)
+  const ages = () => rows(panel).map((row) => Number(text(row.querySelector("td:nth-child(2)"))))
+
+  await click(panel, group, "Thirties")
+  assert.equal(sent(), "GET /api/users?age_gte=30&age_lte=39&page_size=5")
+  assert.equal(ages().length, 5)
+  assert.ok(ages().every((age) => age >= 30 && age <= 39))
+
+  await click(panel, group, "Seniors")
+  assert.equal(sent(), "GET /api/users?age_gte=50&page_size=5")
+  assert.ok(ages().every((age) => age >= 50))
+})
+
+test("asks for the range of a scope before the first record tells the fields", async () => {
+  const panel = await mount("/api/users", {
+    schema: false,
+    pagination: { pageSize: 5 },
+    scopes: [{ scopes: [{ name: "thirties", filters: { age: [30, 39] } }], default: "thirties" }],
+  })
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    ["/api/users?age_gte=30&age_lte=39&page_size=5"],
+  )
+  assert.equal(count(panel), "5 of 11 total")
+})
+
 test("lists the filters that no scope sets", async () => {
   const panel = await mount("/api/users", {
     ...config,

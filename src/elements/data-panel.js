@@ -1058,7 +1058,7 @@ export class DataPanel extends LitElement {
     }
     this._scopes = Object.fromEntries(
       resource.scopes
-        .filter((group) => state.scopes[group.key])
+        .filter((group) => Object.hasOwn(state.scopes, group.key))
         .map((group) => [group.key, scopeNames(group, state.scopes[group.key])]),
     )
     const filters = Object.entries(state.filters)

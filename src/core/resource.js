@@ -233,8 +233,8 @@ import { phrase } from "./words.js"
  * @property {string} [label]  Default: made from the name.
  * @property {Record<string, *>} [filters]  The filters that the scope sets, by field, with
  *   values as the API takes them. A range takes `[from, to]`. A name that is no field is a
- *   query parameter. A scope with filters sends no scope parameter, and the user gets no
- *   filter of these fields.
+ *   query parameter (and `[from, to]` makes `name_gte` and `name_lte` of it). A scope with
+ *   filters sends no scope parameter, and the user gets no filter of these fields.
  */
 
 /**
@@ -1095,8 +1095,9 @@ function buildScopes(config, inflections) {
       return []
     }
 
-    // A group with no name goes by its place. The first is `scope` in the address of the page.
-    let key = typeof group.name === "string" ? group.name : i ? String(i) : ""
+    // The first group with no name is `scope` in the address of the page. Another goes by its
+    // place in the list.
+    let key = typeof group.name === "string" ? group.name : keys.has("") ? String(i) : ""
     while (keys.has(key)) {
       key += "_"
     }
@@ -1195,6 +1196,17 @@ export function buildResource(config, schema = null, sample = null) {
     flatten(list || []).forEach((name) => allNames.add(name))
   }
 
+  const scopes = buildScopes(config, inflections)
+  const scopeFilters = scopes.flatMap((group) =>
+    group.scopes.flatMap((scope) => Object.entries(scope.filters ?? {})),
+  )
+  // A scope sets the filters that it names: a filter of the user would go against it.
+  const scoped = new Set(scopeFilters.map(([name]) => name))
+  // A list of two ends is a range, whatever filter the field has for the user.
+  const ranged = new Set(
+    scopeFilters.filter(([, value]) => Array.isArray(value)).map(([name]) => name),
+  )
+
   const canSort =
     config.sortable ??
     (config.clientSide ||
@@ -1258,7 +1270,10 @@ export function buildResource(config, schema = null, sample = null) {
       format: fromConfig.format ?? null,
       inputOptions:
         hints || fromConfig.inputOptions ? { ...hints, ...fromConfig.inputOptions } : null,
-      filter: fieldFilter(name, type, options, fromConfig, config, schema, association),
+      filter:
+        ranged.has(name) && !options
+          ? "range"
+          : fieldFilter(name, type, options, fromConfig, config, schema, association),
       filterParam: fromConfig.filterParam ?? null,
       displayFields: fromConfig.displayFields ?? fromSchema.displayFields ?? null,
       association,
@@ -1326,9 +1341,11 @@ export function buildResource(config, schema = null, sample = null) {
       }
 
       // A write can name the record of a key without taking its key: then the record is not an
-      // input of this write.
-      const param = fields[name].association?.param
-      return taken.includes(keys.has(param) ? param : name)
+      // input of this write. The key counts also when the page left it out of `fields`.
+      const association = fields[name].association
+      const param = association?.param
+      const pair = association && association.input !== "form" && param !== name
+      return taken.includes(pair && param in schemaFields ? param : name)
     }
 
     return names.filter((name) => !keys.has(name) && inBody(name))
@@ -1352,11 +1369,6 @@ export function buildResource(config, schema = null, sample = null) {
         // The two ends of a range are of no use to a field that takes one value.
         (fields[name].filter === "range" && rangeParams(name, params)),
     )
-  const scopes = buildScopes(config, inflections)
-  // A scope sets the filters that it names: a filter of the user would go against it.
-  const scoped = new Set(
-    scopes.flatMap((group) => group.scopes.flatMap((scope) => Object.keys(scope.filters ?? {}))),
-  )
 
   return {
     ...config,

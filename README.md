@@ -336,11 +336,12 @@ panel.config = {
 ```
 
 A scope with no `filters` sends its name in the parameter of `scopeParam` (`scope`). A name has
-no comma: the comma parts the names of a list. A scope with
-`filters` sets a filter for each field that it names, with the value as the API takes it, and
-`[from, to]` for a range. The user gets no filter of these fields, so that a filter cannot go
-against a scope: the Filters button does not offer them, and the address of the page cannot set
-them. A name in `filters` that is no field is a query parameter, which the panel sends as it is.
+no comma: the comma parts the names of a list. A scope with `filters` sets a filter for each
+field that it names, with the value as the API takes it. A list of two values, `[from, to]`, is
+always a range, and `null` leaves one end open. The user gets no filter of these fields, so that
+a filter cannot go against a scope: the Filters button does not offer them, and the address of
+the page cannot set them. A name in `filters` that is no field is a query parameter, which the
+panel sends as it is (a range as `name_gte` and `name_lte`). A blank value sets nothing.
 
 An entry with a list of `scopes` is a group. The user chooses one scope of a group, or with
 `multiple` any number of them, and the scopes of all the groups go into one request. Scopes with

@@ -566,8 +566,10 @@ const CSS = `
   }
   data-panel .dp-scope-group {
     display: flex;
+    /* In a narrow panel, the bar goes below the name of the group. */
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5em;
+    gap: 0.3em 0.5em;
     min-width: 0;
   }
   data-panel .dp-scope-label {
@@ -591,11 +593,13 @@ const CSS = `
     min-height: 24px;
     overflow-wrap: anywhere;
     /* A line before each button, and above it. The bar cuts off those at its edge. */
-    margin: -1px 0 0 -1px;
+    margin: -1px 0 0;
+    margin-inline-start: -1px;
     padding: 0.25em 0.9em;
     background-color: var(--_dp-bg);
     border: 0 solid var(--_dp-control-border);
-    border-width: 1px 0 0 1px;
+    border-block-start-width: 1px;
+    border-inline-start-width: 1px;
     color: var(--_dp-fg);
     cursor: pointer;
     font: inherit;
@@ -611,12 +615,14 @@ const CSS = `
     background-color: var(--_dp-accent);
     color: var(--_dp-accent-fg);
   }
-  /* The bar cuts off what is outside it. */
+  /* The bar cuts off what is outside it, so the ring is inside the button, and round as the
+     ends of the bar are. */
   data-panel .dp-scope:focus-visible {
     outline-offset: -3px;
+    border-radius: 1.2em;
   }
   data-panel .dp-scope[aria-pressed="true"]:focus-visible {
-    outline-color: var(--_dp-accent-fg);
+    outline-color: currentColor;
   }
   data-panel .dp-batch {
     display: flex;
@@ -1217,7 +1223,8 @@ const CSS = `
     :scope .dp-scope {
       min-height: 44px;
     }
-    :scope .dp-scope-bar {
+    :scope .dp-scope-bar,
+    :scope .dp-scope:focus-visible {
       border-radius: 22px;
     }
     :scope .dp-btn.dp-iconic .dp-label {

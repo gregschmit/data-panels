@@ -818,7 +818,9 @@ test("takes no path of another origin for the resource of a key", () => {
   }
   const doc = pairDoc({ User })
   // The teams are under a key that a browser reads as an address of another host.
-  for (const prefix of ["//other.example", "/\\other.example", "https://other.example"]) {
+  // A browser takes a tab, and the end of a line, out of an address before it reads it.
+  const hosts = ["//other.example", "/\\other.example", "https://other.example"]
+  for (const prefix of [...hosts, "/\t/other.example", "/\n\\other.example", "/\r/other.example"]) {
     const paths = Object.fromEntries(
       Object.entries(doc.paths).map(([key, value]) => [
         key.startsWith("/api/teams") ? prefix + key.slice(4) : key,
@@ -830,6 +832,7 @@ test("takes no path of another origin for the resource of a key", () => {
     assert.equal(fields.team_id.association, undefined, prefix)
   }
   assert.equal(describeOpenAPI(doc, "/api/users/").fields.team.association.src, "/api/teams/")
+  assert.equal(new URL("/\t/other.example/teams/", "https://api.example").host, "other.example")
 })
 
 test("keeps the key of a pair when no form has its record", () => {
@@ -846,6 +849,11 @@ test("keeps the key of a pair when no form has its record", () => {
   const shown = build({ fields: ["login", "team_id"], showFields: ["login", "team"] })
   assert.deepEqual(shown.createFields, ["login", "team_id"])
   assert.deepEqual(shown.updateFields, ["login", "team_id"])
+
+  // The page names the record and not its key: the record is still the input of the key.
+  const named = build({ fields: ["login", "team"] })
+  assert.deepEqual(named.createFields, ["login", "team"])
+  assert.deepEqual(named.updateFields, ["login", "team"])
 
   // The records of a subform go under a name of their own, so the key is still an input.
   const emails = { type: "array", association: { param: "email_ids", input: "form" } }

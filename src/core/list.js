@@ -324,12 +324,22 @@ export function scopeParts(resource, state) {
   /** @type {Array<[string, *]>} */
   const query = [...named].map(([param, names]) => [param, names.join(",")])
   for (const [name, value] of values) {
-    const field = resource.fields[name]
-    const raw = field && !isBlank(value) ? scopeRaw(field, value) : null
-    if (raw === null) {
-      query.push([field?.filterParam ?? name, value])
-    } else {
+    // A blank value sets no filter.
+    if (isBlank(value)) {
+      continue
+    }
+
+    // Only a field of the resource: every object has a `toString`.
+    const field = Object.hasOwn(resource.fields, name) ? resource.fields[name] : null
+    const raw = field ? scopeRaw(field, value) : null
+    if (raw !== null) {
       filters[name] = raw
+    } else if (!field && Array.isArray(value)) {
+      // The two ends of a range, under the names that a field would give them. The first
+      // record of a list with no schema can make the name a field: the request stays the same.
+      query.push([`${name}_gte`, value[0]], [`${name}_lte`, value[1]])
+    } else {
+      query.push([field?.filterParam ?? name, value])
     }
   }
 

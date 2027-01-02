@@ -55,13 +55,26 @@ test("takes the groups of scopes with their own options", () => {
         param: "only",
         initial: ["support"],
       },
-      { key: "1", label: "", multiple: true, all: null, param: "state", initial: ["recent"] },
+      // The first group with no name has none in the address: `?scope=recent`.
+      { key: "", label: "", multiple: true, all: null, param: "state", initial: ["recent"] },
       { key: "age", label: "", multiple: false, all: "Any age", param: "only", initial: [] },
       // With no choice for all the records, the first scope is on.
       { key: "3", label: "", multiple: false, all: null, param: "only", initial: ["a"] },
       { key: "4", label: "", multiple: true, all: "Alle", param: "only", initial: [] },
     ],
   )
+})
+
+test("gives the first group with no name the short name in the address", () => {
+  const keys = (scopes) => build({ scopes }).scopes.map((group) => group.key)
+
+  assert.deepEqual(keys([{ name: "kind", scopes: ["a"] }, { scopes: ["b"] }, { scopes: ["c"] }]), [
+    "kind",
+    "",
+    "2",
+  ])
+  // A group with no scopes is no group, but it has a place in the list.
+  assert.deepEqual(keys([{ scopes: [] }, { scopes: ["b"] }, { scopes: ["c"] }]), ["", "2"])
 })
 
 test("puts the scopes that are in no group into one, at the place of the first", () => {
@@ -177,7 +190,7 @@ test("sets the filters of a scope, and leaves them out of the filters of the use
     scopes: [
       { name: "online", filters: { status: "on" } },
       { name: "adults", filters: { age: [18, null], admin: true } },
-      { name: "thirty", filters: { age: "30..39", plan: "pro", "tag[]": ["a", "b"] } },
+      { name: "thirty", filters: { age: "30..39", plan: "pro", seen: ["2026-01-01", null] } },
     ],
   })
   const query = (names, filters = {}) =>
@@ -189,12 +202,13 @@ test("sets the filters of a scope, and leaves them out of the filters of the use
     ["age_gte", "18"],
     ["admin", "true"],
   ])
-  // A name that is no field is a parameter, with the value as the page gave it.
+  // A name that is no field is a parameter, with the value as the page gave it. A list is
+  // the two ends of a range there too.
   assert.deepEqual(query(["thirty"]), [
     ["age_gte", "30"],
     ["age_lte", "39"],
     ["plan", "pro"],
-    ["tag[]", ["a", "b"]],
+    ["seen_gte", "2026-01-01"],
   ])
   // The filter of a scope wins over what the state has for its field.
   assert.deepEqual(query(["online"], { status: "1", name: "bo" }), [
@@ -202,6 +216,104 @@ test("sets the filters of a scope, and leaves them out of the filters of the use
     ["status", "on"],
   ])
   assert.deepEqual(query([], { status: "1", name: "bo" }), [["name_cont", "bo"]])
+})
+
+test("takes a list of two for a range, whatever filter the field has for the user", () => {
+  const resource = build({
+    filterFields: ["age", "born", "name"],
+    fieldConfig: {
+      // One value for the user, as a number has with no word of the API on a range.
+      age: { type: "integer" },
+      born: { type: "date", filterParam: ["born_after", "born_before"] },
+      status: { options: [{ value: "on", label: "Online" }] },
+      name: {},
+    },
+    scopes: [
+      { name: "thirties", filters: { age: [30, 39] } },
+      { name: "adults", filters: { age: [18, null] } },
+      { name: "young", filters: { born: [null, "2010-12-31"] } },
+      { name: "shown", filters: { status: ["on", "away"] } },
+    ],
+  })
+  const query = (name) => listQuery(resource, { ...state, scopes: { "": [name] } })
+
+  assert.equal(resource.fields.age.filter, "range")
+  assert.deepEqual(resource.filterFields, ["name"])
+  assert.deepEqual(query("thirties"), [
+    ["age_gte", "30"],
+    ["age_lte", "39"],
+  ])
+  assert.deepEqual(query("adults"), [["age_gte", "18"]])
+  assert.deepEqual(query("young"), [["born_before", "2010-12-31"]])
+  // A field with choices has no range: the list is of choices.
+  assert.deepEqual(query("shown"), [["status", ["on", "away"]]])
+})
+
+test("sends the same range before and after the first record makes the field known", () => {
+  const config = {
+    scopes: [{ scopes: [{ name: "thirties", filters: { age: [30, 39] } }], default: "thirties" }],
+  }
+  const range = [
+    ["age_gte", 30],
+    ["age_lte", 39],
+  ]
+
+  assert.deepEqual(listQuery(build(config), state), range)
+  assert.deepEqual(
+    listQuery(build(config, { id: 1, age: 31 }), state).map(([name, value]) => [
+      name,
+      Number(value),
+    ]),
+    range,
+  )
+})
+
+test("leaves the open end of a range out, for a name that is no field too", () => {
+  const config = {
+    scopes: [
+      {
+        scopes: [
+          { name: "adults", filters: { age: [18, null] } },
+          { name: "young", filters: { age: [null, 17] } },
+        ],
+      },
+    ],
+  }
+  const query = (name) => listQuery(build(config), { ...state, scopes: { "": [name] } })
+
+  assert.deepEqual(query("adults"), [["age_gte", 18]])
+  assert.deepEqual(query("young"), [["age_lte", 17]])
+})
+
+test("takes a name that every object has for a parameter, and a blank value for no filter", () => {
+  const resource = build({
+    clientSide: true,
+    fieldConfig: { age: { type: "integer" } },
+    scopes: [
+      {
+        multiple: true,
+        scopes: [
+          { name: "text", filters: { toString: "1", constructor: "2" } },
+          { name: "none", filters: { age: null, name: "", plan: undefined } },
+        ],
+      },
+    ],
+  })
+  const parts = (names) => scopeParts(resource, { ...state, scopes: { "": names } })
+
+  assert.deepEqual(parts(["text"]), {
+    filters: {},
+    query: [
+      ["toString", "1"],
+      ["constructor", "2"],
+    ],
+  })
+  assert.deepEqual(
+    localList([{ id: 1 }], resource, { ...state, scopes: { "": ["text"] } }).records,
+    [{ id: 1 }],
+  )
+  // Nothing for the API: the list in the browser stays good.
+  assert.deepEqual(parts(["none"]), { filters: {}, query: [] })
 })
 
 test("sends a choice that the field does not list as the page gave it", () => {

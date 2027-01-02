@@ -40,8 +40,10 @@ export function readUrlState(search, prefix) {
 
   const scopes = {}
   for (const [name, value] of params) {
-    if (name === prefix + SCOPE || name.startsWith(`${prefix}${SCOPE}.`)) {
-      scopes[name.slice(prefix.length + SCOPE.length + 1)] = value.split(",").filter(Boolean)
+    const key = name.slice(prefix.length + SCOPE.length + 1)
+    // A list under this name would take the place of what every object has.
+    if ((name === prefix + SCOPE || name.startsWith(`${prefix}${SCOPE}.`)) && key !== "__proto__") {
+      scopes[key] = value.split(",").filter(Boolean)
     }
   }
 

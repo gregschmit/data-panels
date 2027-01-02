@@ -406,8 +406,9 @@ function keyKind(property) {
  */
 function resourcesOf(doc) {
   // A path is below the URL of the API. A key that starts as `//host` would be an address of
-  // another origin, and a browser reads `\` as `/`.
-  const keys = Object.keys(doc.paths).filter((key) => /^\/(?![/\\])/.test(key))
+  // another origin. A browser reads `\` as `/`, and it takes a tab and the end of a line out
+  // of an address before it reads it.
+  const keys = Object.keys(doc.paths).filter((key) => /^\/(?![/\\])[^\t\n\r]*$/.test(key))
   const found = new Map()
   for (const key of keys) {
     const base = key.replace(/\/+$/, "")

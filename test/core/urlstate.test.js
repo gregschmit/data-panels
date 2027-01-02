@@ -40,6 +40,15 @@ test("reads the scopes of a panel by the key of their group", () => {
   assert.deepEqual(readUrlState("?scopes=a&scoped.b=c", "").scopes, {})
 })
 
+test("takes no name from the address that every object has", () => {
+  const { scopes, filters } = readUrlState("?scope.__proto__=a,b&filter.__proto__=c", "")
+
+  assert.deepEqual(scopes, {})
+  assert.ok(Object.getPrototypeOf(scopes) === Object.prototype)
+  assert.ok(Object.getPrototypeOf(filters) === Object.prototype)
+  assert.equal(Object.hasOwn(readUrlState("?scope.toString=a", "").scopes, "toString"), true)
+})
+
 test("reads an address with no prefix, and takes no page that is not a number", () => {
   assert.equal(readUrlState("?page=2", "").page, 2)
   assert.equal(readUrlState("?page=0", "").page, null)
