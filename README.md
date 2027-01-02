@@ -185,7 +185,8 @@ function from the sort keys (`[{ field, desc }]`) to parameters, for an API with
 
 A click on a heading sorts by that column, a second click turns the order, and a third takes the
 column out of the order. The column of the last click is the first key: the columns of earlier
-clicks, and those of `initialSort`, only put records with the same value in order.
+clicks, and those of `initialSort`, only put records with the same value in order. The arrow of
+the first key is the strong one.
 
 An API can take the place of the first record of a page in place of the number of the page
 (`?offset=20&limit=10`). Name the two parameters, and the panel sends them:

@@ -4419,10 +4419,12 @@ export class DataPanel extends LitElement {
       return html`<th>${field.label}</th>`
     }
 
-    const key = this._sort.find((item) => item.field === field.name)
+    const place = this._sort.findIndex((item) => item.field === field.name)
+    const key = this._sort[place]
     const direction = key ? (key.desc ? "descending" : "ascending") : "none"
 
-    return html`<th aria-sort=${direction}>
+    // The first key of the sort stands out. A later key only puts equal records in order.
+    return html`<th aria-sort=${direction} ?data-sort-later=${place > 0}>
       <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
         ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>
