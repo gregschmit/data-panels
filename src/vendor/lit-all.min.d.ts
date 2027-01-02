@@ -1,0 +1,52 @@
+// The types of the vendored Lit bundle, as far as the panels use it. They are written by hand,
+// so that a TypeScript project needs no other package for the types of a panel.
+
+export interface TemplateResult {
+  readonly _$litType$: number
+  readonly strings: TemplateStringsArray
+  readonly values: unknown[]
+}
+
+/** Renders nothing in the place of a value. */
+export const nothing: unique symbol
+
+export function html(strings: TemplateStringsArray, ...values: unknown[]): TemplateResult
+
+export type PropertyValues = Map<PropertyKey, unknown>
+
+export interface PropertyDeclaration {
+  attribute?: boolean | string
+  type?: unknown
+  state?: boolean
+  reflect?: boolean
+  noAccessor?: boolean
+  hasChanged?(value: unknown, old: unknown): boolean
+}
+
+export class LitElement extends HTMLElement {
+  static properties: Record<string, PropertyDeclaration>
+  readonly renderRoot: HTMLElement | DocumentFragment
+  readonly updateComplete: Promise<boolean>
+  readonly hasUpdated: boolean
+  readonly isUpdatePending: boolean
+  connectedCallback(): void
+  disconnectedCallback(): void
+  attributeChangedCallback(name: string, old: string | null, value: string | null): void
+  requestUpdate(name?: PropertyKey, oldValue?: unknown): void
+  protected createRenderRoot(): HTMLElement | DocumentFragment
+  protected willUpdate(changed: PropertyValues): void
+  protected firstUpdated(changed: PropertyValues): void
+  protected updated(changed: PropertyValues): void
+  protected render(): unknown
+}
+
+// The directives. Each gives a value for a place in a template.
+export function guard<T>(dependencies: unknown, make: () => T): unknown
+export function keyed(key: unknown, value: unknown): unknown
+export function live(value: unknown): unknown
+export function ref(callback: (element: Element | undefined) => void): unknown
+export function repeat<T>(
+  items: Iterable<T>,
+  keyOrTemplate: (item: T, index: number) => unknown,
+  template?: (item: T, index: number) => unknown,
+): unknown

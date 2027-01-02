@@ -28,6 +28,7 @@ function place(tip, button) {
 export function watchLongPress(host) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
+  /** @returns {HTMLElement|null} */
   const tip = () => host.querySelector(":scope > .dp-tip")
 
   let timer = null
@@ -53,7 +54,8 @@ export function watchLongPress(host) {
         return
       }
 
-      const button = event.target.closest?.("[data-tip]")
+      /** @type {HTMLElement|null|undefined} */
+      const button = /** @type {Element} */ (event.target).closest?.("[data-tip]")
       // A nested panel watches its own buttons.
       if (!button || button.closest("data-panel") !== host) {
         return

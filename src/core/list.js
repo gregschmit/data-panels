@@ -183,7 +183,11 @@ function dayEnd(day, last) {
   // before the time: the clock of that day can differ from that of another year.
   const moment = new Date(0)
   moment.setFullYear(year, month - 1, date)
-  moment.setHours(...(last ? [23, 59, 59, 999] : [0, 0, 0, 0]))
+  if (last) {
+    moment.setHours(23, 59, 59, 999)
+  } else {
+    moment.setHours(0, 0, 0, 0)
+  }
   return moment
 }
 
@@ -275,7 +279,9 @@ export function listQuery(resource, state) {
       const raw = state.filters[name]
       if (field.filter === "range") {
         const ends = rangeEnds(field, raw)
-        return field.filterParam.map((param, i) => [param, ends[i]])
+        // A range has a parameter for each of its ends.
+        const params = /** @type {string[]} */ (field.filterParam)
+        return params.map((param, i) => [param, ends[i]])
       }
 
       return [[field.filterParam ?? name, filterValue(field, raw)]]
@@ -386,13 +392,24 @@ function dig(object, path) {
 }
 
 /**
+ * What a list response held: the records and their page, or the one record of a singular
+ * resource, or the reason that it is neither.
+ *
+ * @typedef {object} ListResult
+ * @property {object[]} [records]
+ * @property {PageInfo|null} [page]
+ * @property {object} [record]
+ * @property {string} [error]
+ */
+
+/**
  * Read the body of a list response. It can be an array, a page of records, or (for a singular
  * resource) one record.
  *
  * @param {*} payload
  * @param {import("./resource.js").Resource} resource
  * @param {ListState} state  What was requested.
- * @returns {{records: object[], page: PageInfo|null} | {record: object} | {error: string}}
+ * @returns {ListResult}
  */
 export function parseList(payload, resource, state) {
   if (Array.isArray(payload)) {

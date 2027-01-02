@@ -574,10 +574,11 @@ import { describeOpenAPI, buildResource, parseList, request } from "data-panels/
 ## Development
 
 ```sh
-npm install       # Only for the tests and the formatter.
+npm install       # Only for the tests, the formatter and the type check.
 npm run dev       # The demo page and a mock API, at http://localhost:8080.
 npm test
 npm run format
+npm run types     # Check the JSDoc types of the source with TypeScript.
 npm run vendor    # Download the pinned Lit bundle again.
 npm run test:rrf  # Live tests against Rails REST Framework. Needs Ruby.
 npm run test:drf  # Live tests against Django REST Framework. Needs uv.
@@ -588,7 +589,7 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
 
-CI runs the formatter check and the fast tests on each push. From `master`, it then puts the
+CI runs the formatter check, the type check and the fast tests on each push. From `master`, it then puts the
 demo page on GitHub Pages. That copy of the page has no server, so it runs the mock API in the
 browser.
 
@@ -596,6 +597,6 @@ To release: give the "Unreleased" part of [CHANGELOG.md](CHANGELOG.md) its versi
 
 ```sh
 npm version minor       # Sets the version, and makes the commit and the tag.
-npm publish             # Runs the formatter check and the fast tests first.
+npm publish             # Runs the checks and the fast tests first.
 git push --follow-tags
 ```

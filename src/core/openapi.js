@@ -371,9 +371,9 @@ function isKey(property) {
  * `user` or `user_id` is a record of `/users`, and `teams` or `team_ids` is a list of records of
  * `/teams`.
  *
- * @param {object} doc
+ * @param {Record<string, *>} doc
  * @param {string} name  The name of the field.
- * @param {object} property  The schema of the field.
+ * @param {Record<string, *>} property  The schema of the field.
  * @param {ReturnType<typeof resourcesOf>} resources
  * @returns {{key: string, pk: string, many: boolean}|null}
  */
@@ -418,7 +418,7 @@ function collectionPath(paths, src) {
 /**
  * Describe the resource at `src`.
  *
- * @param {object} doc  An OpenAPI 3 document.
+ * @param {Record<string, *>} doc  An OpenAPI 3 document.
  * @param {string} src  The URL of the resource.
  * @param {Record<string, string>} [inflections]  For a label that comes from a name.
  * @returns {ResourceSchema|null}  Null when the document does not have the resource.

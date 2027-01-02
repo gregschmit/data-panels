@@ -71,7 +71,7 @@ function renderList(panel, field, list, record, detail) {
  * The content of a field in the table, or in the detail view. A renderer can return text, a
  * template or a DOM node. Text is never read as HTML.
  *
- * @param {HTMLElement} panel
+ * @param {import("./data-panel.js").DataPanel} panel
  * @param {Resource} resource
  * @param {Field} field
  * @param {object} record
@@ -137,10 +137,37 @@ function applyAttributes(element, attributes) {
  * The element with the focus. In a shadow tree, the document knows only the host of the tree.
  *
  * @param {Node} node  A node of the tree to look in.
- * @returns {Element|null}
+ * @returns {HTMLElement|null}
  */
 export function focused(node) {
-  return node.getRootNode().activeElement ?? null
+  const root = /** @type {Document|ShadowRoot} */ (node.getRootNode())
+
+  return /** @type {HTMLElement|null} */ (root.activeElement ?? null)
+}
+
+/**
+ * The first element in `root` that matches the selector. An element of a page can take the
+ * focus, which the type of `querySelector` does not say.
+ *
+ * @template {Element} [E=HTMLElement]
+ * @param {ParentNode|null|undefined} root
+ * @param {string} selector
+ * @returns {E|null}
+ */
+export function find(root, selector) {
+  return root?.querySelector(selector) ?? null
+}
+
+/**
+ * Each element in `root` that matches the selector.
+ *
+ * @template {Element} [E=HTMLElement]
+ * @param {ParentNode|null|undefined} root
+ * @param {string} selector
+ * @returns {E[]}
+ */
+export function findAll(root, selector) {
+  return root ? /** @type {E[]} */ ([...root.querySelectorAll(selector)]) : []
 }
 
 // The Enter key in a search box must not send the form around it.
@@ -537,7 +564,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
 /**
  * The input of one field, with no label, and its errors.
  *
- * @param {HTMLElement} panel
+ * @param {import("./data-panel.js").DataPanel} panel
  * @param {Field} field
  * @param {FormOptions} options
  */
@@ -575,6 +602,7 @@ function renderField(panel, field, options) {
   const group = field.multiple || field.association?.many || field.association?.input === "form"
   const required = field.required ? "dp-required" : ""
 
+  /** @type {unknown} */
   let label = html`<label for=${id} class=${required}>${field.label}</label>`
   if (checkbox) {
     label = nothing
@@ -601,7 +629,7 @@ function isFixed(resource, field, record) {
 /**
  * The inputs of a form.
  *
- * @param {HTMLElement} panel
+ * @param {import("./data-panel.js").DataPanel} panel
  * @param {Resource} resource
  * @param {import("../core/resource.js").FieldList} list
  * @param {FormOptions} options
@@ -617,7 +645,7 @@ export function renderFields(panel, resource, list, options, groupName = null) {
         )
       }
 
-      const field = resource.fields[item]
+      const field = resource.fields[/** @type {string} */ (item)]
       if (!field || field.readonly || isFixed(resource, field, options.record)) {
         return nothing
       }
@@ -636,7 +664,7 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {string} raw  What the input holds now.
  * @param {(raw: string, typing: boolean) => void} onChange  `typing` is true while the user
  *   types, and false when the value is complete.
- * @param {object} [words]  The `words` of the panel.
+ * @param {import("../core/words.js").Words} [words]  The `words` of the panel.
  * @param {*} [remove]  A button that takes the filter away.
  * @param {Array<{value: string, label: string}>|null} [given]  The choices of the filter, when
  *   the field itself has none: the records of an association.

@@ -117,7 +117,7 @@ export function optionIndex(field, value) {
 /**
  * @param {Field} field
  * @param {*} value
- * @param {object} [words]  The `words` of the panel.
+ * @param {import("./words.js").Words} [words]  The `words` of the panel.
  */
 export function booleanText(field, value, words) {
   const format = field.format || {}
@@ -324,7 +324,7 @@ function summaryFields(field, record) {
  *
  * @param {Field} field
  * @param {*} value
- * @param {{locale?: string, words?: object}} [resource]  The resource of the field, for its
+ * @param {{locale?: string, words?: import("./words.js").Words}} [resource]  The resource of the field, for its
  *   locale and its words.
  */
 export function formatValue(field, value, resource) {

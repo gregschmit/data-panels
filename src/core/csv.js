@@ -11,17 +11,17 @@ const FORMULA = /^[\t\r]|^[\s\u0000-\u001f]*[=+\-@]/
  * The text of one cell: the value as the API gave it, so that a spreadsheet can count with a
  * number and sort a date. A choice gives its label, and an associated record gives its name.
  *
- * @param {import("./resource.js").Field} field
+ * @param {import("./resource.js").Field|null} field  Null: the value is plain text.
  * @param {*} value
  * @returns {string}
  */
 export function csvCell(field, value) {
   // A choice can have a label for the blank value.
-  if (isBlank(value) && !field.options) {
+  if (isBlank(value) && !field?.options) {
     return ""
   }
 
-  const plain = !field.options && typeof value !== "object"
+  const plain = !field?.options && typeof value !== "object"
   const text = plain ? String(value) : formatValue(field, value)
   const safe = FORMULA.test(text) && Number.isNaN(Number(text)) ? `'${text}` : text
 
@@ -42,7 +42,7 @@ export function toCsv(resource, records, names = resource.exportFields ?? resour
   // A label can be a template of the page, which has no text.
   const head = fields.map((field) =>
     csvCell(
-      {},
+      null,
       typeof field.label === "string" ? field.label : humanize(field.name, resource.inflections),
     ),
   )

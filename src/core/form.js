@@ -108,16 +108,16 @@ export function toInput(field, value) {
  *
  * @param {Field} field
  * @param {string|boolean} raw
- * @param {object} [words]  The `words` of the panel, for the error.
+ * @param {import("./words.js").Words} [words]  The `words` of the panel, for the error.
  * @returns {{value: *} | {error: string}}
  */
 export function fromInput(field, raw, words) {
   if (field.association) {
-    return { value: raw === "" ? null : JSON.parse(raw) }
+    return { value: raw === "" ? null : JSON.parse(String(raw)) }
   }
 
   if (field.options && field.multiple) {
-    return { value: JSON.parse(raw || "[]").map((index) => field.options[index]?.value) }
+    return { value: JSON.parse(String(raw || "[]")).map((index) => field.options[index]?.value) }
   }
 
   if (field.options) {
@@ -150,7 +150,7 @@ export function fromInput(field, raw, words) {
       return Number.isNaN(number) ? { error: phrase(words, "mustBeNumber") } : { value: number }
     }
     case "datetime": {
-      const date = new Date(raw)
+      const date = new Date(String(raw))
       return Number.isNaN(date.getTime())
         ? { error: phrase(words, "mustBeDateTime") }
         : { value: date.toISOString() }
@@ -159,7 +159,7 @@ export function fromInput(field, raw, words) {
     case "object":
     case "array":
       try {
-        return { value: JSON.parse(raw) }
+        return { value: JSON.parse(String(raw)) }
       } catch {
         return { error: phrase(words, "mustBeJSON") }
       }
@@ -178,7 +178,7 @@ export function fromInput(field, raw, words) {
  * @param {Record<string, string|boolean>} inputs  The current input values, by field name.
  * @param {object|null} record  The record under edit, or null for a new one.
  * @param {boolean} [all]  Send the unchanged values too, for an API that replaces the record.
- * @param {object} [words]  The `words` of the panel, for the errors.
+ * @param {import("./words.js").Words} [words]  The `words` of the panel, for the errors.
  * @returns {{body: object, errors: Record<string, string[]>}}
  */
 export function readForm(fields, inputs, record, all = false, words = undefined) {

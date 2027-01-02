@@ -49,7 +49,7 @@ function metadataField(info) {
 }
 
 /**
- * @param {object} doc  The body of the `OPTIONS` response.
+ * @param {Record<string, *>} doc  The body of the `OPTIONS` response.
  * @returns {ResourceSchema|null}  Null when the answer names no fields (the user may not write).
  */
 export function describeDRF(doc) {

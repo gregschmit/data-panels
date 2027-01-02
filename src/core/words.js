@@ -109,9 +109,15 @@ export const WORDS = {
 }
 
 /**
+ * A table of words. An entry is a text, or a function from the values to the text.
+ *
+ * @typedef {Record<string, string|((values: Record<string, *>) => string)>} Words
+ */
+
+/**
  * The text of an entry, with its values in place.
  *
- * @param {Record<string, string|Function>|null|undefined} words  The table of a panel.
+ * @param {Words|null|undefined} words  The table of a panel.
  * @param {keyof typeof WORDS} key
  * @param {Record<string, *>} [values]
  * @returns {string}
@@ -121,7 +127,7 @@ export function phrase(words, key, values = {}) {
   // An entry that is no text and no function is a mistake: the panel's own words are better.
   const entry = ["string", "function"].includes(typeof own) ? own : (WORDS[key] ?? key)
   if (typeof entry === "function") {
-    return String(entry(values))
+    return String(/** @type {Function} */ (entry)(values))
   }
 
   return String(entry).replace(/\{(\w+)\}/g, (mark, name) =>

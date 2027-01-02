@@ -30,19 +30,22 @@ import { phrase } from "./words.js"
  *   user can add, change and remove them there, and they go to the API with this record. The
  *   API must send the associated records, not only their keys.
  * @property {NestedWrite|null} nested  With a subform: how the associated records go in a write.
- * @property {object|null} form  With a subform: the configuration of the associated resource,
+ * @property {Record<string, *>|null} form  With a subform: the configuration of the associated
+ *   resource,
  *   such as `createFields`, `updateFields`, `fieldConfig` and `recordTitle`. With `src`, the API
  *   describes that resource.
  * @property {string[]|null} fields  The fields of an associated record that the API gives, when
  *   its description says so. A subform with no `src` has these fields.
- * @property {object|null} create  The form lets the user make a new associated record. The
+ * @property {Record<string, *>|null} create  The form lets the user make a new associated
+ *   record. The
  *   object is the configuration of that form's panel.
  * @property {string|null} foreignKey  The field of the associated records that points back to
  *   this record. With `src`, it gives a nested panel: `src` filtered by this record. The forms of
  *   a nested panel and of a subform do not ask for it.
  * @property {string|null} nestedSrc  The URL of a nested resource, such as
  *   `/api/users/{id}/emails`. Gives a nested panel.
- * @property {object|null} panel  The configuration of the nested panel in the detail view, or
+ * @property {Record<string, *>|null} panel  The configuration of the nested panel in the detail
+ *   view, or
  *   null for no nested panel.
  */
 
@@ -215,8 +218,12 @@ export const DEFAULTS = {
   clientSide: false,
   /** Null: yes when the schema says that the API can sort, or with `clientSide`. */
   sortable: null,
-  /** The parameter that takes `name,-age`. Or a function from the sort keys
-   * (`[{ field, desc }]`) to parameters, for an API with another form. */
+  /**
+   * The parameter that takes `name,-age`. Or a function from the sort keys
+   * (`[{ field, desc }]`) to parameters, for an API with another form.
+   *
+   * @type {string|((sort: Array<{field: string, desc: boolean}>) => Record<string, *>)}
+   */
   sortParam: "ordering",
   initialSort: "",
   /** Show a search box. Null: yes when the schema says that the API can search. */
@@ -377,7 +384,7 @@ const KINDS = ["belongsTo", "hasOne", "hasMany", "habtm"]
  * @param {string} name  The field's name.
  * @param {FieldType} type
  * @param {import("./openapi.js").SchemaAssociation|undefined} found  From the schema.
- * @param {object|false|undefined} given  From the configuration.
+ * @param {Record<string, *>|false|undefined} given  From the configuration.
  * @param {*} sample  The field's value in a record, or undefined.
  * @returns {Association|null}
  */
@@ -437,6 +444,7 @@ function buildAssociation(name, type, found, given, sample) {
   const keys = [own.pkField ?? pk, foreignKey]
   const described = Boolean(src) || named.some((field) => !keys.includes(field))
   const onlyNested = Boolean(found?.nested) && !param && described
+  /** @type {Association["input"]} */
   let input = many ? "search" : "list"
   if (["list", "search", "form"].includes(given.input)) {
     input = given.input
@@ -551,11 +559,12 @@ export function buildResource(config, schema = null, sample = null) {
     config.sortable ??
     (config.clientSide ||
       Boolean(schema?.anyQuery) ||
-      Boolean(schema?.queryParams?.includes(config.sortParam)))
+      Boolean(schema?.queryParams?.includes(/** @type {string} */ (config.sortParam))))
 
   /** @type {Record<string, Field>} */
   const fields = {}
   for (const name of allNames) {
+    /** @type {Partial<import("./openapi.js").SchemaField>} */
     const fromSchema = schemaFields[name] || {}
     const fromConfig = fieldConfig[name] || {}
     const type = fromConfig.type || fromSchema.type || (sample ? inferType(sample[name]) : "string")
@@ -928,7 +937,7 @@ export function inheritedConfig(resource, src) {
  * @param {Resource} resource
  * @param {Field} field
  * @param {object} record
- * @returns {object|null}
+ * @returns {Record<string, *>|null}
  */
 export function nestedConfig(resource, field, record) {
   const association = field.association

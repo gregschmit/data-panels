@@ -18,7 +18,8 @@ import { phrase } from "./words.js"
  * @property {Record<string, string>} [headers]
  * @property {typeof fetch} [fetch]
  * @property {AbortSignal} [signal]
- * @property {object} [words]  The `words` of the panel, for the messages of this module.
+ * @property {import("./words.js").Words} [words]  The `words` of the panel, for the messages of
+ *   this module.
  */
 
 /**

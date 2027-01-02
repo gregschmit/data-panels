@@ -35,6 +35,8 @@ import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase } from "../core/words.js"
 import { icon } from "./icons.js"
 import {
+  find,
+  findAll,
   focused,
   renderFields,
   renderFilter,
@@ -59,6 +61,13 @@ import { placeMenu, watchLongPress } from "./touch.js"
  * @property {string[]} [baseErrors]  Errors that belong to no field.
  * @property {Record<string, string[]>} [errors]  Errors by field name.
  * @property {string|null} [editing]  In a detail view: the field that has its input open.
+ */
+
+/**
+ * What a load of the list gave. `partial`: the list has more pages than the panel takes.
+ * `changed`: the list changed between two requests, so records can be missing.
+ *
+ * @typedef {import("../core/list.js").ListResult & {partial?: boolean, changed?: boolean}} Listed
  */
 
 /**
@@ -122,6 +131,7 @@ function csrfHeaders(url) {
     return {}
   }
 
+  /** @type {HTMLMetaElement|null} */
   const meta = document.querySelector('meta[name="csrf-token"]')
   if (meta?.content) {
     return { "X-CSRF-Token": meta.content }
@@ -446,7 +456,7 @@ export class DataPanel extends LitElement {
 
   connectedCallback() {
     super.connectedCallback()
-    adoptStyles(this.getRootNode())
+    adoptStyles(/** @type {Document|ShadowRoot} */ (this.getRootNode()))
     this._stopLongPress = watchLongPress(this)
     this._watchWidth()
 
@@ -536,19 +546,21 @@ export class DataPanel extends LitElement {
 
   // A dialog can open, and an input can take the focus, only when it is in the page.
   updated() {
-    for (const dialog of this.querySelectorAll(":scope > dialog.dp-dialog")) {
+    /** @type {NodeListOf<HTMLDialogElement>} */
+    const dialogs = this.querySelectorAll(":scope > dialog.dp-dialog")
+    for (const dialog of dialogs) {
       if (!dialog.open && this.isConnected) {
         dialog.showModal?.()
-        dialog.querySelector(":scope > .dp-confirm-actions [autofocus]")?.focus()
+        find(dialog, ":scope > .dp-confirm-actions [autofocus]")?.focus()
       }
     }
 
     if (this._focusId) {
       const id = this._focusId
       this._focusId = null
-      const found = [...this.querySelectorAll("form.dp-inline [id]")].find((item) => item.id === id)
+      const found = findAll(this, "form.dp-inline [id]").find((item) => item.id === id)
       // A group of checkboxes has the id, and its first box takes the focus.
-      const control = found?.matches(CONTROLS) ? found : found?.querySelector(CONTROLS)
+      const control = found?.matches(CONTROLS) ? found : find(found, CONTROLS)
       control?.focus()
     }
   }
@@ -642,7 +654,7 @@ export class DataPanel extends LitElement {
       // A dialog opens before this form is there, so the dialog itself has the focus.
       await this.updateComplete
       if (this.closest("dialog")?.open && !this.contains(focused(this))) {
-        this.querySelector(`form :is(${CONTROLS}):not([disabled])`)?.focus()
+        find(this, `form :is(${CONTROLS}):not([disabled])`)?.focus()
       }
       return
     }
@@ -721,7 +733,7 @@ export class DataPanel extends LitElement {
   /**
    * A word, or a sentence, of the panel (see the `words` option).
    *
-   * @param {string} key  A key of `WORDS`.
+   * @param {Parameters<typeof phrase>[1]} key  A key of `WORDS`.
    * @param {Record<string, *>} [values]
    */
   _t(key, values) {
@@ -1000,7 +1012,7 @@ export class DataPanel extends LitElement {
    * Ask the API for the list. With `clientSide`, an API that pages its list anyway gives the
    * other pages in more requests.
    *
-   * @returns {Promise<import("../core/list.js").ListResult & {partial?: boolean}>}
+   * @returns {Promise<Listed>}
    */
   async _loadList(resource, state, stale) {
     let query
@@ -1069,6 +1081,7 @@ export class DataPanel extends LitElement {
     }
 
     const result = await this._request(collectionUrl(resource), { query })
+    /** @type {Listed} */
     const list = result.ok ? parseList(result.data, resource, state) : { error: result.error }
     if (cursor && list.page && !stale()) {
       // The page has no number for the API: the user goes on, or back, one page at a time.
@@ -1092,9 +1105,7 @@ export class DataPanel extends LitElement {
    *   queryOf  The query of a page, from its number, from the count of the records that came
    *   before it, and from the cursor that the page before it gave.
    * @param {() => boolean} stale  True when nobody waits for the list any more.
-   * @returns {Promise<{records: object[], partial?: boolean, changed?: boolean}
-   *   | {record: object} | {error: string}>}  `partial`: the list has more pages than the panel
-   *   takes. `changed`: the list changed between two requests, so records can be missing.
+   * @returns {Promise<Listed>}
    */
   async _loadPages(resource, queryOf, stale) {
     const url = collectionUrl(resource)
@@ -1701,6 +1712,7 @@ export class DataPanel extends LitElement {
   // document too: the Tab key and a screen reader go in the order that shows. The move makes
   // a new input, which gets the focus and the selection of the old one.
   _moveSearch() {
+    /** @returns {HTMLInputElement|null} */
     const box = () => this.querySelector(":scope > .dp-header .dp-search")
     const old = box()
     this.requestUpdate()
@@ -1708,11 +1720,11 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const selection = [old.selectionStart, old.selectionEnd, old.selectionDirection]
+    const { selectionStart, selectionEnd, selectionDirection } = old
     this.updateComplete.then(() => {
       const moved = box()
       moved?.focus()
-      moved?.setSelectionRange(...selection)
+      moved?.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
     })
   }
 
@@ -1855,27 +1867,28 @@ export class DataPanel extends LitElement {
   _rowOf(key) {
     const index = this.records.findIndex((record, i) => this._keyOf(record, i) === key)
 
-    return this.querySelector(
+    return find(
+      this,
       `:scope > .dp-body > .dp-table-wrapper > table > tbody > tr.dp-record[data-row="${index}"]`,
     )
   }
 
   _focusAction(key, action) {
-    const scope = key === PANEL ? this.querySelector(":scope > .dp-header") : this._rowOf(key)
-    const button = scope?.querySelector(`[data-action="${action}"]`)
-    ;(button || this.querySelector(":scope > .dp-header button"))?.focus()
+    const scope = key === PANEL ? find(this, ":scope > .dp-header") : this._rowOf(key)
+    const button = find(scope, `[data-action="${action}"]`)
+    ;(button || find(this, ":scope > .dp-header button"))?.focus()
   }
 
   // Give the focus to the pencil of a field in the detail view.
   _focusPencil(key, field) {
     const view =
       key === PANEL
-        ? this.querySelector(":scope > .dp-body > .dp-view.dp-show")
-        : this._rowOf(key)?.nextElementSibling?.querySelector(":scope > td > .dp-view.dp-show")
-    const pencil = [...(view?.querySelectorAll(":scope > dl > dd > [data-action]") || [])].find(
+        ? find(this, ":scope > .dp-body > .dp-view.dp-show")
+        : find(this._rowOf(key)?.nextElementSibling, ":scope > td > .dp-view.dp-show")
+    const pencil = findAll(view, ":scope > dl > dd > [data-action]").find(
       (button) => button.dataset.action === `edit-${field.name}`,
     )
-    ;(pencil || this.querySelector(":scope > .dp-header button"))?.focus()
+    ;(pencil || find(this, ":scope > .dp-header button"))?.focus()
   }
 
   // The element that had the focus can go away with a change. Then the focus stays in the panel.
@@ -1886,8 +1899,8 @@ export class DataPanel extends LitElement {
     }
 
     const first =
-      this.querySelector(":scope > .dp-body > .dp-table-wrapper th.dp-select input:enabled") ||
-      this.querySelector(":scope > .dp-header button")
+      find(this, ":scope > .dp-body > .dp-table-wrapper th.dp-select input:enabled") ||
+      find(this, ":scope > .dp-header button")
     first?.focus()
   }
 
@@ -1942,7 +1955,7 @@ export class DataPanel extends LitElement {
     await this.updateComplete
     // The button of the new page is now the mark of the current page.
     if (inside && !this.contains(focused(this))) {
-      this.querySelector(":scope > .dp-body > .dp-footer [aria-current=page]")?.focus()
+      find(this, ":scope > .dp-body > .dp-footer [aria-current=page]")?.focus()
     }
   }
 
@@ -2131,7 +2144,9 @@ export class DataPanel extends LitElement {
     const id = name === null ? `${this._uid}-addfilter` : `${this._uid}-filter-${name}`
 
     // The panel can be in a shadow tree, which the document does not search.
-    return this.getRootNode().getElementById?.(id) ?? null
+    const root = /** @type {Document|ShadowRoot} */ (this.getRootNode())
+
+    return root.getElementById?.(id) ?? null
   }
 
   async _addFilter(name) {
@@ -2174,7 +2189,7 @@ export class DataPanel extends LitElement {
   }
 
   _filterToggle() {
-    return this.querySelector(":scope > .dp-header [data-action=filter]")
+    return find(this, ":scope > .dp-header [data-action=filter]")
   }
 
   // Forget what the user typed in the box that searches the records of a filter.
@@ -2452,7 +2467,9 @@ export class DataPanel extends LitElement {
 
     this._question = null
     // The browser gives the focus back to the button that asked. That button can be gone.
-    this.querySelector(":scope > dialog.dp-confirm")?.close?.()
+    /** @type {HTMLDialogElement|null} */
+    const dialog = this.querySelector(":scope > dialog.dp-confirm")
+    dialog?.close?.()
     this._keepFocus(question.inside)
     question.resolve(yes)
   }
@@ -2806,6 +2823,7 @@ export class DataPanel extends LitElement {
   // searches. The new control takes the focus of the one that it replaces.
   async _keepFilterFocus() {
     const active = focused(this)
+    /** @type {HTMLElement|null|undefined} */
     const filter = active?.closest?.(".dp-filter")
     if (!filter || filter.closest("data-panel") !== this) {
       return
@@ -2841,9 +2859,9 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const search = option.closest(".dp-picker").querySelector(".dp-picker-search")
+    const search = find(option.closest(".dp-picker"), ".dp-picker-search")
     await this.updateComplete
-    if (option.isConnected || !search.isConnected) {
+    if (option.isConnected || !search?.isConnected) {
       return
     }
     search.focus()
@@ -3519,7 +3537,9 @@ export class DataPanel extends LitElement {
 
   // The browser gives the focus back to the button that opened the dialog.
   _closeDialog() {
-    this.querySelector(":scope > dialog.dp-create")?.close?.()
+    /** @type {HTMLDialogElement|null} */
+    const dialog = this.querySelector(":scope > dialog.dp-create")
+    dialog?.close?.()
     this._dialog = null
   }
 
@@ -3565,22 +3585,20 @@ export class DataPanel extends LitElement {
     this.requestUpdate()
     await this.updateComplete
 
-    const input = [...this.querySelectorAll("[id]")].find((element) => element.id === inputId)
+    const input = findAll(this, "[id]").find((element) => element.id === inputId)
     if (input?.tagName === "SELECT") {
-      input.value = value
+      ;/** @type {HTMLSelectElement} */ (input).value = value
       input.focus()
     } else if (input) {
-      const box = [...input.querySelectorAll("input[type=checkbox]")].find(
-        (item) => item.value === value,
-      )
+      /** @type {HTMLInputElement[]} */
+      const boxes = findAll(input, "input[type=checkbox]")
+      const box = boxes.find((item) => item.value === value)
       if (box) {
         box.checked = true
         box.focus()
       }
       // An input that searches shows the new record by itself.
-      const search = input.matches(".dp-picker-search")
-        ? input
-        : input.querySelector(".dp-picker-search")
+      const search = input.matches(".dp-picker-search") ? input : find(input, ".dp-picker-search")
       if (!box || box.hidden) {
         search?.focus()
       }
@@ -3729,7 +3747,7 @@ export class DataPanel extends LitElement {
         onClick: async () => {
           this._alert = null
           await this.updateComplete
-          this.querySelector(":scope > .dp-header button")?.focus()
+          find(this, ":scope > .dp-header button")?.focus()
         },
       })}
     </div>`
@@ -4054,7 +4072,7 @@ export class DataPanel extends LitElement {
     const shown = list.filter((column) => !column.hidden).length
     const changed = Object.values(this._columns).some((names) => names.length > 0)
     const row = (name) =>
-      [...this.querySelectorAll(":scope > .dp-body > .dp-columns li")].find(
+      findAll(this, ":scope > .dp-body > .dp-columns li").find(
         (item) => item.dataset.column === name,
       )
     const toggle = (name, show) => {
@@ -4093,9 +4111,9 @@ export class DataPanel extends LitElement {
       // The browser takes the focus from a button that moves. At an end of the list the button
       // is off, so its pair gets the focus.
       await this.updateComplete
-      const buttons = [...(row(name)?.querySelectorAll("[data-action]") ?? [])].filter(
-        (button) => !button.disabled,
-      )
+      /** @type {HTMLButtonElement[]} */
+      const all = findAll(row(name), "[data-action]")
+      const buttons = all.filter((button) => !button.disabled)
       const same = buttons.find((button) => button.dataset.action === (by < 0 ? "up" : "down"))
       ;(same ?? buttons[0])?.focus()
     }
@@ -4103,12 +4121,14 @@ export class DataPanel extends LitElement {
       this._writeColumns({ order: [], hidden: [], shown: [] })
       // The button is gone. The box of the only column that shows is off.
       await this.updateComplete
-      const view = this.querySelector(":scope > .dp-body > .dp-columns")
+      const view = find(this, ":scope > .dp-body > .dp-columns")
       if (!view) {
         return
       }
-      const box = [...view.querySelectorAll("li input")].find((input) => !input.disabled)
-      ;(box ?? view.querySelector("[data-action=close]"))?.focus()
+      /** @type {HTMLInputElement[]} */
+      const boxes = findAll(view, "li input")
+      const box = boxes.find((input) => !input.disabled)
+      ;(box ?? find(view, "[data-action=close]"))?.focus()
     }
 
     return html`<div class="dp-view dp-columns">
@@ -4406,6 +4426,7 @@ export class DataPanel extends LitElement {
   }
 
   _renderDetail(resource, record, key) {
+    /** @type {Partial<View>} */
     const view = this._getView(key) || {}
     const fields = resource.showFields.map((name) => resource.fields[name])
     const editable =
@@ -4511,6 +4532,7 @@ export class DataPanel extends LitElement {
   }
 
   _renderForm(resource, record, key) {
+    /** @type {Partial<View>} */
     const view = this._getView(key) || {}
     const list = record ? resource.updateFields : resource.createFields
     const problems = [view.message, ...(view.baseErrors || [])].filter(Boolean)

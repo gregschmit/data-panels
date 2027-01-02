@@ -42,8 +42,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Quality
 
-- [ ] Check the types with `tsc --checkJs` in CI. The source has JSDoc types, but nothing reads
-      them.
+- [ ] Make the type check strict. `npm run types` runs TypeScript without `strict`, so it does
+      not look for a value that can be null.
 - [ ] Ship type declarations for TypeScript users.
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
