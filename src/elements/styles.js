@@ -1396,6 +1396,10 @@ const CSS = `
     border-end-start-radius: var(--_dp-radius);
     border-end-end-radius: var(--_dp-radius);
   }
+  /* The view of a text box that is off looks as that text box does. */
+  data-panel .dp-editor-preview[aria-disabled="true"] {
+    opacity: 0.6;
+  }
   /* The address of a link, and the reason that a text does not change in the visual mode. */
   data-panel .dp-editor-link,
   data-panel .dp-editor-note {

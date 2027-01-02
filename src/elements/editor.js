@@ -312,7 +312,8 @@ const stateOf = (view) =>
   [
     formatOf(view),
     toggleOf(view).dataset.action,
-    isLocked(inputOf(view)),
+    inputOf(view).readOnly,
+    inputOf(view).matches(":disabled"),
     inputOf(view).value,
   ].join("\0")
 
@@ -400,12 +401,19 @@ function fillView(view) {
     holds,
   })
   ranges.delete(view)
-  view.contentEditable = String(edits)
-  // A text box that does not change still takes the focus, as a text box of the browser does.
-  view.tabIndex = textbox ? 0 : -1
-  if (textbox) {
-    view.setAttribute("aria-readonly", String(!edits))
+  if (!edits) {
+    // The view can have the focus: it is no editor now, and the browser does not say so.
+    // Some browsers take a setting only with the focus in an editor, so this is first.
+    giveSettings(view)
   }
+  view.contentEditable = String(edits)
+  // A text box that does not change still takes the focus, as a text box of the browser
+  // does. One that is off takes none, and none for a click.
+  const disabled = input.matches(":disabled")
+  const stop = textbox ? "0" : "-1"
+  setAttribute(view, "tabindex", disabled ? null : stop)
+  setAttribute(view, "aria-readonly", textbox && !disabled ? String(!edits) : null)
+  setAttribute(view, "aria-disabled", textbox && disabled ? "true" : null)
   noteOf(view).hidden = !visual || edits
   setButtons(editor)
   describe(view)
@@ -462,10 +470,8 @@ function command(name, value = null) {
   }
 }
 
-// The element with one of the names that the cursor is in, inside the view: the nearest.
-function holderOf(view, names) {
-  const selection = document.getSelection()
-  let node = selection?.anchorNode ?? null
+// The element with one of the names that a node is in, inside the view: the nearest.
+function holderAt(view, node, names) {
   if (!node || !view.contains(node)) {
     return null
   }
@@ -478,23 +484,59 @@ function holderOf(view, names) {
   return null
 }
 
-// Give the focus to the view, with the cursor where it was. With no cursor there, it goes
-// to the end of the text.
+// The element that the cursor is in, and the elements that the two ends of a selection are
+// in.
+const holderOf = (view, names) => holderAt(view, document.getSelection()?.anchorNode, names)
+const holdersOf = (view, names) => {
+  const { anchorNode, focusNode } = document.getSelection() ?? {}
+
+  return [holderAt(view, anchorNode, names), holderAt(view, focusNode, names)]
+}
+
+// True when the selection is in the view, from its start to its end.
+function selects(view) {
+  const { anchorNode, focusNode } = document.getSelection() ?? {}
+
+  return Boolean(anchorNode && focusNode && view.contains(anchorNode) && view.contains(focusNode))
+}
+
+// True when the selection is in an element of the view, or has a part of one in it.
+function touches(view, selector) {
+  const selection = document.getSelection()
+  if (!selection?.rangeCount) {
+    return false
+  }
+
+  const range = selection.getRangeAt(0)
+
+  return [...view.querySelectorAll(selector)].some((element) => range.intersectsNode(element))
+}
+
+const inView = (view, range) =>
+  Boolean(range) && view.contains(range.startContainer) && view.contains(range.endContainer)
+
+// Give the focus to the view, with the selection where it was. With none there, the cursor
+// goes to the end of the text.
 function enter(view) {
   const selection = document.getSelection()
-  const inside = selection.anchorNode && view.contains(selection.anchorNode)
+  // A browser can take the selection away when the focus leaves the view, and also when
+  // the view gets the focus again.
+  const range = selects(view) ? selection.getRangeAt(0).cloneRange() : ranges.get(view)
   view.focus()
-  if (inside) {
+  if (!inView(view, range)) {
+    selection.selectAllChildren(view)
+    selection.collapseToEnd()
     return
   }
 
-  const range = ranges.get(view)
-  if (range && view.contains(range.startContainer) && view.contains(range.endContainer)) {
+  const now = selection.rangeCount ? selection.getRangeAt(0) : null
+  const same =
+    now &&
+    now.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+    now.compareBoundaryPoints(Range.END_TO_END, range) === 0
+  if (!same) {
     selection.removeAllRanges()
     selection.addRange(range)
-  } else {
-    selection.selectAllChildren(view)
-    selection.collapseToEnd()
   }
 }
 
@@ -547,25 +589,24 @@ const itemOf = (view, node) => {
   return item && view.contains(item) ? item : null
 }
 
-// The boxes of the tasks of the view: each is the first element of its item.
-const BOXES =
-  "li > input[type=checkbox]:first-child, li > p:first-child > input[type=checkbox]:first-child"
+// The boxes of the view that are in no item of a list.
+const looseBoxes = (view) =>
+  [...view.querySelectorAll("input[type=checkbox]:first-child")].filter((box) => !box.closest("li"))
 
 // The box of a task is of an item of a list. It goes away with its item, and so does the
 // space after it.
 function dropBoxes(view, boxes, at) {
   for (const box of boxes) {
-    if (!box.isConnected || box.closest("li")) {
-      continue
-    }
-
     const next = box.nextSibling
     if (next?.nodeType === Node.TEXT_NODE && next.data.startsWith(" ")) {
       const before = document.createRange()
       before.selectNodeContents(view)
       before.setEnd(next, 0)
-      if (at && before.toString().length < at.count) {
+      const count = before.toString().length
+      if (at && count < at.count) {
         at.count--
+        // The cursor was after the space: it is at the start of the line now.
+        at.start = at.count === count
       }
       next.data = next.data.slice(1)
     }
@@ -585,12 +626,18 @@ function list(view, name, tag) {
   // Chrome puts the cursor at the start of the item.
   const at = cursorAt(view)
   const off = items.every((item) => item?.parentElement.localName === tag)
-  const boxes = off ? [...view.querySelectorAll(BOXES)] : []
+  const loose = new Set(off ? looseBoxes(view) : [])
   command(name)
   if (off) {
     // The browser leaves the text of the item with no element around it.
     command("formatBlock", "p")
-    dropBoxes(view, boxes, at)
+    // The boxes that are in no item now, and were in one. A browser can make a new element
+    // of each, so the ones that were in no item before are the ones to keep.
+    dropBoxes(
+      view,
+      looseBoxes(view).filter((box) => !loose.has(box)),
+      at,
+    )
   }
   putCursor(view, at)
 }
@@ -693,20 +740,37 @@ const BLOCK_MARKS = ["heading", "bullets", "numbers", "quote"]
  * in a cell of a table: there a command would show what the text cannot say.
  */
 function permits(view, name) {
+  // A selection that goes out of the view is not for its bar.
+  if (!selects(view)) {
+    return false
+  }
   if (formatOf(view) !== "markdown") {
     return true
   }
-  if (holderOf(view, ["pre"])) {
-    return name === "code"
+
+  // A block of code: only the button that takes it away, for a selection that is all in it.
+  if (touches(view, "pre")) {
+    const [from, to] = holdersOf(view, ["pre"])
+
+    return name === "code" && Boolean(from) && from === to
   }
 
   const block = BLOCK_MARKS.includes(name)
-  const cell = holderOf(view, ["td", "th"])
-  if (holderOf(view, ["code"])) {
-    return name === "code" || (block && !cell)
+  const cell = touches(view, "td, th")
+  const [from, to] = holdersOf(view, ["code"])
+  if (from || to) {
+    // A code: the button that takes it away, and the blocks around its line.
+    return name === "code" ? from === to : block && !cell
   }
 
-  return !cell || (!block && !(name === "code" && wantsBlock()))
+  if (cell && name === "code") {
+    // A code is of one line, so of one cell.
+    const [start, end] = holdersOf(view, ["td", "th"])
+
+    return Boolean(start) && start === end && !wantsBlock()
+  }
+
+  return !cell || !block
 }
 
 // What a button of the bar does in the view, and its key.
@@ -731,8 +795,7 @@ function openLink(view) {
   const row = linkRow(view)
   const field = row.querySelector("input")
   const selection = document.getSelection()
-  const inside = selection?.anchorNode && view.contains(selection.anchorNode)
-  linked.set(row, inside && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null)
+  linked.set(row, selects(view) ? selection.getRangeAt(0).cloneRange() : null)
   field.value = holderOf(view, ["a"])?.getAttribute("href") ?? ""
   field.removeAttribute("aria-invalid")
   row.hidden = false
@@ -761,7 +824,7 @@ function closeLink(editor, back = false) {
 
   const view = viewOf(editor)
   view.focus()
-  if (range && view.contains(range.startContainer)) {
+  if (inView(view, range)) {
     const selection = document.getSelection()
     selection.removeAllRanges()
     selection.addRange(range)
@@ -769,15 +832,28 @@ function closeLink(editor, back = false) {
 }
 
 // The endings of the names of files. A name that ends so is a page of this site.
-const FILE = /\.(?:html?|php|aspx?|pdf|png|jpe?g|gif|svg|webp|txt|md|js|css|json|xml|csv|zip)$/i
-const SITE = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?=[:/?#]|$)/i
+const FILE = new RegExp(
+  "\\.(?:html?|php|aspx?|jsp|pdf|png|jpe?g|gif|svg|webp|avif|ico|bmp|txt|md|rtf|js|mjs|ts|" +
+    "css|json|xml|ya?ml|csv|tsv|zip|gz|tgz|tar|rar|7z|docx?|xlsx?|pptx?|od[tsp]|mp[34]|" +
+    "m4[av]|mov|avi|webm|wav|ogg|exe|dmg|apk|iso|log|sql|bak)$",
+  "i",
+)
+// The name of a site: words with dots between them, and the last word is of letters.
+const SITE = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?=[:/?#]|$)/u
+// A computer with no such name: this one, or the four numbers of its address.
+const LOCAL = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?=[:/?#]|$)/i
 
-// A name of a site with nothing before it: `example.com/page`. Not `docs/intro`, which is
-// a page of this site.
-function isSite(address) {
-  const name = SITE.exec(address)?.[0]
+// The address that the user wrote, as the address of a link. The name of a site with
+// nothing before it gets `https://`: `example.com/page`. Not `docs/intro` and not
+// `intro.html`, which are pages of this site.
+function addressOf(given) {
+  if (LOCAL.test(given)) {
+    return `http://${given}`
+  }
 
-  return Boolean(name) && !FILE.test(name)
+  const name = SITE.exec(given)?.[0]
+
+  return name && !FILE.test(name) ? `https://${given}` : given
 }
 
 // Make the link, change its address, or with no address take the link away.
@@ -786,7 +862,7 @@ function saveLink(editor) {
   const field = row.querySelector("input")
   const view = viewOf(editor)
   const given = field.value.trim()
-  const url = isSite(given) ? `https://${given}` : given
+  const url = addressOf(given)
   if (url && safeUrl(url) === null) {
     field.setAttribute("aria-invalid", "true")
     field.focus()
@@ -994,7 +1070,8 @@ function together(act) {
 // With no text left, the line is a paragraph again: not the heading, the quote or the code
 // that the text started with.
 function resetEmpty(view) {
-  const text = view.textContent.replaceAll(CURSOR_HOLD, "").trim()
+  // A space is text: the first spaces of a line of code, for one.
+  const text = view.textContent.replaceAll(CURSOR_HOLD, "")
   if (text || view.querySelector("img, hr, input, table, li")) {
     return
   }
@@ -1124,20 +1201,29 @@ function leaveCode(block) {
   document.getSelection().collapse(paragraph, 0)
 }
 
-// The text that holds the cursor shows nothing, so a key that goes to the next character,
-// or takes it away, starts on the other side of that text.
+// The way that each key goes in the text. An arrow goes by what the user sees: in a text
+// from right to left, the left arrow goes on.
+const WAYS = { Backspace: "backward", Delete: "forward", ArrowLeft: "left", ArrowRight: "right" }
+
+/**
+ * The text that holds the cursor has no width: a key that goes over it does nothing that the
+ * user sees. So the cursor goes past that text first, and the key then does its work.
+ */
 function passHold(view, key) {
   const selection = document.getSelection()
-  const { anchorNode: node, anchorOffset: at } = selection
-  if (!holds(view) || !selection.isCollapsed || node?.nodeType !== Node.TEXT_NODE) {
+  const way = WAYS[key]
+  const held = way && holds(view) && selection.isCollapsed && typeof selection.modify === "function"
+  if (!held || !view.textContent.includes(CURSOR_HOLD)) {
     return
   }
 
-  const { data } = /** @type {Text} */ (node)
-  if ((key === "Backspace" || key === "ArrowLeft") && data[at - 1] === CURSOR_HOLD) {
-    selection.collapse(node, at - 1)
-  } else if ((key === "Delete" || key === "ArrowRight") && data[at] === CURSOR_HOLD) {
-    selection.collapse(node, at + 1)
+  // The browser knows which character is beside the cursor, also in another element.
+  const { anchorNode, anchorOffset } = selection
+  selection.modify("extend", way, "character")
+  if (selection.toString() === CURSOR_HOLD) {
+    selection.collapse(selection.focusNode, selection.focusOffset)
+  } else {
+    selection.collapse(anchorNode, anchorOffset)
   }
 }
 
@@ -1161,7 +1247,9 @@ function onViewKey(event) {
     passHold(view, event.key)
   }
 
-  const block = event.key === "Enter" && !modified ? holderOf(view, ["pre"]) : null
+  // A selection that is not all in one block of code is for the browser.
+  const [from, to] = event.key === "Enter" && !modified ? holdersOf(view, ["pre"]) : []
+  const block = from && from === to ? from : null
   if (!block) {
     return
   }
@@ -1201,22 +1289,35 @@ function insertLines(text) {
   })
 }
 
+// Text as one line. Of text with lines, the spaces around each line are no part: a browser
+// puts spaces before each item of a list that the user copies.
+function oneLine(text) {
+  const lines = text.split(/\r\n?|\n/)
+  const parts = lines.length > 1 ? lines.map((line) => line.trim()).filter(Boolean) : lines
+
+  return parts.join(" ").replace(/\s+/g, " ")
+}
+
 // What the user pastes comes with the look of its page. Only what the field keeps goes in.
 function onViewPaste(event) {
   const view = event.currentTarget
   const data = event.clipboardData
-  if (!isVisual(view) || !data) {
+  if (!isVisual(view) || !data || !selects(view)) {
     return
   }
 
-  const block = holderOf(view, ["pre"])
-  const span = block || formatOf(view) !== "markdown" ? null : holderOf(view, ["code"])
-  const pasted = block || span ? "" : data.getData("text/html")
+  // What the user pastes goes to the start of the selection.
+  const start = document.getSelection().getRangeAt(0).startContainer
+  const block = Boolean(holderAt(view, start, ["pre"]))
+  // In a Markdown text, a code and a cell of a table have one line, and no blocks.
+  const line =
+    !block && formatOf(view) === "markdown" && Boolean(holderAt(view, start, ["code", "td", "th"]))
+  const pasted = block || line ? "" : data.getData("text/html")
   if (block) {
     // Code is text only, with its lines and its spaces as they are.
     insertLines(data.getData("text/plain"))
-  } else if (span) {
-    command("insertText", data.getData("text/plain").replace(/\s+/g, " "))
+  } else if (line) {
+    command("insertText", oneLine(data.getData("text/plain")))
   } else if (pasted) {
     command("insertHTML", pastedHtml(formatOf(view), pasted))
   } else {

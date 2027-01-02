@@ -147,7 +147,7 @@ const DOTS = [".", ".."]
 
 const CONTROLS =
   "input:not([type=hidden], [hidden]), select, textarea:not([hidden]), " +
-  '.dp-editor-preview[contenteditable="true"], .dp-editor-host'
+  '.dp-editor-preview[tabindex="0"], .dp-editor-host'
 // What does its own work at a click, inside a value that a click can also edit.
 const INTERACTIVE =
   "a[href], button, input:not(:disabled), select, textarea, label, summary, audio, video, " +
@@ -3157,14 +3157,19 @@ export class DataPanel extends LitElement {
     })
   }
 
-  // Close the input of one field, and give the focus back to its value.
-  async _stopInline() {
+  /**
+   * Close the input of one field, and give the focus back to its value.
+   *
+   * @param {boolean} [closed]  The dialog of the field closed by itself, for the Escape
+   *   key. It had the focus, and the browser took the focus away before it said so.
+   */
+  async _stopInline(closed = false) {
     const open = this._inline
     if (!open) {
       return
     }
 
-    const inside = this.contains(focused(this))
+    const inside = closed || this.contains(focused(this))
     this._dropInlinePickers(open.key)
     this._inline = null
     await this.updateComplete
@@ -5718,7 +5723,7 @@ export class DataPanel extends LitElement {
       class="dp-dialog dp-inline-dialog"
       aria-label=${title}
       aria-describedby=${message === nothing ? nothing : `${id}-message`}
-      @close=${(event) => event.target.open || this._stopInline()}
+      @close=${(event) => event.target.open || this._stopInline(true)}
     >
       <form
         class="dp-inline dp-inline-modal"
