@@ -278,7 +278,9 @@ export function parseErrors(data, baseKeys = [], errorsKey = "errors") {
   for (const [key, value] of Object.entries(source)) {
     // At the top level these keys can hold the message, which the caller shows already. A field
     // can have the same name: its errors are a list.
-    const reserved = ["message", "detail", "error", "exception"].includes(key)
+    const reserved = ["message", "detail", "description", "error", "title", "exception"].includes(
+      key,
+    )
     if (!nested && reserved && typeof value === "string") {
       continue
     }

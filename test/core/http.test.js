@@ -57,6 +57,11 @@ test("reports the message of an error response", async () => {
   const drf = await request("/x", { fetch: respond('{"detail": "Not found."}', { status: 404 }) })
   assert.equal(drf.error, "[404] Not found.")
 
+  // A short name of the error, with the reason beside it.
+  const loco = '{"error": "Bad Request", "description": "the URL is not that of an issue"}'
+  const named = await request("/x", { fetch: respond(loco, { status: 400 }) })
+  assert.equal(named.error, "[400] the URL is not that of an issue")
+
   const page = await request("/x", { fetch: respond("<html>Server Error</html>", { status: 500 }) })
   assert.equal(page.error, "[500]")
 })

@@ -65,6 +65,8 @@ const MAX_PAGES = 100
 
 // How many searches of one input of an association to keep the results of.
 const MAX_SEARCHES = 10
+// The most requests for single associated records of one source, to show their names.
+const MAX_LOOKUPS = 50
 // How long to wait before a second request for a list of options that did not come.
 const RETRY_MS = 5000
 
@@ -1210,7 +1212,7 @@ export class DataPanel extends LitElement {
   _optionsOf(src) {
     let entry = this._options.get(src)
     if (!entry) {
-      entry = { known: new Map(), lists: new Map(), long: false }
+      entry = { known: new Map(), lists: new Map(), long: false, asked: new Set() }
       this._options.set(src, entry)
     }
 
@@ -1287,10 +1289,41 @@ export class DataPanel extends LitElement {
       return String(id)
     }
 
-    this._loadOptions(field)
-    const record = this._optionsOf(association.src).known.get(String(id))
+    const list = this._loadOptions(field)
+    const entry = this._optionsOf(association.src)
+    const record = entry.known.get(String(id))
+    if (record) {
+      return summarize(field, record)
+    }
 
-    return record ? summarize(field, record) : `#${id}`
+    // The first page of a long list does not have every record, so ask for this one.
+    if (!list.loading && entry.long) {
+      this._loadOption(field, id)
+    }
+
+    return `#${id}`
+  }
+
+  // Ask the API for one associated record, to show its name in place of its key.
+  _loadOption(field, id) {
+    const { src, pk } = field.association
+    const entry = this._optionsOf(src)
+    const key = String(id)
+    if (entry.asked.has(key) || entry.asked.size >= MAX_LOOKUPS || DOTS.includes(key)) {
+      return
+    }
+    entry.asked.add(key)
+
+    const path = src.split("#")[0].split("?")[0]
+    const url = memberUrl({ url: path.replace(/\/+$/, ""), trailingSlash: path.endsWith("/") }, id)
+    const setupId = this._setupId
+    this._request(url).then((result) => {
+      if (setupId !== this._setupId || !result.ok || !isObject(result.data)) {
+        return
+      }
+      entry.known.set(String(result.data[pk] ?? id), result.data)
+      this.requestUpdate()
+    })
   }
 
   // The state of one input of an association: what the user typed in its search box, what the

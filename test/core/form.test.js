@@ -285,6 +285,14 @@ test("clears a choice with the blank option, when the options have one", () => {
   assert.deepEqual(readForm([status], { status: "0" }, { status: "on" }).body, { status: "" })
 })
 
+test("does not take the message of an error response for the error of a field", () => {
+  const body = { error: "Bad Request", description: "the URL is not that of an issue" }
+  assert.deepEqual(parseErrors(body), { base: [], fields: {} })
+  assert.deepEqual(parseErrors({ description: ["is too long"] }).fields, {
+    description: ["is too long"],
+  })
+})
+
 test("reads the errors of nested records", () => {
   const drf = {
     emails: [{}, { email: ["Enter a valid address."] }],

@@ -44,9 +44,9 @@ export function buildUrl(url, query = {}) {
 }
 
 // APIs disagree on where the message is: Rails REST Framework uses `message`, Django REST Framework
-// uses `detail`.
+// uses `detail`. Others give a short `error` or `title` and say more in `description`.
 function messageFrom(data) {
-  for (const key of ["message", "detail", "error"]) {
+  for (const key of ["message", "detail", "description", "error", "title"]) {
     if (data && typeof data[key] === "string" && data[key]) {
       return data[key]
     }

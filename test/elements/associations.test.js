@@ -814,3 +814,23 @@ test("searches in two inputs at the same time", async () => {
   assert.ok(paths.includes("/api/users?search=carol"))
   assert.ok(paths.includes("/api/teams?search=des"))
 })
+
+test("asks for an associated record that the first page of its source does not have", async () => {
+  mock.api = createMockApi()
+  mock.api.users[1].manager_id = 37
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    fields: ["id", "login", "manager"],
+    fieldConfig: {
+      manager: { displayFields: ["login"], association: { src: "/api/drf/users/" } },
+    },
+  })
+
+  assert.equal(cells(rows(panel)[1])[2], "alice37")
+  assert.equal(cells(rows(panel)[2])[2], "alice1", "from the list")
+  assert.deepEqual(
+    mock.calls.map((call) => call.path).filter((path) => /\/\d+\/$/.test(path)),
+    ["/api/drf/users/37/"],
+    "one request, for the one record that the list does not have",
+  )
+})
