@@ -36,10 +36,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       the panel must clean it before it shows it.
 - [ ] A file input in a subform, and a preview of an image.
 - [ ] A subform inside a subform. Today a subform has one level.
-- [ ] Pair a key that the API only takes with the record that it only gives: a write-only
-      `team_id` beside a read-only `team`, as a serializer of Django REST Framework often has.
-      Today the key is a number input in the form, unless `fieldConfig` describes the
-      association.
 
 ## Frameworks
 

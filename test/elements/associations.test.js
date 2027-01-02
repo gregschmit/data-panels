@@ -592,6 +592,65 @@ test("searches the records of a many-to-many association, and shows the chosen o
   assert.equal(cells(rows(panel)[1])[10], "Engineering")
 })
 
+test("changes a record that the API only gives through the key that the API only takes", async () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const ref = (name) => ({ $ref: `#/components/schemas/${name}` })
+  const resource = (name) => ({
+    [`/api/${name.toLowerCase()}s`]: {
+      get: { responses: { 200: json({ type: "array", items: ref(name) }) } },
+      post: { requestBody: json(ref(name)), responses: {} },
+    },
+    [`/api/${name.toLowerCase()}s/{id}`]: {
+      get: { responses: { 200: json(ref(name)) } },
+      patch: { requestBody: json(ref(name)), responses: {} },
+    },
+  })
+  const id = { type: "integer", readOnly: true }
+  // The document of a serializer with a read-only `teams` and a write-only `team_ids`.
+  const User = {
+    type: "object",
+    properties: {
+      id,
+      login: { type: "string" },
+      teams: { type: "array", items: ref("Team"), readOnly: true },
+      team_ids: { type: "array", items: { type: "integer" }, writeOnly: true },
+    },
+  }
+  const Team = { type: "object", properties: { id, name: { type: "string" } } }
+  const schema = {
+    openapi: "3.0.3",
+    info: { title: "Demo" },
+    components: { schemas: { User, Team } },
+    paths: { ...resource("User"), ...resource("Team") },
+  }
+  const panel = await mount("/api/users", { schema })
+  assert.deepEqual(cells(rows(panel)[1]).slice(0, 3), ["2", "bob2", "Sales"])
+
+  // The form has one input for the two fields: that of the records, with the choice of now.
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  assert.ok(form.querySelector("[name=team_ids]") === null)
+  const picker = form.querySelector("[data-dp-set=teams]")
+  assert.deepEqual(tags(picker), ["Sales"])
+
+  picker.querySelector(".dp-picker-search").click()
+  await settle(panel)
+  results(picker)
+    .find((result) => text(result) === "Engineering")
+    .click()
+  await settle(panel)
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+  assert.deepEqual(mock.calls.at(-2).body, { team_ids: [2, 3] })
+  assert.equal(cells(rows(panel)[1])[2], "Sales, Engineering")
+
+  // A new record takes the key too.
+  await click(panel, header(panel), "New")
+  const create = panel.querySelector(".dp-new form")
+  assert.ok(create.querySelector("[name=team_ids]") === null)
+  assert.ok(create.querySelector("[data-dp-set=teams]"))
+})
+
 test("searches for the one record of a belongs-to association", async () => {
   const panel = await mount("/api/users", {
     fieldConfig: { manager: { association: { src: "/api/users", input: "search" } } },

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 import { describeOpenAPI, isOpenAPI } from "../../src/core/openapi.js"
+import { buildResource, mergeConfig } from "../../src/core/resource.js"
 
 // Real responses of the Rails REST Framework demo app.
 const fixture = (name) =>
@@ -597,6 +598,126 @@ test("finds the resource of a field that holds keys, by the name of the field", 
   const emails = describeOpenAPI(doc, "/api/emails")
   assert.equal(emails.fields.user.association.src, "/api/users/")
   assert.equal(emails.fields.id.association, undefined, "the key of the record itself")
+})
+
+test("gives a record that the API only returns the key that the API only takes", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const key = { type: "integer" }
+  const keys = { type: "array", items: key }
+  const ref = (name) => ({ $ref: `#/components/schemas/${name}` })
+  const resource = (name, request = name) => ({
+    [`/api/${name.toLowerCase()}s/`]: {
+      get: { responses: { 200: json({ type: "array", items: ref(name) }) } },
+      post: { requestBody: json(ref(request)), responses: {} },
+    },
+    [`/api/${name.toLowerCase()}s/{id}/`]: {
+      get: { responses: { 200: json(ref(name)) } },
+      patch: { requestBody: json(ref(request)), responses: {} },
+    },
+  })
+  const named = { type: "object", properties: { id: { ...key, readOnly: true }, name: {} } }
+  // One schema for the read and the write, as drf-spectacular makes by default.
+  const User = {
+    type: "object",
+    required: ["login", "team_id"],
+    properties: {
+      id: { ...key, readOnly: true },
+      login: { type: "string" },
+      team: { allOf: [ref("Team")], readOnly: true },
+      team_id: { ...key, writeOnly: true },
+      tags: { type: "array", items: ref("Tag"), readOnly: true },
+      tag_ids: { ...keys, writeOnly: true },
+      // The name of the record, not the record: the form could not show the choice.
+      city: { type: "string", readOnly: true },
+      city_id: { ...key, writeOnly: true },
+      // The API gives no list of these.
+      boss: { allOf: [ref("Team")], readOnly: true },
+      boss_id: { ...key, writeOnly: true },
+      // The API gives this key, so the key is a field of its own.
+      group: { allOf: [ref("Team")], readOnly: true },
+      group_id: key,
+      // A write takes this record as it is.
+      plan: ref("Team"),
+      plan_id: { ...key, writeOnly: true },
+    },
+  }
+  const doc = {
+    openapi: "3.0.3",
+    info: { title: "Shop" },
+    components: {
+      schemas: { User, Team: named, Tag: named, City: named, Group: named, Plan: named },
+    },
+    paths: {
+      ...resource("User"),
+      ...resource("Team"),
+      ...resource("Tag"),
+      ...resource("City"),
+      ...resource("Group"),
+      ...resource("Plan"),
+    },
+  }
+
+  const described = describeOpenAPI(doc, "/api/users/")
+  const { fields } = described
+  assert.deepEqual(fields.team.association, {
+    many: false,
+    param: "team_id",
+    pk: "id",
+    nested: null,
+    fields: null,
+    src: "/api/teams/",
+  })
+  assert.equal(fields.team.readonly, undefined, "the form changes the record through its key")
+  assert.equal(fields.team.required, true, "the API asks for the key")
+  assert.equal(fields.team_id.writeOnly, true)
+  assert.deepEqual(
+    [fields.tags.association.param, fields.tags.association.many, fields.tags.association.src],
+    ["tag_ids", true, "/api/tags/"],
+  )
+  assert.equal(fields.tags.required, undefined)
+
+  assert.equal(fields.city.association, undefined)
+  assert.equal(fields.city.readonly, true)
+  assert.equal(fields.boss.association, undefined)
+  assert.equal(fields.group.association, undefined)
+  assert.equal(fields.group_id.association.src, "/api/groups/")
+  assert.equal(fields.plan.association, undefined)
+
+  // A resource with the two fields: the form has the record, and not the key.
+  const built = buildResource(mergeConfig({ src: "/api/users/" }), described)
+  assert.deepEqual(
+    built.updateFields.filter((name) => !built.fields[name].readonly),
+    ["login", "team", "tags", "city_id", "boss_id", "group_id", "plan_id"],
+  )
+  assert.equal(built.fields.team.readonly, false)
+  assert.equal(built.fields.team.association.param, "team_id")
+  assert.ok(!built.listFields.includes("team_id"))
+
+  // A document with one schema for what the API takes, as drf-spectacular makes with
+  // `COMPONENT_SPLIT_REQUEST`.
+  const { team_id, tag_ids, ...given } = User.properties
+  const split = {
+    ...doc,
+    components: {
+      schemas: {
+        ...doc.components.schemas,
+        User: { type: "object", properties: given },
+        UserRequest: {
+          type: "object",
+          properties: { login: { type: "string" }, team_id, tag_ids },
+        },
+      },
+    },
+    paths: { ...doc.paths, ...resource("User", "UserRequest") },
+  }
+  const other = describeOpenAPI(split, "/api/users/")
+  assert.equal(other.fields.team.association.param, "team_id")
+  assert.equal(other.fields.tags.association.param, "tag_ids")
+  assert.deepEqual(buildResource(mergeConfig({ src: "/api/users/" }), other).updateFields, [
+    "login",
+    "team",
+    "tags",
+  ])
 })
 
 test("reads a type that is one level down in the schema", () => {

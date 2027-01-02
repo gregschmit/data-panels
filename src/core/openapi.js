@@ -435,6 +435,16 @@ function resourcesOf(doc) {
 
 const LIMITS = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]
 
+// The name of a key with no mark of a key: `team` for `team_id`, and for `team_ids` of a list.
+const stemOf = (name, many) => name.replace(many ? /(_ids|Ids)$/ : /(_id|Id)$/, "")
+
+// The names that a list of such records can have.
+const pluralsOf = (stem) => [
+  `${stem}s`,
+  `${stem}es`,
+  ...(stem.endsWith("y") ? [`${stem.slice(0, -1)}ies`] : []),
+]
+
 /**
  * The resource whose records a field holds by their keys. A document such as that of
  * drf-spectacular says only that the field is a number, so the name of the field decides:
@@ -457,12 +467,8 @@ function keyTarget(doc, name, property, resources) {
     return null
   }
 
-  const stem = name.replace(many ? /(_ids|Ids)$/ : /(_id|Id)$/, "")
-  const lists = [
-    `${stem}s`,
-    `${stem}es`,
-    ...(stem.endsWith("y") ? [`${stem.slice(0, -1)}ies`] : []),
-  ]
+  const stem = stemOf(name, many)
+  const lists = pluralsOf(stem)
   // A list of keys has the name of the list. One number with that name can be a count.
   if (many && stem === name) {
     lists.unshift(name)
@@ -618,6 +624,46 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
         fields: null,
         src: above === null ? target.key.slice(1) : above + target.key,
       }
+    }
+  }
+
+  // A serializer can give a record and take only its key: a read-only `team` beside a
+  // write-only `team_id`. The record is the field that the user knows, so a write changes it
+  // through the key.
+  for (const [name, key] of Object.entries(fields)) {
+    if (!key.writeOnly || key.options || key.type === "file") {
+      continue
+    }
+
+    const property = [...writes, read].map((body) => body?.properties?.[name]).find(Boolean)
+    const target = keyTarget(doc, name, unwrap(doc, property), resources)
+    const stem = target ? stemOf(name, target.many) : name
+    // A key with no mark in its name has no other field for its record.
+    const holders = stem === name ? [] : target.many ? pluralsOf(stem) : [stem]
+    const holder = holders
+      .map((other) => fields[other])
+      .find(
+        (field) =>
+          field?.readonly &&
+          !field.association &&
+          field.type === (target.many ? "array" : "object"),
+      )
+    if (!holder) {
+      continue
+    }
+
+    holder.association = {
+      many: target.many,
+      param: name,
+      pk: target.pk,
+      nested: null,
+      fields: null,
+      src: above === null ? target.key.slice(1) : above + target.key,
+    }
+    // The form can change the record now, and must when the API asks for the key.
+    delete holder.readonly
+    if (key.required) {
+      holder.required = true
     }
   }
 

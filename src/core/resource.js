@@ -1169,11 +1169,25 @@ export function buildResource(config, schema = null, sample = null) {
     endpoints.deleteMany = { ...many, method: upper(manyMethod) }
   }
 
+  // A write takes the key of an association in the place of its record. When the API has a
+  // field for that key too (`team_id` beside `team`), the input of the record is its input.
+  const keys = new Set(
+    Object.values(fields)
+      .filter((field) => !field.readonly && field.association?.param !== field.name)
+      .map((field) => field.association?.param)
+      .filter((param) => param in fields),
+  )
   // A write can take fewer fields than the others do. A field that the schema does not have
   // comes from the configuration, and stays.
   const takenBy = (method) => {
     const taken = schema?.writable?.[method]
-    return taken ? names.filter((name) => !(name in schemaFields) || taken.includes(name)) : names
+    const inBody = (name) =>
+      !taken ||
+      !(name in schemaFields) ||
+      taken.includes(name) ||
+      taken.includes(fields[name].association?.param)
+
+    return names.filter((name) => !keys.has(name) && inBody(name))
   }
 
   const readable = names.filter((name) => !fields[name].writeOnly)

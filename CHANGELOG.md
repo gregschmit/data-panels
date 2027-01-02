@@ -8,6 +8,10 @@
   its entry by the text for many (`"Deleted {count} records."`). The button and the heading of
   the filters have one text, "Filters". The package no longer exports `WORDS`, and
   `data-panels/core` has `phraseCount` for a text with a count.
+- A read-only record beside a write-only key (`team` and `team_id`, as a serializer of Django
+  REST Framework often has) is one input in the form: that of the record, which sends the key.
+  The panel finds the pair in an OpenAPI document of a whole API. A field that is the `param`
+  of the association of another field has no input of its own.
 - The package no longer writes the warning of the Lit bundle in the console of the page.
 - A nested panel opens from the table: the value of an association with a panel is a link
   that names the first records (`limit` of the association, default 3) and counts the others.

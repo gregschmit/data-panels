@@ -456,6 +456,20 @@ a list and not a key:
 Set `association: false` for a field that only looks like a key. A column of keys sorts by the
 key, not by the name that shows.
 
+A serializer can give a record and take only its key: a read-only `team` beside a write-only
+`team_id`, or `teams` beside `team_ids`. In such a document the panel has one input for the
+two, that of the record: it shows the record of now, and a write sends the key. For an API
+with no such document, say which key the record has, and the field of the key gets no input of
+its own:
+
+```js
+panel.config = {
+  fieldConfig: {
+    team: { readonly: false, association: { src: "/api/teams/", param: "team_id" } },
+  },
+}
+```
+
 For another API, or another name, describe the associations in `fieldConfig`:
 
 ```js

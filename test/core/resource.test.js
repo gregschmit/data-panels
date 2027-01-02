@@ -874,6 +874,40 @@ test("finds what the page registered for a resource, by its address", () => {
   assert.deepEqual(registered(resources, "/api/teams"), { recordTitle: "Team" })
 })
 
+test("has no input for a key when the input of its record sends that key", () => {
+  const fields = ["login", "team", "team_id", "owner", "owner_id"]
+  const team = { association: { src: "/api/teams", param: "team_id" } }
+  const resource = buildResource(
+    mergeConfig({
+      src: "/api/users",
+      fields,
+      fieldConfig: {
+        team: { type: "object", ...team },
+        // The form cannot change this record, so its key keeps an input.
+        owner: { type: "object", association: { param: "owner_id" } },
+      },
+    }),
+  )
+
+  assert.deepEqual(resource.createFields, ["login", "team", "owner", "owner_id"])
+  assert.deepEqual(resource.updateFields, ["login", "team", "owner", "owner_id"])
+  assert.equal(resource.fields.team.readonly, false)
+  assert.equal(resource.fields.owner.readonly, true)
+  // The key is a field of the list and of the detail view as before.
+  assert.deepEqual(resource.listFields, fields)
+
+  // The page can ask for the input of the key.
+  const asked = buildResource(
+    mergeConfig({
+      src: "/api/users",
+      fields,
+      updateFields: ["team_id"],
+      fieldConfig: { team: { type: "object", ...team } },
+    }),
+  )
+  assert.deepEqual(asked.updateFields, ["team_id"])
+})
+
 test("tells an address with a mark from an address that only looks like one", () => {
   const title = (resources, src) => registered(resources, src)?.title ?? null
 
