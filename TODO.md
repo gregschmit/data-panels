@@ -44,7 +44,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
       English words, and it mirrors. Check it with the words of such a language.
 - [ ] A filter that chooses a record of an association.
-- [ ] Show a filter from the start when the user adds it often (now: `pinnedFilters`).
 - [ ] File inputs (attachments), and an editor for rich text.
 - [ ] Delete several records in one request, for an API that can.
 - [ ] Export the list as CSV.

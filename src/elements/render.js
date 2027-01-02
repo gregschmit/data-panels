@@ -156,6 +156,8 @@ function renderSearchPicker(panel, field, id, state, extra, create) {
       panel._openPicker(id, true)
       panel.updateComplete.then(() => box.querySelector("[role=option]")?.focus())
     } else if (event.key === "Escape" && state.open) {
+      // Some browsers also take the text out of a search box: the key only closes the list.
+      event.preventDefault()
       event.stopPropagation()
       panel._openPicker(id, false)
     } else if (event.key === "Backspace" && many && !event.target.value && state.chosen.length) {
@@ -643,7 +645,7 @@ export function renderFilter(field, id, raw, onChange, words, remove = nothing) 
         type=${numeric ? "number" : "date"}
         step=${numeric ? "any" : nothing}
         class="dp-control"
-        id=${i ? `${id}-to` : id}
+        id=${i ? nothing : id}
         aria-label=${phrase(words, i ? "rangeTo" : "rangeFrom", { field: field.label })}
         .value=${ends[i]}
         @input=${(event) => set(event, true)}

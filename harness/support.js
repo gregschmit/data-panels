@@ -115,4 +115,5 @@ export function column(panel, label) {
 
 afterEach(() => {
   document.body.replaceChildren()
+  localStorage.clear()
 })

@@ -496,3 +496,45 @@ test("marks the filters that go beside the records", async () => {
   assert.equal(body.classList.contains("dp-has-side"), false)
   assert.equal(body.querySelector(":scope > .dp-filters"), null)
 })
+
+test("tells the box that adds a filter from the filter of a field with the same name", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["add", "login"],
+    fieldConfig: { add: { label: "Add" } },
+  })
+  await addFilter(panel, "Add")
+
+  const ids = [...panel.querySelectorAll(".dp-filters [id]")].map((node) => node.id)
+  assert.equal(new Set(ids).size, ids.length, "each id once")
+  assert.equal(document.activeElement, panel.querySelector("[data-filter=add] input"))
+  const box = panel.querySelector(".dp-filter-add")
+  assert.equal(box.querySelector("label").htmlFor, box.querySelector("input").id)
+})
+
+test("shows from the start a filter that the user adds often", async () => {
+  const config = { filterFields: ["status", "login"] }
+  const shown = (panel) => [...panel.querySelectorAll(".dp-filters label")].map(text)
+
+  for (let i = 0; i < 3; i++) {
+    const panel = await mount("/api/users", config)
+    assert.equal(panel.querySelector(".dp-filters"), null, `not yet, at time ${i + 1}`)
+    await addFilter(panel, "Login")
+    panel.remove()
+  }
+
+  const panel = await mount("/api/users", config)
+  assert.deepEqual(shown(panel), ["Login", "Add filter"])
+  // Another resource has its own count, and the option turns the count off.
+  const other = await mount("/api/teams", { filterFields: ["name", "login"] })
+  assert.equal(other.querySelector(".dp-filters"), null)
+  const off = await mount("/api/users", { ...config, frequentFilters: false })
+  assert.equal(off.querySelector(".dp-filters"), null)
+
+  // The button that takes the filter away starts the count again.
+  panel.querySelector("[data-filter=login] [data-action=remove-filter]").click()
+  await settle(panel)
+  assert.deepEqual(shown(panel), ["Add filter"])
+  panel.remove()
+  const again = await mount("/api/users", config)
+  assert.equal(again.querySelector(".dp-filters"), null)
+})

@@ -200,3 +200,23 @@ test("refuses a record with another key than that of its row", async () => {
   assert.equal(text(view.querySelector(".dp-alert-error span")), "Expected one record")
   assert.equal(view.querySelector("form"), null, "no form that writes to the other record")
 })
+
+test("keeps the key of the row when the record has a blank in its place", async () => {
+  const blank = async (url, init) => {
+    const response = await fetch(url, init)
+    const { pathname } = new URL(url, "http://localhost:8080/")
+    if (pathname !== "/api/users/2" || init.method !== "GET") {
+      return response
+    }
+
+    const body = { ...JSON.parse(await response.text()), id: null }
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/users", { fetchRecord: true, fetch: blank })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(form, "login", "bob")
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/users/2")
+})

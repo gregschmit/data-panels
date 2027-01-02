@@ -129,6 +129,7 @@ afterEach(() => {
   document.body.replaceChildren()
   document.head.replaceChildren()
   document.cookie = "csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT"
+  localStorage.clear()
   mock.api = null
   mock.gate = null
 })

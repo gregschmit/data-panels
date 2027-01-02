@@ -212,6 +212,9 @@ export const DEFAULTS = {
   pinnedFilters: null,
   /** Where the filters show: `top`, or `side` (beside the records, when the panel is wide). */
   filterPlace: "top",
+  /** A filter that the user added this many times shows from the start, in this browser. The
+   * panel keeps the count in `localStorage`. False: no count. */
+  frequentFilters: 3,
 
   pagination: {
     /** The names of the query parameters. */
@@ -549,9 +552,11 @@ export function buildResource(config, schema = null, sample = null) {
 
   for (const field of Object.values(fields)) {
     if (field.filter === "range" && !Array.isArray(field.filterParam)) {
-      field.filterParam = rangeParams(field.name, schema?.queryParams) ?? [
-        `${field.name}_gte`,
-        `${field.name}_lte`,
+      // One name is the start of both parameters.
+      const start = field.filterParam || field.name
+      field.filterParam = (!field.filterParam && rangeParams(start, schema?.queryParams)) || [
+        `${start}_gte`,
+        `${start}_lte`,
       ]
     }
   }
@@ -586,7 +591,12 @@ export function buildResource(config, schema = null, sample = null) {
   const params = schema?.queryParams || []
   const filterFields =
     config.filterFields ??
-    Object.keys(fields).filter((name) => params.includes(name) || rangeParams(name, params))
+    Object.keys(fields).filter(
+      (name) =>
+        params.includes(name) ||
+        // The two ends of a range are of no use to a field that takes one value.
+        (fields[name].filter === "range" && rangeParams(name, params)),
+    )
 
   return {
     ...config,
@@ -655,11 +665,16 @@ function rangeParams(name, queryParams) {
 // every such field can have one. Rails REST Framework takes one for every field, but a number
 // there is more often one exact value.
 function fieldFilter(name, type, options, fromConfig, config, schema) {
-  if (!RANGE_TYPES.includes(type) || options) {
+  if (options) {
     return "value"
   }
+  // The word of the developer counts before the type is known: with no schema, the first
+  // record gives the type.
   if (fromConfig.filter) {
     return fromConfig.filter === "range" ? "range" : "value"
+  }
+  if (!RANGE_TYPES.includes(type)) {
+    return "value"
   }
 
   const dated = type === "date" || type === "datetime"

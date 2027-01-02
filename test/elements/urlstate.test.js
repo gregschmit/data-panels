@@ -174,3 +174,67 @@ test("says in the address that the user went back from a later first page", asyn
   const again = await mount("/api/users", config)
   assert.equal(text(again.querySelector("[aria-current=page]")), "1")
 })
+
+test("keeps a range of the address for a field whose type only a record tells", async () => {
+  const config = {
+    schema: false,
+    urlState: "p",
+    fields: ["id", "login", "age"],
+    filterFields: ["age"],
+    fieldConfig: { age: { filter: "range" } },
+  }
+  history.replaceState(null, "", "/?p.filter.age=30..40")
+  const panel = await mount("/api/users", config)
+
+  assert.equal(sent(), "GET /api/users?age_gte=30&age_lte=40")
+  assert.ok(rows(panel).length > 0)
+  assert.equal(location.search, "?p.filter.age=30..40")
+})
+
+test("leaves out an end of a range of the address that its input cannot show", async () => {
+  const config = { urlState: "p", clientSide: true, filterFields: ["age", "created_at"] }
+  const ends = (panel, name) =>
+    [...panel.querySelectorAll(`[data-filter=${name}] input`)].map((input) => input.value)
+
+  history.replaceState(
+    null,
+    "",
+    "/?p.filter.age=bad..30&p.filter.created_at=2026-02-30..2026-01-03",
+  )
+  const panel = await mount("/api/users", config)
+  assert.deepEqual(ends(panel, "age"), ["", "30"])
+  assert.deepEqual(ends(panel, "created_at"), ["", "2026-01-03"])
+  assert.equal(location.search, "?p.filter.age=..30&p.filter.created_at=..2026-01-03")
+  assert.ok(rows(panel).length > 0)
+
+  // Two ends with no value are no filter.
+  panel.remove()
+  history.replaceState(null, "", "/?p.filter.age=..")
+  const none = await mount("/api/users", config)
+  assert.equal(none.querySelector(".dp-filters"), null)
+  assert.equal(location.search, "")
+})
+
+test("takes from the address an order by a field that only a record makes known", async () => {
+  history.replaceState(null, "", "/?p.sort=-age")
+  await mount("/api/users", { schema: false, urlState: "p", sortable: true, listFields: ["login"] })
+
+  assert.equal(sent(), "GET /api/users?ordering=-age")
+  assert.equal(location.search, "?p.sort=-age")
+})
+
+test("forgets with Clear a filter of the address that waits for its field", async () => {
+  history.replaceState(null, "", "/?p.filter.login=nobody&p.filter.age=30")
+  const panel = await mount("/api/users", {
+    schema: false,
+    urlState: "p",
+    listFields: ["login"],
+    filterFields: ["login", "age"],
+  })
+  assert.equal(sent(), "GET /api/users?login=nobody")
+  assert.equal(rows(panel).length, 0)
+
+  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  assert.equal(sent(), "GET /api/users")
+  assert.equal(location.search, "")
+})

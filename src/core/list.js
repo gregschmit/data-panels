@@ -94,15 +94,62 @@ export function joinRange(from, to) {
   return from || to ? `${from}..${to}` : ""
 }
 
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+
 // The first or the last moment of a day of the user's clock.
 function dayEnd(day, last) {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  const parts = DAY.exec(day)
   if (!parts) {
     return new Date(day)
   }
 
   const [year, month, date] = parts.slice(1).map(Number)
-  return new Date(year, month - 1, date, ...(last ? [23, 59, 59, 999] : []))
+  const moment = new Date(2000, month - 1, date, ...(last ? [23, 59, 59, 999] : []))
+  // The `Date` function reads a year below 100 as one of the 20th century.
+  moment.setFullYear(year)
+  return moment
+}
+
+// A day that the calendar has: not February 30.
+function isDay(text) {
+  const parts = DAY.exec(text)
+  if (!parts) {
+    return false
+  }
+
+  const [year, month, date] = parts.slice(1).map(Number)
+  const moment = new Date(2000, month - 1, date)
+  moment.setFullYear(year)
+  return moment.getMonth() === month - 1 && moment.getDate() === date
+}
+
+/**
+ * The value of a filter that comes from outside the panel (the address of the page), made safe
+ * for its inputs: an end of a range that is no number, or no day, is left out.
+ *
+ * @param {Field} field
+ * @param {string} raw
+ * @returns {string}  Empty when nothing is left.
+ */
+export function cleanFilter(field, raw) {
+  if (field.filter !== "range") {
+    return raw
+  }
+
+  const dated = field.type === "date" || field.type === "datetime"
+  const numeric = ["integer", "number", "decimal"].includes(field.type)
+  const valid = (end) => {
+    if (end === "") {
+      return false
+    }
+    if (dated) {
+      return isDay(end)
+    }
+    // The type of a field with no schema is not known before the first record.
+    return !numeric || Number.isFinite(Number(end))
+  }
+
+  return joinRange(...splitRange(raw).map((end) => (valid(end) ? end : "")))
 }
 
 // The ends of a range as the API takes them. A field with a time stores moments, and the user

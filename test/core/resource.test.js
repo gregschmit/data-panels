@@ -438,3 +438,30 @@ test("gives a range to a number or a date when the API is known to take one", ()
   )
   assert.deepEqual(filter(exact, "age"), ["value", null])
 })
+
+test("gives a field the filter that it can use", () => {
+  const schema = {
+    fields: {
+      size: { type: "integer", options: [{ value: 42, label: "Large" }] },
+      age: { type: "integer" },
+      name: { type: "string" },
+    },
+    queryParams: ["size_min", "size_max", "age_min", "age_max"],
+  }
+  const resource = buildResource(mergeConfig({ src: "/a" }), schema)
+  // The two ends of a range are of no use to a list of choices.
+  assert.deepEqual(resource.filterFields, ["age"])
+  assert.equal(resource.fields.size.filter, "value")
+
+  // The word of the page counts before a record tells the type. One name starts both
+  // parameters.
+  const early = buildResource(
+    mergeConfig({
+      src: "/a",
+      fields: ["age", "born"],
+      fieldConfig: { age: { filter: "range" }, born: { filter: "range", filterParam: "birth" } },
+    }),
+  )
+  assert.deepEqual(early.fields.age.filterParam, ["age_gte", "age_lte"])
+  assert.deepEqual(early.fields.born.filterParam, ["birth_gte", "birth_lte"])
+})

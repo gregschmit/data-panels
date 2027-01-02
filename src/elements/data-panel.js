@@ -14,6 +14,7 @@ import {
   recordPermits,
 } from "../core/resource.js"
 import {
+  cleanFilter,
   cycleSort,
   formatSort,
   listQuery,
@@ -274,6 +275,8 @@ export class DataPanel extends LitElement {
     this._filtersOpen = false
     /** The filters that the user added, by field name. */
     this._addedFilters = []
+    /** The filters that the user adds often (see the `frequentFilters` option). */
+    this._frequentFilters = []
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     this._wantPage = null
@@ -449,6 +452,8 @@ export class DataPanel extends LitElement {
     this._filtersOpen = false
     /** The filters that the user added, by field name. */
     this._addedFilters = []
+    /** The filters that the user adds often (see the `frequentFilters` option). */
+    this._frequentFilters = []
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     this._paused = false
@@ -704,11 +709,14 @@ export class DataPanel extends LitElement {
 
     const resource = this._resource
     const state = readUrlState(location.search, prefix)
-    const fields = Object.keys(resource.fields).length > 0
+    // With no schema, the first record can make a field known (see `_sample`).
+    const waits = !this._described()
     if (state.sort !== null) {
-      this._sort = parseSort(state.sort).filter((key) =>
-        fields ? resource.fields[key.field]?.sortable : resource.sortable,
-      )
+      this._sort = parseSort(state.sort).filter((key) => {
+        const field = resource.fields[key.field]
+
+        return field ? field.sortable : waits && resource.sortable
+      })
     }
     if (state.page) {
       this._wantPage = state.page
@@ -721,23 +729,31 @@ export class DataPanel extends LitElement {
       this._search = state.search
     }
     const filters = Object.entries(state.filters)
-    const now = filters.filter(([name]) => resource.filterFields.includes(name))
+    const now = this._cleanFilters(filters.filter(([name]) => resource.filterFields.includes(name)))
     if (now.length) {
       this._filters = Object.fromEntries(now)
       this._filtersOpen = true
     }
-    // With no schema, the first record can make the field of a filter known (see `_sample`).
-    const configured = this._described() ? [] : this._config.filterFields || []
+    const configured = waits ? this._config.filterFields || [] : []
     const later = filters.filter(
       ([name]) => !(name in resource.fields) && configured.includes(name),
     )
     this._heldFilters = Object.fromEntries(later)
   }
 
+  // The filters of the address with values that their inputs can show.
+  _cleanFilters(filters) {
+    return filters
+      .map(([name, raw]) => [name, cleanFilter(this._resource.fields[name], raw)])
+      .filter(([, raw]) => !isBlank(raw))
+  }
+
   // Use the filters of the address that had to wait for their fields.
   _takeHeld() {
-    const held = Object.entries(this._heldFilters).filter(([name]) =>
-      this._resource.filterFields.includes(name),
+    const held = this._cleanFilters(
+      Object.entries(this._heldFilters).filter(([name]) =>
+        this._resource.filterFields.includes(name),
+      ),
     )
     this._heldFilters = {}
     if (!held.length) {
@@ -873,9 +889,11 @@ export class DataPanel extends LitElement {
     return this._takeHeld()
   }
 
-  // The pinned filters show from the start.
+  // The pinned filters, and those that the user adds often, show from the start.
   _openPinned() {
-    if (this._shownFilters(this._resource).pinned.length) {
+    this._readFrequent()
+    const { pinned, rest } = this._shownFilters(this._resource)
+    if (pinned.length || rest.some((name) => this._frequentFilters.includes(name))) {
       this._filtersOpen = true
     }
   }
@@ -1134,7 +1152,8 @@ export class DataPanel extends LitElement {
     // A record with another key is another record. A write would go to its URL.
     const same = record && (isBlank(record[pk]) || String(record[pk]) === String(listed[pk]))
     if (same) {
-      entry.record = { ...listed, ...record }
+      // The key of the row stays, also when the record has a blank in its place.
+      entry.record = { ...listed, ...record, [pk]: listed[pk] }
     } else if (!old) {
       entry.error = result.ok ? this._t("expectedRecord") : result.error
     }
@@ -1330,10 +1349,46 @@ export class DataPanel extends LitElement {
     const pins = resource.pinnedFilters
     const pinned = all.filter((name) => pins === true || pins?.includes(name))
     const free = all.filter((name) => !pinned.includes(name))
-    const added = this._addedFilters.filter((name) => free.includes(name))
-    const valued = free.filter((name) => !added.includes(name) && !isBlank(this._filters[name]))
+    const rest = [...this._frequentFilters, ...this._addedFilters].filter((name) =>
+      free.includes(name),
+    )
+    const valued = free.filter((name) => !isBlank(this._filters[name]))
 
-    return { pinned, rest: [...added, ...valued] }
+    return { pinned, rest: [...new Set([...rest, ...valued])] }
+  }
+
+  /**
+   * How many times the user added each filter, in the store of the browser. The key has the
+   * name of the panel, so that two resources do not share a count.
+   *
+   * @param {((uses: Record<string, number>) => void)|null} [change]
+   */
+  _filterUses(change = null) {
+    const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
+    const key = `data-panels:filters:${name || this._resource.url}`
+    // A browser can refuse the store, for example in a private window.
+    try {
+      const stored = JSON.parse(localStorage.getItem(key))
+      const uses = isObject(stored) ? stored : {}
+      if (change) {
+        change(uses)
+        localStorage.setItem(key, JSON.stringify(uses))
+      }
+      return uses
+    } catch {
+      return {}
+    }
+  }
+
+  // The filters that the user adds often show from the start, as the pinned ones do.
+  _readFrequent() {
+    const limit = this._resource.frequentFilters
+    this._frequentFilters =
+      limit > 0
+        ? Object.entries(this._filterUses())
+            .filter(([, count]) => count >= limit)
+            .map(([name]) => name)
+        : []
   }
 
   async _toggleFilters() {
@@ -1350,17 +1405,23 @@ export class DataPanel extends LitElement {
     }
     this._filterAdd = { text: "", open: true }
     await this.updateComplete
-    this._filterNode("add")?.focus()
+    this._filterNode()?.focus()
   }
 
-  // The input of a filter, or the box that adds one.
-  _filterNode(name) {
-    return this.querySelector(`[id="${this._uid}-filter-${name}"]`)
+  // The input of a filter. With no name: the box that adds a filter. The two kinds of id
+  // cannot be the same for any name of a field.
+  _filterNode(name = null) {
+    const id = name === null ? `${this._uid}-addfilter` : `${this._uid}-filter-${name}`
+
+    return document.getElementById(id)
   }
 
   async _addFilter(name) {
     this._addedFilters = [...this._addedFilters.filter((item) => item !== name), name]
     this._filterAdd = { text: "", open: false }
+    if (this._resource.frequentFilters > 0) {
+      this._filterUses((uses) => (uses[name] = (Number(uses[name]) || 0) + 1))
+    }
     await this.updateComplete
     this._filterNode(name)?.focus()
   }
@@ -1370,9 +1431,14 @@ export class DataPanel extends LitElement {
     const { [name]: gone, ...filters } = this._filters
     this._filters = filters
     this._addedFilters = this._addedFilters.filter((item) => item !== name)
+    // The user does not want a filter here that showed by itself: the count starts again.
+    if (this._frequentFilters.includes(name)) {
+      this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
+      this._filterUses((uses) => delete uses[name])
+    }
     // The button goes with its filter.
     await this.updateComplete
-    ;(this._filterNode("add") || this._filterToggle())?.focus()
+    ;(this._filterNode() || this._filterToggle())?.focus()
     if (valued) {
       this._listChanged()
     }
@@ -1384,9 +1450,10 @@ export class DataPanel extends LitElement {
 
   async _clearFilters() {
     this._filters = {}
+    this._heldFilters = {}
     this._addedFilters = []
     await this.updateComplete
-    ;(this._filterNode("add") || this._filterToggle())?.focus()
+    ;(this._filterNode() || this._filterToggle())?.focus()
     this._listChanged()
   }
 
@@ -3134,7 +3201,7 @@ export class DataPanel extends LitElement {
   // A box that lists the fields with no filter yet. The user chooses one, or types its name.
   _renderFilterAdd(resource, names) {
     const state = this._filterAdd
-    const id = `${this._uid}-filter-add`
+    const id = `${this._uid}-addfilter`
     const listId = `${id}-list`
     const text = state.text.trim().toLowerCase()
     const matches = names
@@ -3159,6 +3226,8 @@ export class DataPanel extends LitElement {
           open()
         }
       } else if (event.key === "Escape" && state.open) {
+        // Some browsers also take the text out of a search box: the key only closes the list.
+        event.preventDefault()
         event.stopPropagation()
         close()
       }
