@@ -111,6 +111,11 @@ test("reads the cursor of the next page from the key that the page names", () =>
     "a?b",
   )
   assert.equal(
+    nextCursor({ next: false }, "cursor", (body) => body.next),
+    null,
+    "no next page",
+  )
+  assert.equal(
     nextCursor(payload, "cursor", () => 7),
     "7",
   )
@@ -499,6 +504,22 @@ test("writes a choice to the address by its value, and reads it again", () => {
   assert.equal(filterFromUrl(twin, "#2", true), "2")
   assert.equal(filterFromUrl(twin, "#1", true), "", "only for a choice with a blank value")
   assert.equal(filterFromUrl(twin, "#9", true), "")
+
+  // No two choices get the same text, so each choice comes back as itself.
+  const clash = {
+    options: [
+      { value: null, label: "" },
+      { value: "#0", label: "Real" },
+      { value: "", label: "None" },
+      { value: undefined, label: "None" },
+    ],
+  }
+  const texts = clash.options.map((option, i) => filterToUrl(clash, String(i)))
+  assert.deepEqual(texts, ["##0", "#0", "#2", "#3"])
+  assert.deepEqual(
+    texts.map((item) => filterFromUrl(clash, item, true)),
+    ["0", "1", "2", "3"],
+  )
 })
 
 test("finds the records with no value by the choice that has none", () => {

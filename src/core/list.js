@@ -97,13 +97,26 @@ export function filterToUrl(field, raw) {
     return String(option.value)
   }
 
-  // The label must not read as the value of another choice. Then the place of the choice goes.
-  const label = String(option.label ?? "")
-  const taken = field.options.some(
-    (other) => !isBlank(other.value) && String(other.value) === label,
-  )
+  return blankText(field.options, index)
+}
 
-  return label && !taken ? label : `#${index}`
+// The text in the address for a choice with a blank value: its label, or `#<index>` when the
+// label is empty or reads as another choice. No two choices get the same text.
+function blankText(options, index) {
+  const taken = (text) =>
+    options.some((other, i) =>
+      isBlank(other.value)
+        ? i !== index && String(other.label ?? "") === text
+        : String(other.value) === text,
+    )
+
+  const label = String(options[index].label ?? "")
+  let text = label && !taken(label) ? label : `#${index}`
+  while (taken(text)) {
+    text = `#${text}`
+  }
+
+  return text
 }
 
 /**
@@ -124,16 +137,9 @@ export function filterFromUrl(field, text, blank = false) {
   const options = field.options
   let index = options.findIndex((option) => !isBlank(option.value) && String(option.value) === text)
   if (index < 0 && blank) {
-    index = options.findIndex((option) => isBlank(option.value) && option.label === text)
-    const place = /^#(\d+)$/.exec(text)
-    if (
-      index < 0 &&
-      place &&
-      options[Number(place[1])] &&
-      isBlank(options[Number(place[1])].value)
-    ) {
-      index = Number(place[1])
-    }
+    index = options.findIndex(
+      (option, i) => isBlank(option.value) && blankText(options, i) === text,
+    )
   }
 
   return index < 0 ? "" : String(index)
@@ -326,7 +332,7 @@ export function nextCursor(payload, param, key = "next") {
   if (typeof key === "function") {
     const own = key(payload)
 
-    return isBlank(own) ? null : String(own)
+    return own === false || isBlank(own) ? null : String(own)
   }
 
   const next = nextOf(payload, key)

@@ -516,6 +516,17 @@ test("makes the records of a subform with a new record, and shows their errors",
   assert.ok(mock.api.emails.some((email) => email.email === "zoe@example.com"))
 })
 
+test("offers no new record in a subform that has no input for one", async () => {
+  const config = structuredClone(SUBFORM)
+  config.fieldConfig.emails.association.form.fields = ["id", "user_id"]
+  const panel = await mount("/api/users", config)
+
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  assert.ok(form.querySelector("[data-dp-sub=emails]"))
+  assert.ok(!button(form, "Add Email"), "an empty record would go to the API")
+})
+
 test("sends every record of a subform to an API that replaces the list", async () => {
   const config = structuredClone(SUBFORM)
   config.fieldConfig.emails.association.nested = { param: "emails", replace: true }

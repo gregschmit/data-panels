@@ -21,6 +21,8 @@ import {
   tick,
   wait,
 } from "../support/panel.js"
+// After the support file, which gives the page that Lit needs.
+import { html } from "../../src/vendor/lit-all.min.js"
 
 test("sorts and pages on the server", async () => {
   const panel = await mount("/api/users", { pagination: { pageSize: [5, 20] } })
@@ -1467,6 +1469,9 @@ test("leaves out the columns that the page names when the panel is too narrow fo
 })
 
 test("starts from the columns on screen when the width would leave none", async (t) => {
+  // A field that the panel does not have now keeps the choice of the user.
+  const stored = { order: [], hidden: ["age"], shown: [] }
+  localStorage.setItem("data-panels:columns:/api/users", JSON.stringify(stored))
   const { panel } = await sized(t, 300, {
     fields: ["id", "login"],
     hideBelow: { id: 500, login: 500 },
@@ -1482,7 +1487,7 @@ test("starts from the columns on screen when the width would leave none", async 
   assert.deepEqual([box("ID").checked, box("Login").disabled], [false, true])
   assert.deepEqual(JSON.parse(localStorage.getItem("data-panels:columns:/api/users")), {
     order: [],
-    hidden: [],
+    hidden: ["age"],
     shown: ["login"],
   })
 })
@@ -1491,13 +1496,16 @@ test("gives the focus to a box that is on after Reset, and names a button by tex
   const { panel } = await sized(t, 300, {
     fields: ["id", "login"],
     hideBelow: { login: 500 },
-    fieldConfig: { login: { label: { toString: () => "[template]" } } },
+    fieldConfig: { login: { label: html`<b>Account</b> name` } },
   })
   assert.equal(headings(panel).length, 1)
 
   await click(panel, header(panel), "Columns")
   const items = columnItems(panel)
-  assert.equal(items[1].querySelector("[data-action=up]").title, "Move Login up")
+  // The name of a button is the text of the label that the user sees.
+  const up = items[1].querySelector("[data-action=up]")
+  assert.equal(up.title, "Move Account name up")
+  assert.equal(text(up), "Move Account name up")
   items[1].querySelector("[data-action=up]").click()
   await settle(panel)
   await click(panel, panel.querySelector(".dp-columns"), "Reset")
@@ -1559,13 +1567,14 @@ test("filters by a field that no other list names", async () => {
 test("finds a filter to add when the label of its field is no text", async () => {
   const panel = await mount("/api/users", {
     filterFields: ["status", "login"],
-    fieldConfig: { status: { label: { toString: () => "[template]" } } },
+    fieldConfig: { status: { label: html`<i>Presence</i> now` } },
   })
   await click(panel, header(panel), "Filter")
   const box = panel.querySelector(".dp-filter-add")
   const input = box.querySelector("input")
   assert.equal(input.getAttribute("aria-controls"), box.querySelector("[role=listbox]").id)
-  input.value = "stat"
+  // The search is in the text that the user sees.
+  input.value = "presence n"
   input.dispatchEvent(new Event("input", { bubbles: true }))
   await settle(panel)
 

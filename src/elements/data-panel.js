@@ -1,4 +1,13 @@
-import { LitElement, guard, html, keyed, live, nothing, repeat } from "../vendor/lit-all.min.js"
+import {
+  LitElement,
+  guard,
+  html,
+  keyed,
+  live,
+  nothing,
+  render,
+  repeat,
+} from "../vendor/lit-all.min.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
@@ -164,6 +173,9 @@ function describe(data) {
 
 // For each open menu: what stops its watch of the page's scroll.
 const menuWatches = new WeakMap()
+
+// The text of each label that is a template, so that one label renders once.
+const labelTexts = new WeakMap()
 
 function onMenuToggle(event) {
   const menu = event.currentTarget
@@ -1857,11 +1869,27 @@ export class DataPanel extends LitElement {
     return Object.assign(list, { all: none })
   }
 
-  // The label of a field as text. A label can be a template of the page.
+  // The label of a field as text. A label can be a template of the page: then the text is
+  // that of the template, so that a name agrees with what the user sees.
   _labelText(field) {
-    return typeof field.label === "string"
-      ? field.label
-      : humanize(field.name, this._resource.inflections)
+    const { label } = field
+    if (typeof label === "string") {
+      return label
+    }
+
+    let text = ""
+    if (label instanceof Node) {
+      text = label.textContent
+    } else if (label && typeof label === "object") {
+      if (!labelTexts.has(label)) {
+        const box = document.createElement("span")
+        render(label, box)
+        labelTexts.set(label, box.textContent)
+      }
+      text = labelTexts.get(label)
+    }
+
+    return text.trim().replace(/\s+/g, " ") || humanize(field.name, this._resource.inflections)
   }
 
   /**
@@ -3085,7 +3113,8 @@ export class DataPanel extends LitElement {
         },
       )}
       ${
-        many || !active
+        // A record with no input would go to the API empty.
+        (many || !active) && this._subFields(sub, field, null).length
           ? html`<span class="dp-subform-add">
               ${this._button({
                 label: this._t("addRecord", { record: title }),
@@ -3771,7 +3800,11 @@ export class DataPanel extends LitElement {
       // The panel shows every column when all of them were out. The first change of the user
       // starts from what the user sees.
       const before = list.all
-        ? { hidden: [], shown: [...new Set([...this._columns.shown, ...this._narrow])] }
+        ? {
+            // A field that the panel does not have now keeps what the user chose for it.
+            hidden: this._columns.hidden.filter((item) => !names.includes(item)),
+            shown: [...new Set([...this._columns.shown, ...this._narrow])],
+          }
         : this._columns
       const hidden = without(before.hidden)
       const shown = without(before.shown)

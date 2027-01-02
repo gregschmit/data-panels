@@ -593,4 +593,15 @@ test("gives a subform to an association that the API takes only as nested record
   )
   const given = build({ phone_number: { association: { form: { fields: ["number"] } } } })
   assert.equal(given.phone_number.association.input, "form")
+
+  // The keys are no inputs: those of the record, and that of its owner.
+  const input = (association) => build({ phone_number: { association } }).phone_number.association
+  assert.equal(input({ form: {} }).input, "list")
+  assert.equal(input({ form: { fields: ["id"] } }).input, "list")
+  doc.components.schemas["Api.Demo.Users"].properties.phone_number["x-rrf-association_fields"] = [
+    "id",
+    "user_id",
+  ]
+  assert.equal(input({}).input, "form")
+  assert.equal(input({ foreignKey: "user_id" }).input, "list")
 })
