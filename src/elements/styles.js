@@ -92,6 +92,13 @@ const CSS = `
     -webkit-touch-callout: none;
     user-select: none;
   }
+  /* A button with no word is still a target of a fair size, with any size of the text. */
+  data-panel .dp-btn.dp-icon-only {
+    box-sizing: border-box;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+  }
   data-panel .dp-btn:hover,
   data-panel .dp-btn[aria-pressed="true"] {
     background-color: var(--_dp-hover);

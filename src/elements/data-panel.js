@@ -153,7 +153,8 @@ function hasErrors(errors) {
 
 // The token that a Rails or Django page expects with a write. Other origins never get it.
 function csrfHeaders(url) {
-  if (url.origin !== location.origin) {
+  // An address such as `data:` has no origin, and that is not the origin of the page.
+  if (url.origin === "null" || url.origin !== location.origin) {
     return {}
   }
 
@@ -631,9 +632,11 @@ export class DataPanel extends LitElement {
     // and what the user typed there must not keep the other values closed.
     const inline = this._inline
     if (inline && !inline.busy && this._resource && !this._inlinePermits(inline)) {
+      const inside = this.contains(focused(this))
       this._dropInlinePickers(inline.key)
       this._inline = null
       this._inlineDirty = false
+      this._keepFocus(inside)
     }
   }
 
@@ -1420,7 +1423,8 @@ export class DataPanel extends LitElement {
       const file = new Blob(["\uFEFF", toCsv(resource, list.records)], {
         type: "text/csv;charset=utf-8",
       })
-      const name = String(resource.title)
+      // The title can be a template, as the label of the field of a nested panel can.
+      const name = labelText(resource.title)
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]+/gu, "-")
         .replace(/^-|-$/g, "")
@@ -1515,7 +1519,9 @@ export class DataPanel extends LitElement {
       this._selected = new Set([...this._selected].filter((key) => kept.has(key)))
     }
     if (this._inline && this._inline.key !== PANEL && !kept.has(this._inline.key)) {
+      this._dropInlinePickers(this._inline.key)
       this._inline = null
+      this._inlineDirty = false
     }
     // A list that changes for days must not keep a number for each record that it had.
     const shown = new Set(records.map((record, i) => this._keyOf(record, i)))
@@ -2664,8 +2670,16 @@ export class DataPanel extends LitElement {
     const still = this._inline === busy
 
     if (!result.ok) {
-      if (!still) {
+      // The input can be gone, or go with this render: the record can refuse the update by
+      // now. The reason then shows above the list.
+      if (!still || !this._inlinePermits(open)) {
         this._alert = { type: "error", message: result.error }
+        if (still) {
+          this._dropInlinePickers(key)
+          this._inline = null
+          this._inlineDirty = false
+          this._keepFocus(inside)
+        }
         return
       }
 
@@ -3665,7 +3679,8 @@ export class DataPanel extends LitElement {
       .filter(([key]) => !key.startsWith(`${field.name}.#`))
       .flatMap(([key, messages]) => {
         const name = key.split(".").at(-1)
-        return messages.map((message) => `${sub.fields[name]?.label ?? name}: ${message}`)
+        const named = sub.fields[name]
+        return messages.map((message) => `${named ? this._labelText(named) : name}: ${message}`)
       })
 
     return html`<div
@@ -3704,7 +3719,7 @@ export class DataPanel extends LitElement {
             .filter(([key]) => item.removed || !shown.has(key))
             .flatMap(([key, messages]) =>
               messages.map((message) =>
-                sub.fields[key] ? `${sub.fields[key].label}: ${message}` : message,
+                sub.fields[key] ? `${this._labelText(sub.fields[key])}: ${message}` : message,
               ),
             )
 

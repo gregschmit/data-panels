@@ -14,6 +14,7 @@ import {
   fill,
   header,
   hold,
+  html,
   mock,
   mount,
   rows,
@@ -440,12 +441,13 @@ test("keeps the headers of every panel from an API at another origin", async (t)
   assert.equal(same.headers.Authorization, "Bearer secret")
   assert.ok(elsewhere().length > 0)
 
-  // The form of a new associated record is a panel too.
-  const before = elsewhere().length
+  // The form of a new associated record is a panel too. The form around it asks the other
+  // API first, for the records of its list.
   await click(panel, header(panel), "New")
+  const before = elsewhere().length
   await click(panel, panel.querySelector(".dp-new form"), "New Manager")
   await settle(panel)
-  assert.ok(elsewhere().length > before)
+  assert.ok(elsewhere().length > before, "the new panel asks the API to describe itself")
   assert.deepEqual(
     elsewhere().filter((call) => "Authorization" in call.headers),
     [],
@@ -549,6 +551,27 @@ test("makes the records of a subform with a new record, and shows their errors",
   await submit(panel, form)
   assert.equal(text(list.querySelector(":scope > .dp-invalid-text")), "Email: can't be blank")
   assert.ok(!subItems(form).some((item) => item.querySelector(".dp-invalid-text")))
+
+  // The name of the field is the text of its label, also when the label is a template.
+  const form2 = { ...SUBFORM.fieldConfig.emails.association.form }
+  form2.fieldConfig = { email: { label: html`<i>Mail</i> address` } }
+  const labelled = await mount("/api/users", {
+    ...SUBFORM,
+    fieldConfig: {
+      emails: { association: { ...SUBFORM.fieldConfig.emails.association, form: form2 } },
+    },
+  })
+  await click(labelled, header(labelled), "New")
+  const other = labelled.querySelector(".dp-new form")
+  fill(other, "login", "yan")
+  await click(labelled, other, "Add Email")
+  await click(labelled, other, "Add Email")
+  fill(subItems(other)[1], "email", "yan@example.com")
+  await submit(labelled, other)
+  assert.equal(
+    text(other.querySelector("[data-dp-sub] > .dp-invalid-text")),
+    "Mail address: can't be blank",
+  )
 
   await click(panel, subItems(form)[0], "Remove")
   await submit(panel, form)

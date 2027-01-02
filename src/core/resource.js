@@ -1,7 +1,7 @@
 // Turn the developer's configuration, plus what the API says about itself, into one normalized
 // description of a resource. The element layer renders from that description only.
 
-import { humanize, INFLECTIONS } from "./format.js"
+import { humanize, INFLECTIONS, linkUrl } from "./format.js"
 import { normalizeLive } from "./live.js"
 import { phrase } from "./words.js"
 
@@ -1190,9 +1190,13 @@ export function buildResource(config, schema = null, sample = null) {
 
   // A write takes the key of an association in the place of its record. When the API has a
   // field for that key too (`team_id` beside `team`), the input of the record is its input.
+  // Only a record that a form can have takes the place of its key. The records of a subform
+  // go under a name of their own, so the key stays an input.
   const keys = new Set(
-    Object.values(fields)
-      .filter((field) => !field.readonly && field.association?.param !== field.name)
+    names
+      .map((name) => fields[name])
+      .filter((field) => !field.readonly && field.association?.input !== "form")
+      .filter((field) => field.association?.param !== field.name)
       .map((field) => field.association?.param)
       .filter((param) => param in fields),
   )
@@ -1473,19 +1477,34 @@ function fillSrc(template, record) {
   // A template that is one name takes the URL that the record has.
   const whole = template.match(/^\{([^{}]+)\}$/)
   if (whole) {
-    const url = record[whole[1]]
-    return typeof url === "string" && url !== "" ? url : null
+    const url = ownText(record, whole[1]).trim()
+    // An address that the panel can ask: not `data:`, and not text that is no address.
+    return linkUrl(url)
   }
 
   // An empty part would join its neighbors: "/api//emails", or "//emails" at another host.
   let blank = false
   const src = template.replace(/\{([^{}]+)\}/g, (_, name) => {
-    const value = record[name] ?? ""
+    const value = ownText(record, name)
     blank ||= value === ""
     return encodeURIComponent(value)
   })
 
   return blank || dotSegments(src) !== dotSegments(template) ? null : src
+}
+
+// A value of a record as text, when it is one value: a text, a number or a boolean. A list or
+// an object is no part of an address, and no key of a record. Then, and for a value that the
+// record does not have, the text is empty.
+function ownText(record, name) {
+  const value = record && Object.hasOwn(record, name) ? record[name] : null
+  const one =
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint" ||
+    (typeof value === "number" && Number.isFinite(value))
+
+  return one ? String(value) : ""
 }
 
 /**
@@ -1497,11 +1516,17 @@ function fillSrc(template, record) {
  * @returns {Config}
  */
 export function inheritedConfig(resource, src) {
+  const origin = originOf(src)
+  // An address with no origin of its own, such as `data:`, is at no origin that the panel knows.
+  const same = Boolean(origin) && origin !== "null" && origin === originOf(resource.src)
+
   return {
     // The headers can hold a secret, so an API at another origin does not get them.
     // A null keeps the defaults of the page away too.
-    headers: originOf(src) === originOf(resource.src) ? resource.headers : null,
-    csrf: resource.csrf,
+    headers: same ? resource.headers : null,
+    // An API at another origin can name an address of the page (a record can have the URL of
+    // its nested resource). A write there must not pass for a write of the page.
+    csrf: same ? resource.csrf : false,
     fetch: resource.fetch,
     confirm: resource.confirm,
     words: resource.words,
@@ -1540,17 +1565,18 @@ export function nestedConfig(resource, field, record) {
     return null
   }
 
-  const pk = record[resource.pkField] ?? ""
   const given = association.panel
   const key = association.foreignKey
+  // A key is one value: a list in its place would send no filter at all.
+  const has = ownText(record, resource.pkField) !== ""
   // A filter with no value would give the records of every owner. A nested resource has an
   // address of its own, and a singular owner can have no key.
-  if (key && pk === "" && !association.nestedSrc) {
+  if (key && !has && !association.nestedSrc) {
     return null
   }
 
   // The URL names the owner already. With the key, the form does not ask for it.
-  const owner = key && pk !== "" ? { [key]: pk } : {}
+  const owner = key && has ? { [key]: record[resource.pkField] } : {}
   // A nested resource is under the record's URL. Else the panel filters a top-level resource.
   const base = association.nestedSrc
     ? { src: association.nestedSrc, singular: association.many ? null : true, createValues: owner }

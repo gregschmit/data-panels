@@ -810,6 +810,55 @@ test("gives the record of a pair what the API says of its key", () => {
   assert.equal("default" in asked.fields.team, false)
 })
 
+test("takes no path of another origin for the resource of a key", () => {
+  const team = { allOf: [{ $ref: "#/components/schemas/Team" }], readOnly: true }
+  const User = {
+    type: "object",
+    properties: { login: { type: "string" }, team, team_id: { type: "integer", writeOnly: true } },
+  }
+  const doc = pairDoc({ User })
+  // The teams are under a key that a browser reads as an address of another host.
+  for (const prefix of ["//other.example", "/\\other.example", "https://other.example"]) {
+    const paths = Object.fromEntries(
+      Object.entries(doc.paths).map(([key, value]) => [
+        key.startsWith("/api/teams") ? prefix + key.slice(4) : key,
+        value,
+      ]),
+    )
+    const { fields } = describeOpenAPI({ ...doc, paths }, "/api/users/")
+    assert.equal(fields.team.association, undefined, prefix)
+    assert.equal(fields.team_id.association, undefined, prefix)
+  }
+  assert.equal(describeOpenAPI(doc, "/api/users/").fields.team.association.src, "/api/teams/")
+})
+
+test("keeps the key of a pair when no form has its record", () => {
+  const team = { allOf: [{ $ref: "#/components/schemas/Team" }], readOnly: true }
+  const User = {
+    type: "object",
+    required: ["team_id"],
+    properties: { login: { type: "string" }, team, team_id: { type: "integer", writeOnly: true } },
+  }
+  const described = describeOpenAPI(pairDoc({ User }), "/api/users/")
+  const build = (config) => buildResource(mergeConfig({ src: "/api/users/", ...config }), described)
+
+  // The page names the fields of the forms, and shows the record only in the detail view.
+  const shown = build({ fields: ["login", "team_id"], showFields: ["login", "team"] })
+  assert.deepEqual(shown.createFields, ["login", "team_id"])
+  assert.deepEqual(shown.updateFields, ["login", "team_id"])
+
+  // The records of a subform go under a name of their own, so the key is still an input.
+  const emails = { type: "array", association: { param: "email_ids", input: "form" } }
+  const sub = buildResource(
+    mergeConfig({
+      src: "/api/users/",
+      fields: ["login", "emails", "email_ids"],
+      fieldConfig: { emails },
+    }),
+  )
+  assert.deepEqual(sub.updateFields, ["login", "emails", "email_ids"])
+})
+
 test("leaves the record of a pair out of a write that does not take its key", () => {
   const team = { allOf: [{ $ref: "#/components/schemas/Team" }], readOnly: true }
   const login = { type: "string" }

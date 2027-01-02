@@ -75,7 +75,8 @@
 - A label that is a template gives its text to the names of the inputs and the buttons of its
   field. Such a name was "[object Object]" before.
 - The `headers` of `defaults` do not go to a nested panel, or to the form of a new associated
-  record, of an API at another origin. Give such a panel its own `headers`.
+  record, of an API at another origin. Give such a panel its own `headers`. Such a panel sends
+  no CSRF token either, unless its own configuration has `csrf`.
 - A record makes no nested panel when a value that the address needs is blank, or when it has
   no key to filter by. Such a panel read another address, or the records of every owner.
 - `association: { param: null }` keeps the form from a change of an association that the schema

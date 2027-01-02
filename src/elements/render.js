@@ -225,6 +225,8 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
     const options = [...event.currentTarget.querySelectorAll("[role=option]")]
     const index = options.indexOf(focused(event.currentTarget))
     if (event.key === "Escape") {
+      // The key closes the list, and not a dialog that the input is in.
+      event.preventDefault()
       event.stopPropagation()
       panel._openPicker(id, false)
       search.focus()

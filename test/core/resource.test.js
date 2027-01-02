@@ -410,8 +410,23 @@ test("gives the headers only to a panel for the same origin", () => {
   )
 
   assert.deepEqual(inheritedConfig(resource, "/api/emails").headers, { Authorization: "x" })
+  assert.equal(inheritedConfig(resource, "/api/emails").csrf, true)
   // Not `undefined`: a panel takes the defaults of the page for an option that it does not have.
   assert.equal(inheritedConfig(resource, "https://other.example/emails").headers, null)
+
+  // The token of the page does not go with a write that an API at another origin sent the
+  // panel to: a record of that API can have an address of the page.
+  assert.equal(inheritedConfig(resource, "https://other.example/emails").csrf, false)
+  const other = buildResource(mergeConfig(DEFAULTS, { src: "https://other.example/items" }))
+  assert.equal(inheritedConfig(other, "/api/admin/users").csrf, false)
+  assert.equal(inheritedConfig(other, "https://other.example/parts").csrf, true)
+
+  // An address with no origin is at no origin: two of them are not at the same one.
+  const file = buildResource(
+    mergeConfig(DEFAULTS, { src: "data:application/json,[]", headers: { Authorization: "x" } }),
+  )
+  assert.equal(inheritedConfig(file, "data:application/json,[1]").headers, null)
+  assert.equal(inheritedConfig(file, "data:application/json,[1]").csrf, false)
 })
 
 test("makes no nested panel when a value of the record would move its URL", () => {
@@ -469,6 +484,35 @@ test("makes no nested panel for a record that does not have a value of the URL",
   assert.deepEqual(panelOf(filtered, { id: 7 }).query, { user_id: 7 })
   assert.equal(panelOf(filtered, { id: null }), null)
   assert.equal(panelOf(filtered, {}), null)
+
+  // A list or an object is no part of an address, and no key. A name that every object has
+  // is no value of the record.
+  for (const account of [[], [""], ["a", "b"], {}, Object.create(null), NaN, Symbol("x")]) {
+    assert.equal(panelOf(atRoot, { id: 7, account }), null)
+  }
+  const twice = { kind: "hasMany", nestedSrc: "/{a}/{b}/emails" }
+  assert.equal(panelOf(twice, { id: 7, a: [], b: "other.example" }), null)
+  assert.equal(panelOf({ kind: "hasMany", nestedSrc: "/api/{toString}/emails" }, { id: 7 }), null)
+  assert.equal(panelOf(atRoot, { id: 7, account: 0 }).src, "/0/emails")
+  assert.equal(panelOf(atRoot, { id: 7, account: false }).src, "/false/emails")
+  for (const id of [[], [7], {}, ""]) {
+    assert.equal(panelOf(filtered, { id }), null)
+  }
+  assert.deepEqual(panelOf(filtered, { id: 0 }).query, { user_id: 0 })
+
+  // The URL of a record is an address that the panel can ask.
+  for (const emails_url of [
+    "   ",
+    "data:application/json,[]",
+    "javascript:alert(1)",
+    "http://[bad",
+  ]) {
+    assert.equal(panelOf(linked, { id: 7, emails_url }), null)
+  }
+  assert.equal(
+    panelOf(linked, { id: 7, emails_url: " https://api.example/users/7/emails " }).src,
+    "https://api.example/users/7/emails",
+  )
 
   // A nested resource has an address of its own, so a singular owner needs no key.
   const under = { kind: "hasMany", nestedSrc: "/api/account/emails", foreignKey: "account_id" }

@@ -206,6 +206,29 @@ test("waits for a write to end, and lets its load show the change", async () => 
   assert.equal(loads(), before + 1, "the load of the write has the change")
 })
 
+test("waits for the write of one value to end", async () => {
+  const panel = await mount("/api/users", { live: "/cable", inlineEdit: true })
+  await open(panel)
+
+  rows(panel)[1].querySelector('td[data-inline="name"]').click()
+  await settle(panel)
+  const form = panel.querySelector("form.dp-inline")
+  fill(form, "name", "Bobby")
+  const release = hold((call) => call.method === "PATCH")
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel)
+  const before = loads()
+
+  newest().say({ id: 2 })
+  await pause()
+  assert.equal(loads(), before, "no load during the write")
+
+  release()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1, "the load of the write has the change")
+})
+
 test("loads the records after a write that failed, when a change came during it", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
   await open(panel)

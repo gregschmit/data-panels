@@ -603,10 +603,12 @@ test("closes the input of a record that refuses the update after a load", async 
   await press(panel, cell(panel, 1, "name"))
   fill(form(panel), "name", "Bobby")
   mock.api.users[1]["can_update?"] = false
+  assert.ok(form(panel).contains(document.activeElement))
   await panel.refresh()
   await settle(panel)
   none(form(panel))
   none(rows(panel)[1].querySelector("td[data-inline]"))
+  assert.ok(panel.contains(document.activeElement), "the focus stays in the panel")
 
   // The other values open as before.
   await press(panel, cell(panel, 0, "name"))
@@ -650,6 +652,28 @@ test("names the input by the text of a label that is a template", async () => {
   await click(modal, rows(modal)[1], "Edit Full name")
   assert.equal(dialog(modal).getAttribute("aria-label"), "Edit Full name")
   assert.equal(text(dialog(modal).querySelector(".dp-view-title")), "Edit Full name")
+})
+
+test("says why a write failed when the record refuses the update by then", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", { inlineEdit: true })
+
+  // The API refuses a login with no text.
+  await press(panel, cell(panel, 1, "login"))
+  fill(form(panel), "login", "")
+  const release = hold((call) => call.method === "PATCH")
+  form(panel).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel)
+  // The list comes again during the write, and the record now refuses the update.
+  mock.api.users[1]["can_update?"] = false
+  await panel.refresh()
+
+  release()
+  await settle(panel)
+  none(form(panel))
+  assert.match(text(panel.querySelector(".dp-alert-error")), /Validation failed/)
+  assert.ok(panel.contains(document.activeElement))
+  mock.api = null
 })
 
 test("changes a boolean and a choice in place", async () => {
