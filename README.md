@@ -753,7 +753,11 @@ panel.config = {
         input: "form",
         form: {
           fields: ["id", "address", "labels"],
-          fieldConfig: { labels: { association: { kind: "hasMany", input: "form" } } },
+          fieldConfig: {
+            labels: {
+              association: { kind: "hasMany", input: "form", form: { fields: ["id", "name"] } },
+            },
+          },
         },
       },
     },

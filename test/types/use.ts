@@ -129,6 +129,7 @@ panel.config = { pagination: { size: 10 } }
 panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min"] } } }
 // @ts-expect-error  A form of a file that the panel does not know.
 panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
+panel.config = { fieldConfig: { avatar: { type: "file", preview: false } } }
 // @ts-expect-error  A kind of alert that the panel does not have.
 panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 // @ts-expect-error  A text that the panel does not have.

@@ -1720,3 +1720,70 @@ test("sends the file of a record two levels down in the form of its field", asyn
     ["b.txt", null],
   ])
 })
+
+test("sends the file of a record two levels down as a part with brackets in its name", async () => {
+  const config = structuredClone(DEEP)
+  const labels = config.fieldConfig.emails.association.form.fieldConfig.labels.association.form
+  labels.fieldConfig.notes.association.form.fields = ["id", "text", "scan"]
+  labels.fieldConfig.notes.association.form.fieldConfig = { scan: { type: "file" } }
+  const panel = await mount("/api/users", {
+    ...config,
+    partNames: "brackets",
+    fetch: deepFetch(),
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const home = () => deepItems(subItems(form)[0], "labels")[0]
+  await click(panel, home(), "Add Note")
+  const added = deepItems(home(), "notes")[1]
+  fill(added, "text", "More")
+  added.querySelector("input[type=file]").files.push(new File(["B."], "b.txt"))
+  await submit(panel, form)
+
+  // The mock API reads no form for a user, so no list comes after the write.
+  const write = mock.calls.findLast((call) => call.method === "PATCH")
+  assert.equal(write.body, null, "no JSON")
+  assert.deepEqual(write.form, [
+    ["emails_attributes[0][id]", "3"],
+    ["emails_attributes[0][labels_attributes][0][id]", "7"],
+    ["emails_attributes[0][labels_attributes][0][notes_attributes][0][text]", "More"],
+    [
+      "emails_attributes[0][labels_attributes][0][notes_attributes][0][scan]",
+      { name: "b.txt", type: "", text: "B." },
+    ],
+  ])
+})
+
+test("makes no record of a value of a subform that is none", async () => {
+  // An API can give a key, a text or a list where the records of a record are.
+  const odd = async (url, init) => {
+    const response = await deepFetch()(url, init)
+    if (init.method !== "GET" || !String(url).includes("/api/users")) {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    const [first, second] = body.results[1].emails
+    first.labels = [7, "Home", null, ["x"], { id: 8, name: "Work", notes: "none" }]
+    second.labels = "none"
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/users", { ...DEEP, fetch: odd })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const labels = deepItems(subItems(form)[0], "labels")
+  assert.deepEqual(
+    labels.map((item) => item.querySelector("[name=name]").value),
+    ["Work"],
+  )
+  assert.equal(deepItems(labels[0], "notes").length, 0)
+  assert.equal(deepItems(subItems(form)[1], "labels").length, 0)
+
+  fill(labels[0], "name", "Job")
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).body, {
+    emails_attributes: [{ id: 3, labels_attributes: [{ id: 8, name: "Job" }] }],
+  })
+})
