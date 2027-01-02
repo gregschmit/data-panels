@@ -43,3 +43,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
 - [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.
+- [ ] Decide where the buttons for the refresh go in a narrow panel. The head of the table
+      keeps its buttons in sight there (Columns, Refresh, the state), and two or three of them
+      cover a quarter to a third of the headings until the user scrolls the table.
