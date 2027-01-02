@@ -30,16 +30,14 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] The Columns menu: a handle of three lines at the left of each box, and a drag of the
-      row to move the column.
-- [ ] Keep the toolbar (the search box and the buttons) just above the table when the panel
-      has a description.
-- [ ] The arrows of a sorted column: at the right of the heading, with some room before the
-      next column, and a little wider.
 - [ ] Edit a value in place with a click on it, in the table, in the detail view and in a
       singular resource: the value shows that it can change when the pointer is over it. No
       pencil by default (`inlinePencil` brings it back, dim until the pointer is over it). A
       drag that selects text, and a long press on a phone, must not start the edit.
+- [ ] `inlineModal`: the input of the one field opens in a dialog over the page, with a message
+      that can be an alert. `inlinePencil` says how the edit starts, and `inlineModal` says
+      where the input shows, so one does not depend on the other. Both are options of the
+      panel, and a field can have its own.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so

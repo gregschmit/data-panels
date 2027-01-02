@@ -418,6 +418,68 @@ test("lets the user hide, show and move the columns, and keeps the choice", asyn
   assert.ok(document.activeElement === columnItem(again, "ID").querySelector("input"))
 })
 
+test("moves a column when the user drags the handle of its row", async () => {
+  const panel = await mount("/api/users", { fields: ["id", "login", "name", "age"] })
+  await click(panel, header(panel), "Columns")
+  // The emulator has no layout: each row is 30 pixels tall, in the order of the document.
+  for (const item of columnItems(panel)) {
+    item.getBoundingClientRect = () => {
+      const top = [...item.parentElement.children].indexOf(item) * 30
+      return { top, bottom: top + 30, height: 30 }
+    }
+  }
+  const order = () => columnItems(panel).map((item) => item.dataset.column)
+  const point = (type, y = 0) =>
+    new PointerEvent(type, { button: 0, clientY: y, bubbles: true, cancelable: true })
+  const drag = async (y) => {
+    window.dispatchEvent(point("pointermove", y))
+    await settle(panel)
+  }
+  const grip = () => columnItem(panel, "ID").querySelector(".dp-grip")
+  assert.equal(grip().getAttribute("aria-hidden"), "true", "the buttons are for a screen reader")
+  assert.ok(grip().nextElementSibling.matches("label"), "before the box")
+
+  const press = point("pointerdown")
+  grip().dispatchEvent(press)
+  await settle(panel)
+  assert.equal(press.defaultPrevented, true, "the drag selects no text")
+  assert.ok(columnItem(panel, "ID").classList.contains("dp-dragging"))
+
+  // The row changes places with the next one when the pointer is past the middle of it.
+  await drag(40)
+  assert.deepEqual(order(), ["id", "login", "name", "age"])
+  await drag(50)
+  assert.deepEqual(order(), ["login", "id", "name", "age"])
+  assert.deepEqual(headings(panel), ["Login", "ID", "Name", "Age"])
+  await drag(200)
+  assert.deepEqual(order(), ["login", "name", "age", "id"])
+  await drag(40)
+  assert.deepEqual(order(), ["login", "id", "name", "age"])
+
+  window.dispatchEvent(point("pointerup", 40))
+  await settle(panel)
+  assert.equal(panel.querySelector(".dp-dragging"), null)
+  await drag(200)
+  assert.deepEqual(order(), ["login", "id", "name", "age"], "the drag is over")
+  assert.deepEqual(JSON.parse(localStorage.getItem("data-panels:columns:/api/users")).order, [
+    "login",
+    "id",
+    "name",
+    "age",
+  ])
+
+  // Escape puts the column back where the drag started.
+  columnItem(panel, "Age").querySelector(".dp-grip").dispatchEvent(point("pointerdown"))
+  await drag(0)
+  assert.deepEqual(order(), ["age", "login", "id", "name"])
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }))
+  await settle(panel)
+  assert.deepEqual(order(), ["login", "id", "name", "age"])
+  assert.equal(panel.querySelector(".dp-dragging"), null)
+  await drag(0)
+  assert.deepEqual(order(), ["login", "id", "name", "age"])
+})
+
 test("keeps one column at least, and leaves out what the store has of other fields", async () => {
   localStorage.setItem(
     "data-panels:columns:/api/users",

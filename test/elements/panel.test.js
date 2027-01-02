@@ -530,10 +530,13 @@ test("refreshes on a timer until it leaves the page", async () => {
 })
 
 test("shows below the title what the API, or the page, says of the resource", async () => {
-  const described = (panel) => panel.querySelector(":scope > .dp-description")
+  const described = (panel) => header(panel).querySelector(":scope > .dp-heading > .dp-description")
   const panel = await mount("/api/users")
-  assert.equal(panel.querySelector(":scope > .dp-header").nextElementSibling, described(panel))
+  assert.ok(described(panel).previousElementSibling.matches(".dp-title"))
   assert.equal(text(described(panel)), "The people of the demo, with their teams and their emails.")
+  // The toolbar is the last part of the header, so nothing is between it and the records.
+  assert.ok(header(panel).lastElementChild.matches(".dp-toolbar"))
+  assert.ok(header(panel).nextElementSibling.matches(".dp-body"))
 
   // A blank line starts a new paragraph. Text is never read as HTML.
   panel.remove()

@@ -269,9 +269,10 @@ can go, and below which width of the panel:
 panel.config = { hideBelow: { created_at: 1000, balance: 800, age: 500 } }
 ```
 
-The Columns button opens a list of the columns, where the user hides, shows and moves them. A
-column that the width took away has an empty box there: the user checks it to see the column at
-every width. The browser keeps the choice in `localStorage`, by the name of the panel (its
+The Columns button opens a list of the columns, where the user hides, shows and moves them. To
+move a column, the user drags its row by the handle of three lines, with a mouse or a finger.
+Escape puts the column back. The arrow buttons of a row move it from the keyboard. A column that
+the width took away has an empty box there: the user checks it to see the column at every width. The browser keeps the choice in `localStorage`, by the name of the panel (its
 `urlState` name or its `id`) or by the path of the resource. Reset gives the columns of the page
 again. Set `chooseColumns: false` for a panel with no such button.
 

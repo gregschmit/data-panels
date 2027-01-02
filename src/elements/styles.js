@@ -223,13 +223,20 @@ const CSS = `
     background-color: color-mix(in srgb, var(--_dp-danger) 85%, var(--_dp-fg));
   }
 
+  /* The toolbar is at the bottom of the header, so that it stays at the table when the
+     heading has a description and is tall. */
   data-panel .dp-header {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-end;
     gap: 0.3em 0.8em;
     padding: 0 0 0.35em;
+  }
+  data-panel .dp-heading {
+    display: grid;
+    gap: 0.15em;
+    min-width: 0;
   }
   data-panel .dp-title {
     font-size: 1.25em;
@@ -239,7 +246,6 @@ const CSS = `
     display: grid;
     gap: 0.4em;
     max-width: 50em;
-    margin: -0.1em 0 0.5em;
     color: var(--_dp-muted);
     overflow-wrap: anywhere;
   }
@@ -478,6 +484,35 @@ const CSS = `
     min-width: 24px;
     min-height: 24px;
   }
+  /* The handle of a row: a drag of it moves the column. The buttons do the same for the
+     keyboard, so they show when the pointer, or the focus, is at the row. */
+  data-panel .dp-grip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    color: var(--_dp-muted);
+    cursor: grab;
+    touch-action: none;
+  }
+  data-panel .dp-grip .dp-icon {
+    display: block;
+  }
+  data-panel .dp-column-list li.dp-dragging {
+    background-color: var(--_dp-hover);
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-column-list li.dp-dragging .dp-grip {
+    color: var(--_dp-accent);
+    cursor: grabbing;
+  }
+  @media (hover: hover) {
+    data-panel .dp-column-list li:not(:hover, :focus-within, .dp-dragging) .dp-btn {
+      opacity: 0;
+    }
+  }
   data-panel .dp-column-list label {
     display: flex;
     flex: 1 1 auto;
@@ -554,39 +589,43 @@ const CSS = `
     text-align: center;
   }
 
+  /* The button is as wide as the column: the name at its start, and the arrows at its end,
+     with some room before the next column. */
   data-panel .dp-sort {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 0.6em;
+    box-sizing: border-box;
+    width: 100%;
     padding: 0;
+    padding-inline-end: 0.25em;
     background: none;
     border: none;
     color: inherit;
     cursor: pointer;
     font: inherit;
+    text-align: start;
   }
   /* Two arrows, one above the other. The active one is opaque. */
   data-panel .dp-sort-arrows {
-    position: relative;
-    display: inline-block;
-    width: 0.7em;
-    height: 1em;
-    margin-inline-start: 0.35em;
-    font-size: 0.7em;
+    display: grid;
+    flex: none;
+    gap: 0.16em;
   }
   data-panel .dp-sort-arrows::before,
   data-panel .dp-sort-arrows::after {
-    position: absolute;
-    inset-inline-start: 0;
-    line-height: 1em;
+    content: "";
+    width: 0.62em;
+    height: 0.36em;
+    background-color: currentColor;
     opacity: 0.25;
   }
   data-panel .dp-sort-arrows::before {
-    content: "▲";
-    bottom: 50%;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
   }
   data-panel .dp-sort-arrows::after {
-    content: "▼";
-    top: 50%;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
   }
   data-panel [data-sort="ascending"] .dp-sort-arrows::before,
   data-panel [data-sort="descending"] .dp-sort-arrows::after {
@@ -1070,6 +1109,12 @@ const CSS = `
     data-panel .dp-dialog,
     data-panel .dp-tag {
       border: 1px solid;
+    }
+    /* The arrows of the sort are drawn with a background color. */
+    data-panel .dp-sort-arrows::before,
+    data-panel .dp-sort-arrows::after {
+      background-color: ButtonText;
+      forced-color-adjust: none;
     }
   }
 

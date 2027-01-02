@@ -318,6 +318,7 @@ export class DataPanel extends LitElement {
     _filtersOpen: { state: true },
     _columns: { state: true },
     _narrow: { state: true },
+    _dragged: { state: true },
     _addedFilters: { state: true },
     _filterAdd: { state: true },
     _selected: { state: true },
@@ -463,6 +464,9 @@ export class DataPanel extends LitElement {
     this._focusId = null
     this._observer = null
     this._stopLongPress = null
+    /** The field of the column that the user drags in the Columns view. */
+    this._dragged = null
+    this._stopDrag = null
   }
 
   /**
@@ -565,6 +569,7 @@ export class DataPanel extends LitElement {
     this._observer?.disconnect()
     this._observer = null
     this._stopLongPress?.()
+    this._stopDrag?.()
     // The watch of an open menu holds the menu from the window.
     for (const menu of this.querySelectorAll("[popover]")) {
       menuWatches.get(menu)?.abort()
@@ -4035,98 +4040,97 @@ export class DataPanel extends LitElement {
         : nothing
 
     return html`<div class="dp-header">
+      <div class="dp-heading">
         <span class="dp-title"
           >${resource.title} ${this._busy || this._exporting ? this._spinner() : nothing}</span
         >
-        <span class="dp-toolbar">
-          ${compact ? nothing : search}
-          <span class="dp-buttons">
-            ${
-              loaded && resource.filterFields.length && !this._isSingular
-                ? this._button({
-                    label: this._t(filtered ? "filterOn" : "filter"),
-                    icon: "filter",
-                    action: "filter",
-                    pressed: this._filtersOpen,
-                    onClick: () => this._toggleFilters(),
-                  })
-                : nothing
-            }
-            ${
-              loaded &&
-              resource.chooseColumns &&
-              resource.listFields.length > 1 &&
-              !this._isSingular
-                ? this._button({
-                    label: this._t("columns"),
-                    icon: "columns",
-                    action: "columns",
-                    pressed: this._view?.kind === "columns",
-                    onClick: () => this._toggleView(PANEL, "columns"),
-                  })
-                : nothing
-            }
-            ${
-              resource.help
-                ? this._button({
-                    label: this._t("help"),
-                    icon: "help",
-                    action: "help",
-                    onClick: () => this._toggleView(PANEL, "help"),
-                  })
-                : nothing
-            }
-            ${
-              // The element stays, so that a screen reader says each change of its words.
-              resource.live
-                ? html`<span class="dp-live-lost dp-muted" role="status"
-                    >${
-                      this._liveState === "lost"
-                        ? this._t("reconnecting")
-                        : this._liveBack
-                          ? this._t("connectedAgain")
-                          : nothing
-                    }</span
-                  >`
-                : nothing
-            }
-            ${
-              resource.autoRefreshSeconds || resource.live
-                ? this._button({
-                    label: this._t(this._paused ? "resume" : "pause"),
-                    icon: this._paused ? "play" : "pause",
-                    action: "pause",
-                    onClick: () => this._togglePause(),
-                  })
-                : nothing
-            }
-            ${
-              resource.can.refresh
-                ? this._button({
-                    label: this._t("refresh"),
-                    icon: "refresh",
-                    action: "refresh",
-                    onClick: () => this.refresh(),
-                  })
-                : nothing
-            }
-            ${
-              resource.can.export && loaded && !this._isSingular
-                ? this._button({
-                    label: this._t("export"),
-                    icon: "download",
-                    action: "export",
-                    disabled: this._exporting,
-                    onClick: () => this._export(),
-                  })
-                : nothing
-            }
-            ${actions}
-          </span>
-          ${compact ? search : nothing}
-        </span>
+        ${this._renderDescription(resource.description)}
       </div>
-      ${this._renderDescription(resource.description)}`
+      <span class="dp-toolbar">
+        ${compact ? nothing : search}
+        <span class="dp-buttons">
+          ${
+            loaded && resource.filterFields.length && !this._isSingular
+              ? this._button({
+                  label: this._t(filtered ? "filterOn" : "filter"),
+                  icon: "filter",
+                  action: "filter",
+                  pressed: this._filtersOpen,
+                  onClick: () => this._toggleFilters(),
+                })
+              : nothing
+          }
+          ${
+            loaded && resource.chooseColumns && resource.listFields.length > 1 && !this._isSingular
+              ? this._button({
+                  label: this._t("columns"),
+                  icon: "columns",
+                  action: "columns",
+                  pressed: this._view?.kind === "columns",
+                  onClick: () => this._toggleView(PANEL, "columns"),
+                })
+              : nothing
+          }
+          ${
+            resource.help
+              ? this._button({
+                  label: this._t("help"),
+                  icon: "help",
+                  action: "help",
+                  onClick: () => this._toggleView(PANEL, "help"),
+                })
+              : nothing
+          }
+          ${
+            // The element stays, so that a screen reader says each change of its words.
+            resource.live
+              ? html`<span class="dp-live-lost dp-muted" role="status"
+                  >${
+                    this._liveState === "lost"
+                      ? this._t("reconnecting")
+                      : this._liveBack
+                        ? this._t("connectedAgain")
+                        : nothing
+                  }</span
+                >`
+              : nothing
+          }
+          ${
+            resource.autoRefreshSeconds || resource.live
+              ? this._button({
+                  label: this._t(this._paused ? "resume" : "pause"),
+                  icon: this._paused ? "play" : "pause",
+                  action: "pause",
+                  onClick: () => this._togglePause(),
+                })
+              : nothing
+          }
+          ${
+            resource.can.refresh
+              ? this._button({
+                  label: this._t("refresh"),
+                  icon: "refresh",
+                  action: "refresh",
+                  onClick: () => this.refresh(),
+                })
+              : nothing
+          }
+          ${
+            resource.can.export && loaded && !this._isSingular
+              ? this._button({
+                  label: this._t("export"),
+                  icon: "download",
+                  action: "export",
+                  disabled: this._exporting,
+                  onClick: () => this._export(),
+                })
+              : nothing
+          }
+          ${actions}
+        </span>
+        ${compact ? search : nothing}
+      </span>
+    </div>`
   }
 
   // What the API, or the page, says of the resource. A blank line starts a new paragraph, and
@@ -4163,6 +4167,67 @@ export class DataPanel extends LitElement {
         ? this._renderFilters(resource, this._filtered())
         : nothing
     }`
+  }
+
+  /**
+   * Move a column with the pointer. The row of the column follows the pointer: it changes
+   * places with a row when the pointer goes past the middle of that row.
+   *
+   * @param {PointerEvent} event  The press on the handle of the row.
+   * @param {string} name  The field of the column.
+   */
+  _dragColumn(event, name) {
+    if (event.button !== 0 || this._dragged) {
+      return
+    }
+    // The press selects no text, and a finger on the handle does not scroll the page.
+    event.preventDefault()
+
+    const list = /** @type {HTMLElement} */ (event.currentTarget).closest("ul")
+    const before = this._columns
+    const middle = (row) => {
+      const box = row.getBoundingClientRect()
+      return box.top + box.height / 2
+    }
+    const move = (moved) => {
+      const rows = /** @type {HTMLElement[]} */ ([...list.children])
+      const from = rows.findIndex((row) => row.dataset.column === name)
+      let to = from
+      while (to < rows.length - 1 && moved.clientY > middle(rows[to + 1])) to++
+      while (to > 0 && moved.clientY < middle(rows[to - 1])) to--
+      if (from < 0 || to === from) {
+        return
+      }
+
+      const order = rows.map((row) => row.dataset.column)
+      order.splice(from, 1)
+      order.splice(to, 0, name)
+      this._writeColumns({ ...this._columns, order })
+    }
+    const key = (pressed) => {
+      if (pressed.key === "Escape") {
+        pressed.preventDefault()
+        this._writeColumns(before)
+        end()
+      }
+    }
+    const end = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", end)
+      window.removeEventListener("pointercancel", end)
+      window.removeEventListener("keydown", key, true)
+      this._stopDrag = null
+      this._dragged = null
+    }
+
+    // The window hears the pointer wherever it goes. The row moves in the document, so it
+    // cannot keep the pointer for itself.
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", end)
+    window.addEventListener("pointercancel", end)
+    window.addEventListener("keydown", key, true)
+    this._stopDrag = end
+    this._dragged = name
   }
 
   // The view where the user hides, shows and moves the columns of the list.
@@ -4238,7 +4303,16 @@ export class DataPanel extends LitElement {
           list,
           (column) => column.field.name,
           ({ field, hidden }, i) =>
-            html`<li data-column=${field.name}>
+            html`<li
+              data-column=${field.name}
+              class=${this._dragged === field.name ? "dp-dragging" : ""}
+            >
+              <span
+                class="dp-grip"
+                aria-hidden="true"
+                @pointerdown=${(event) => this._dragColumn(event, field.name)}
+                >${icon("grip")}</span
+              >
               <label>
                 <input
                   type="checkbox"

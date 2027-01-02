@@ -25,6 +25,10 @@
   REST Framework, a `binary` format in OpenAPI, and the file fields of Django REST Framework.
 - The panel reads the words that stand beside a `$ref` in OpenAPI 3.1, such as a title or
   `readOnly`.
+- In the list of the Columns button, a drag of the handle of a row moves the column.
+- The description stands below the title, so the search box and the buttons stay just above the
+  table.
+- The arrows of a column that sorts stand at the end of the heading, and they are wider.
 - `pinnedFilters: false` pins no filter. The panel failed with it before.
 - `association: { param: null }` keeps the form from a change of an association that the schema
   describes.
