@@ -204,6 +204,9 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
   const listId = `${id}-list`
   const chosen = new Set(state.chosen.map((item) => item.value))
   const boxOf = (event) => event.currentTarget.closest(".dp-picker")
+  // The choice is in the panel, not in an input of the page. The form around it learns of a
+  // change as it does from an input.
+  const changed = (box) => box.dispatchEvent(new Event("change", { bubbles: true }))
 
   const onSearchKey = (event) => {
     const box = boxOf(event)
@@ -219,6 +222,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       panel._openPicker(id, false)
     } else if (event.key === "Backspace" && many && !event.target.value && state.chosen.length) {
       panel._unchoose(id, state.chosen.at(-1).value)
+      changed(box)
     }
   }
   const onListKey = (event) => {
@@ -238,8 +242,10 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
     }
   }
   const choose = (event, item) => {
-    const search = boxOf(event).querySelector(".dp-picker-search")
+    const box = boxOf(event)
+    const search = box.querySelector(".dp-picker-search")
     panel._choose(field, id, item)
+    changed(box)
     // The results of a single choice close, and the button that had the focus goes with them.
     if (!many) {
       search.focus()
@@ -277,8 +283,10 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
             aria-label=${panel._t("Remove {record}", { record: item.label })}
             @click=${(event) => {
               // The button goes with its tag, so the search box takes the focus.
-              boxOf(event).querySelector(".dp-picker-search").focus()
+              const box = boxOf(event)
+              box.querySelector(".dp-picker-search").focus()
               panel._unchoose(id, item.value)
+              changed(box)
             }}
           >
             ${icon("close")}

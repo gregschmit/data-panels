@@ -264,6 +264,9 @@ test("says the English text for an entry that is no text and no function", () =>
   assert.equal(phrase(null, "{shown} total", { shown: 3 }), "3 total")
   // A value that the panel does not give stays a mark, so the mistake shows.
   assert.equal(phrase(null, "{shown} of {count} total", { shown: 3 }), "3 of {count} total")
+  // A name that every object has is no entry of a table, and no value.
+  assert.equal(phrase({}, "constructor"), "constructor")
+  assert.equal(phrase({}, "{constructor} {toString}", {}), "{constructor} {toString}")
 })
 
 test("has a form for one and a form for many in English, and one entry in a table", () => {

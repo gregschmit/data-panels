@@ -110,6 +110,25 @@ test("has one view below a row: the nested panel, the record or the form", async
   assert.ok(viewOf(panel, 1).classList.contains("dp-nested"))
 })
 
+test("asks for the record again when a detail view opens after a nested panel", async () => {
+  const panel = await mount("/api/users", { ...USERS, showFields: ["login"], fetchRecord: true })
+  const gets = () => mock.calls.filter((call) => call.path === "/api/users/2").length
+  const shown = () => text(viewOf(panel, 1).querySelector("dd"))
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(shown(), "bob2")
+  await press(panel, link(panel, 1))
+  mock.api.users[1].login = "robert"
+  await click(panel, header(panel), "Refresh")
+  assert.equal(text(rows(panel)[1].querySelector("td")), "robert")
+
+  // The record that the first view loaded is old by now.
+  const before = gets()
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(gets(), before + 1)
+  assert.equal(shown(), "robert")
+})
+
 test("names the records of a cell up to the limit of the association, and counts the rest", async () => {
   const limited = (limit) => ({
     listFields: ["login", "emails"],

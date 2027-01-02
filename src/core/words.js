@@ -19,12 +19,15 @@
 
 // Put the values in the place of their marks.
 function fill(text, values) {
-  return text.replace(/\{(\w+)\}/g, (mark, name) => (name in values ? String(values[name]) : mark))
+  return text.replace(/\{(\w+)\}/g, (mark, name) =>
+    Object.hasOwn(values, name) ? String(values[name]) : mark,
+  )
 }
 
-// An entry that is no text and no function is a mistake: the English text is better.
+// An entry that is no text and no function is a mistake: the English text is better. Only an
+// entry of the table itself counts, not a name that every object has.
 function entryOf(words, text) {
-  const entry = words?.[text]
+  const entry = words && Object.hasOwn(words, text) ? words[text] : null
 
   return ["string", "function"].includes(typeof entry) ? entry : null
 }

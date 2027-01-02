@@ -1855,11 +1855,13 @@ export class DataPanel extends LitElement {
       views.set(key, view)
     } else {
       views.delete(key)
-      this._full.delete(key)
     }
     this._rowViews = views
-    // A nested panel asks the API itself: it needs only the key of the row.
-    if (view && view.kind !== "nested" && !this._full.has(key)) {
+    // A nested panel asks the API itself: it needs only the key of the row. The record of a
+    // view before it is not kept, because it would be old when the next view opens.
+    if (!view || view.kind === "nested") {
+      this._full.delete(key)
+    } else if (!this._full.has(key)) {
       this._loadFull(key)
     }
   }
@@ -5138,8 +5140,10 @@ export class DataPanel extends LitElement {
   }
 
   _renderCollection(resource) {
+    // A column with an open input stays until the input closes: it has what the user typed.
+    const editing = this._inline?.place === "cell" ? this._inline.field : null
     const columns = this._columnList(resource)
-      .filter((column) => !column.hidden)
+      .filter((column) => !column.hidden || column.field.name === editing)
       .map((column) => column.field)
     const colspan = columns.length + 1 + (resource.selectable ? 1 : 0)
     const keyOf = (record, i) => this._keyOf(record, i)
@@ -5349,21 +5353,29 @@ export class DataPanel extends LitElement {
               </td>`
             : nothing
         }
-        ${columns.map((field) => {
-          const part = this._inlinePart(resource, field, record, key, "cell", can.has(field.name))
+        ${
+          // By name: an open input keeps its text when a column before it goes or moves.
+          repeat(
+            columns,
+            (field) => field.name,
+            (field) => {
+              const editable = can.has(field.name)
+              const part = this._inlinePart(resource, field, record, key, "cell", editable)
 
-          return html`<td
-            data-label=${field.label}
-            class=${part.classes ?? nothing}
-            data-inline=${part.name ?? nothing}
-            tabindex=${part.tabindex ?? nothing}
-            @pointerdown=${part.press}
-            @click=${part.click}
-            @keydown=${part.keydown}
-          >
-            ${part.content}
-          </td>`
-        })}
+              return html`<td
+                data-label=${field.label}
+                class=${part.classes ?? nothing}
+                data-inline=${part.name ?? nothing}
+                tabindex=${part.tabindex ?? nothing}
+                @pointerdown=${part.press}
+                @click=${part.click}
+                @keydown=${part.keydown}
+              >
+                ${part.content}
+              </td>`
+            },
+          )
+        }
         <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
       </tr>
       ${

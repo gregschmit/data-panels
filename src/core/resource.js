@@ -655,6 +655,10 @@ const MERGED = {
 function layer(base, over, depth) {
   const result = { ...base }
   for (const [key, value] of Object.entries(over)) {
+    // An assignment to this name would change the object itself, not give it a part.
+    if (key === "__proto__") {
+      continue
+    }
     result[key] =
       depth > 1 && isObject(value) && isObject(base[key])
         ? layer(base[key], value, depth - 1)
@@ -733,9 +737,20 @@ function placeOf(src) {
   }
 }
 
-// A text that no address has, and that a URL keeps as it is: it takes the place of a `{name}`
-// mark while the address is read.
-const MARK = "~dp-any~"
+// A `{name}` mark in a registered address: it stands for one part of a path.
+const MARK = /\{[^/{}]*\}/g
+
+// The pattern of a registered address that has marks. Null when the address is no URL.
+function patternOf(address, place) {
+  // A URL keeps this text as it is, and neither address has it: only a mark gives it.
+  let any = "~any~"
+  while (address.includes(any) || place.includes(any)) {
+    any += "~"
+  }
+  const parts = placeOf(address.replace(MARK, any))?.split(any).map(escapeRegExp)
+
+  return parts ? new RegExp(`^${parts.join("[^/]+")}$`) : null
+}
 
 /**
  * What the page registered for a resource (see the `resources` option).
@@ -752,15 +767,10 @@ export function registered(resources, src) {
 
   // An address with no mark goes first: `/api/users/new` is not `/api/users/{id}`.
   const entries = Object.entries(resources).filter(([, config]) => isObject(config))
-  const exact = entries.find(([address]) => placeOf(address) === place)
+  const marked = (address) => address.search(MARK) >= 0
   const found =
-    exact ??
-    entries.find(([address]) => {
-      const pattern = placeOf(address.replace(/\{[^/{}]*\}/g, MARK))
-      const parts = pattern?.split(MARK).map(escapeRegExp)
-
-      return parts?.length > 1 && new RegExp(`^${parts.join("[^/]+")}$`).test(place)
-    })
+    entries.find(([address]) => !marked(address) && placeOf(address) === place) ??
+    entries.find(([address]) => marked(address) && patternOf(address, place)?.test(place))
   if (!found) {
     return null
   }

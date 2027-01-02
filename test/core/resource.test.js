@@ -874,6 +874,48 @@ test("finds what the page registered for a resource, by its address", () => {
   assert.deepEqual(registered(resources, "/api/teams"), { recordTitle: "Team" })
 })
 
+test("tells an address with a mark from an address that only looks like one", () => {
+  const title = (resources, src) => registered(resources, src)?.title ?? null
+
+  // No text of an address stands for a mark.
+  const literal = { "/api/~any~": { title: "Literal" }, "/api/~dp-any~": { title: "Literal" } }
+  assert.equal(title(literal, "/api/users"), null)
+  assert.equal(title(literal, "/api/~any~"), "Literal")
+  const both = { "/api/~any~/{id}": { title: "Both" } }
+  assert.equal(title(both, "/api/~any~/3"), "Both")
+  assert.equal(title(both, "/api/users/3"), null)
+
+  // Braces in the address of a resource are `%7B` and `%7D`. They are no mark, in any order of
+  // the entries.
+  const braces = { "/api/{id}": { title: "Mark" }, "/api/%7Bid%7D": { title: "Braces" } }
+  assert.equal(title(braces, "/api/%7Bid%7D"), "Braces")
+  assert.equal(title(braces, "/api/users"), "Mark")
+  assert.equal(title({ "/api/{id}": { title: "Mark" } }, "/api/%7Bid%7D"), "Mark")
+
+  // A mark beside other text, and the marks of an address of another origin.
+  const more = {
+    "/api/users/{id}.json": { title: "File" },
+    "https://other.example/api/{kind}/{id}": { title: "Other" },
+  }
+  assert.equal(title(more, "/api/users/3.json"), "File")
+  assert.equal(title(more, "/api/users/3"), null)
+  assert.equal(title(more, "https://other.example/api/users/3"), "Other")
+  assert.equal(title(more, "/api/users/3/4"), null)
+})
+
+test("gives no part of a configuration to a name that every object has", () => {
+  const resources = JSON.parse(
+    '{"__proto__": {"title": "Proto"}, "/api/users": {"title": "Users"}}',
+  )
+  const layered = layerConfig({ resources: { "/api/teams": {} } }, { resources })
+
+  assert.deepEqual(Object.keys(layered.resources).sort(), ["/api/teams", "/api/users"])
+  assert.equal(Object.getPrototypeOf(layered.resources), Object.prototype)
+  assert.equal(layered.resources.title, undefined)
+  assert.equal(registered(layered.resources, "constructor"), null)
+  assert.equal(registered(layered.resources, "/api/users").title, "Users")
+})
+
 test("puts what the page registered below the configuration of the panel", () => {
   const shared = {
     recordTitle: "Record",

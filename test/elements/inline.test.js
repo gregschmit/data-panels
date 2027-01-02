@@ -218,6 +218,73 @@ test("keeps one input open at a time, and keeps what the user typed in it", asyn
   assert.equal(form(panel).querySelector("[name]").name, "name")
 })
 
+test("keeps the input, and what the user typed, when the columns change", async () => {
+  const panel = await mount("/api/users", {
+    inlineEdit: true,
+    listFields: ["id", "login", "name", "age"],
+  })
+  const headings = () =>
+    [...panel.querySelectorAll("thead th")].map((th) => text(th)).filter((name) => name !== "")
+  const column = (name) =>
+    [...panel.querySelectorAll(".dp-columns li")]
+      .find((item) => text(item.querySelector("label")) === name)
+      .querySelector("input")
+  const hide = async (name) => {
+    column(name).checked = false
+    column(name).dispatchEvent(new Event("change", { bubbles: true }))
+    await settle(panel)
+  }
+
+  await press(panel, cell(panel, 1, "name"))
+  const input = form(panel).querySelector("[name=name]")
+  input.value = "Draft"
+  input.dispatchEvent(new Event("input", { bubbles: true }))
+  panel.querySelector("thead [data-action=columns]").click()
+  await settle(panel)
+
+  // A column before the input goes: the input is the same one, with its text.
+  await hide("Login")
+  assert.ok(form(panel).querySelector("[name=name]") === input)
+  assert.equal(input.value, "Draft")
+
+  // The column of the input stays until the input closes.
+  await hide("Name")
+  assert.deepEqual(headings().slice(0, 3), ["ID", "Name", "Age"])
+  assert.equal(form(panel).querySelector("[name=name]").value, "Draft")
+  await click(panel, form(panel), "Cancel")
+  none(form(panel))
+  assert.deepEqual(headings().slice(0, 2), ["ID", "Age"])
+  // Another value opens its input again.
+  await press(panel, cell(panel, 1, "age"))
+  assert.equal(form(panel).querySelector("[name]").name, "age")
+})
+
+test("counts a choice of records as a change of the input", async () => {
+  const panel = await mount("/api/users", {
+    inlineEdit: true,
+    listFields: ["login", "name", "teams"],
+    fieldConfig: { teams: { association: { src: "/api/teams" } } },
+  })
+  const tags = () =>
+    [...form(panel).querySelectorAll(".dp-tag")].map((tag) => text(tag.querySelector("span")))
+
+  await press(panel, cell(panel, 1, "teams"))
+  const before = tags()
+  assert.ok(before.length > 0, "the record has teams")
+  form(panel).querySelector(".dp-tag button").click()
+  await settle(panel)
+  assert.deepEqual(tags(), before.slice(1))
+
+  // Another value does not take the place of the input: the choice would be lost.
+  await press(panel, cell(panel, 1, "name"))
+  assert.ok(form(panel).querySelector(".dp-picker"), "the input of the teams is open")
+  assert.deepEqual(tags(), before.slice(1))
+
+  await submit(panel, form(panel))
+  assert.equal(writes().length, 1)
+  none(form(panel))
+})
+
 test("edits a value of the detail view after a click on it, or with the pencil of the keyboard", async () => {
   const panel = await mount("/api/users", { inlineEdit: true })
   await click(panel, rows(panel)[1], "Show")
