@@ -12,6 +12,7 @@ import {
   fetch,
   fill,
   header,
+  hold,
   mock,
   mount,
   rows,
@@ -19,6 +20,7 @@ import {
   settle,
   submit,
   text,
+  tick,
   wait,
 } from "../support/panel.js"
 
@@ -884,12 +886,110 @@ test("filters by an associated record that the user chooses from a list", async 
   assert.ok(rows(panel).length > 0)
   assert.ok(rows(panel).every((row) => cells(row)[column].includes("Engineering")))
 
-  // A list that is too long for a choice keeps a box for the key of the record.
+  // A list that is too long for a choice gets a box that searches its records.
   await addFilter(panel, "Manager")
-  const manager = panel.querySelector("[data-filter=manager] input")
-  assert.equal(panel.querySelector("[data-filter=manager] select"), null)
-  await change(panel, manager, "1")
+  const manager = panel.querySelector("[data-filter=manager]")
+  const search = manager.querySelector(".dp-picker-search")
+  assert.equal(manager.querySelector("select"), null)
+  assert.ok(document.activeElement === search, "the focus goes to the box")
+  assert.equal(manager.querySelector("label").htmlFor, search.id)
+  search.value = "alice"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?search=alice")
+  assert.equal(text(results(manager)[0]), "alice1")
+
+  results(manager)[0].click()
+  await settle(panel)
   assert.equal(sent(), "GET /api/users?manager=1&teams.id=3")
+  assert.deepEqual(tags(manager), ["alice1"])
+  assert.equal(results(manager).length, 0, "the results close after the choice")
+
+  // The button of the tag takes the choice away.
+  manager.querySelector(".dp-tag button").click()
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?teams.id=3")
+  assert.deepEqual(tags(manager), [])
+})
+
+test("shows the record of a filter that the address gives, in the box that searches", async () => {
+  history.replaceState(null, "", "/?p.filter.manager=37")
+  const panel = await mount("/api/users", {
+    urlState: "p",
+    filterFields: ["manager"],
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+  history.replaceState(null, "", "/")
+
+  assert.ok(mock.calls.some((call) => call.path === "/api/users?manager=37"))
+  // The record is not on the first page of the list, so the panel asks for it.
+  assert.deepEqual(tags(panel.querySelector("[data-filter=manager]")), ["alice37"])
+
+  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  assert.equal(panel.querySelector("[data-filter=manager]"), null)
+})
+
+test("keeps the focus when the filter of an association becomes a box that searches", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["manager"],
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+  // The managers are the records of the panel, but the filter asks for them again.
+  await click(panel, header(panel), "Filter")
+  const release = hold((call) => call.path === "/api/users")
+  button(panel.querySelector(".dp-filter-add"), "Manager").click()
+  await tick(panel)
+  const select = panel.querySelector("[data-filter=manager] select")
+  assert.ok(document.activeElement === select, "a list, until the panel knows better")
+
+  release()
+  await settle(panel)
+  assert.equal(select.isConnected, false)
+  const box = panel.querySelector("[data-filter=manager] input.dp-picker-search")
+  assert.ok(document.activeElement === box, document.activeElement?.tagName)
+})
+
+test("keeps a filter by key apart from a key that holds it, in the browser", async () => {
+  const records = [
+    { id: 1, teams: [3] },
+    { id: 2, teams: [13] },
+  ]
+  const lists = { "/things": records, "/teams": [3, 13].map((id) => ({ id, name: `T${id}` })) }
+  const api = async (url) => {
+    const body = JSON.stringify(lists[new URL(url, location.href).pathname])
+    return { ok: true, status: 200, statusText: "OK", text: async () => body }
+  }
+  const panel = await mount("/things", {
+    schema: false,
+    clientSide: true,
+    fetch: api,
+    filterFields: ["teams"],
+    fieldConfig: { teams: { association: { src: "/teams", many: true } } },
+  })
+
+  await addFilter(panel, "Teams")
+  await change(panel, panel.querySelector("[data-filter=teams] select"), "3")
+  assert.equal(rows(panel).length, 1)
+})
+
+test("gives the key of one associated record a choice, not a range, in the browser", async () => {
+  const lists = { "/things": [{ id: 1, team: 3 }], "/teams": [{ id: 3, name: "Three" }] }
+  const api = async (url) => {
+    const body = JSON.stringify(lists[new URL(url, location.href).pathname])
+    return { ok: true, status: 200, statusText: "OK", text: async () => body }
+  }
+  const panel = await mount("/things", {
+    schema: false,
+    clientSide: true,
+    fetch: api,
+    filterFields: ["team"],
+    fieldConfig: { team: { association: { src: "/teams" } } },
+  })
+
+  await addFilter(panel, "Team")
+  const select = panel.querySelector("[data-filter=team] select")
+  assert.deepEqual(optionsOf(select), ["Any", "Three"])
 })
 
 test("filters by an associated record in the browser, and with keys only", async () => {

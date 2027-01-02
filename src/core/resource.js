@@ -547,7 +547,7 @@ export function buildResource(config, schema = null, sample = null) {
       serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,
       inputOptions: fromConfig.inputOptions ?? null,
-      filter: fieldFilter(name, type, options, fromConfig, config, schema),
+      filter: fieldFilter(name, type, options, fromConfig, config, schema, association),
       filterParam: fromConfig.filterParam ?? null,
       displayFields: fromConfig.displayFields ?? fromSchema.displayFields ?? null,
       association,
@@ -676,7 +676,7 @@ function rangeParams(name, queryParams) {
 // A number or a date gets a range when the panel knows that the API takes one. In the browser,
 // every such field can have one. Rails REST Framework takes one for every field, but a number
 // there is more often one exact value.
-function fieldFilter(name, type, options, fromConfig, config, schema) {
+function fieldFilter(name, type, options, fromConfig, config, schema, association) {
   if (options) {
     return "value"
   }
@@ -685,7 +685,8 @@ function fieldFilter(name, type, options, fromConfig, config, schema) {
   if (fromConfig.filter) {
     return fromConfig.filter === "range" ? "range" : "value"
   }
-  if (!RANGE_TYPES.includes(type)) {
+  // The key of an associated record is a number, but a range of keys says nothing.
+  if (association || !RANGE_TYPES.includes(type)) {
     return "value"
   }
 

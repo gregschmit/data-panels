@@ -142,7 +142,7 @@ function keepEnter(event) {
 
 // An input that searches the records of an association. The chosen records show as tags, and the
 // results show below the search box while the user works in it.
-function renderSearchPicker(panel, field, id, state, extra, create) {
+export function renderSearchPicker(panel, field, id, state, extra = nothing, create = nothing) {
   const { many } = field.association
   const listId = `${id}-list`
   const chosen = new Set(state.chosen.map((item) => item.value))
@@ -625,7 +625,16 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {Array<{value: string, label: string}>|null} [given]  The choices of the filter, when
  *   the field itself has none: the records of an association.
  */
-export function renderFilter(field, id, raw, onChange, words, remove = nothing, given = null) {
+export function renderFilter(
+  field,
+  id,
+  raw,
+  onChange,
+  words,
+  remove = nothing,
+  given = null,
+  picker = null,
+) {
   const changed = (event) => onChange(event.target.value, false)
   const wrap = (control) =>
     html`<div class="dp-filter" data-filter=${field.name}>
@@ -658,6 +667,10 @@ export function renderFilter(field, id, raw, onChange, words, remove = nothing, 
     return wrap(
       html`<span class="dp-range">${end(0)}<span aria-hidden="true">–</span>${end(1)}</span>`,
     )
+  }
+
+  if (picker) {
+    return wrap(picker)
   }
 
   let choices = given

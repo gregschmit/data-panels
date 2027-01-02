@@ -360,6 +360,15 @@ const CSS = `
   data-panel .dp-range > input[type="number"] {
     width: 6.5em;
   }
+  /* A box that searches has its choice above it and its results below it: the button that
+     removes the filter stays at the top. */
+  data-panel .dp-filter-control > .dp-picker {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  data-panel .dp-filter-control:has(> .dp-picker) {
+    align-items: flex-start;
+  }
   data-panel .dp-filter-control > .dp-btn {
     flex: none;
     justify-content: center;

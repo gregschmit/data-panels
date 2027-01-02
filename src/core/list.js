@@ -372,8 +372,9 @@ function matchesFilter(field, value, raw, resource) {
   if (field.association && !field.options) {
     const { pk } = field.association
     const keys = [].concat(value ?? []).map((item) => String(item?.[pk] ?? item))
-    if (keys.includes(raw)) {
-      return true
+    // With a list of the records, the filter is a key: 3 must not find 13.
+    if (keys.includes(raw) || (field.association.src && field.association.select)) {
+      return keys.includes(raw)
     }
   }
   if (field.options) {

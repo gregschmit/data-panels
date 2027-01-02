@@ -89,6 +89,7 @@ export const WORDS = {
   doneSome: "Done for {done} of {count} records. {error}",
   recordsChanged: "The records changed, so nothing was done.",
   listChanged: "The list changed during the export. Records can be missing from the file.",
+  listMoved: "The list changed while it loaded. Records can be missing. Refresh to load it again.",
   tooMany: "Too many records: only the first {count} are here.",
 
   // Problems.

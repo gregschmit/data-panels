@@ -13,6 +13,7 @@ import {
   hold,
   mock,
   mount,
+  place,
   rows,
   sent,
   settle,
@@ -785,4 +786,138 @@ test("keeps the count of filter uses of two versions of an API apart", async () 
 
   const keys = [localStorage.key(0), localStorage.key(1)].sort()
   assert.deepEqual(keys, ["data-panels:filters:/api/v1/users", "data-panels:filters:/api/v2/users"])
+})
+
+// An API of pages that the test gives: the body of each page by its number.
+const paged = (bodies) => {
+  const calls = []
+  const api = async (url) => {
+    const page = Number(new URL(url, location.href).searchParams.get("page")) || 1
+    calls.push(page)
+    const body = typeof bodies === "function" ? bodies(page, calls.length) : bodies[page]
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+
+  return { api, calls }
+}
+
+test("gives no file when a later page of the export is not a list", async (t) => {
+  const files = downloads(t)
+  const { api } = paged({
+    1: { count: 4, next: "more", results: [{ id: 1 }, { id: 2 }] },
+    2: { detail: "oops" },
+  })
+  const panel = await mount("/things", { schema: false, canExport: true, fetch: api })
+  await click(panel, header(panel), "Export")
+
+  assert.equal(files.length, 0)
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "Expected a list of records")
+})
+
+test("warns when the pages of the export end before the count of the first one", async (t) => {
+  const files = downloads(t)
+  const { api } = paged({
+    1: { count: 4, next: "more", results: [{ id: 1 }, { id: 2 }] },
+    2: { count: 2, next: null, results: [] },
+  })
+  const panel = await mount("/things", { schema: false, canExport: true, fetch: api })
+  await click(panel, header(panel), "Export")
+
+  assert.deepEqual(await exported(files[0]), ["1", "2"])
+  assert.ok(text(panel.querySelector(".dp-alert-warning span")).startsWith("The list changed"))
+})
+
+test("stops the export when the API gives the same page again", async (t) => {
+  const files = downloads(t)
+  // This API pages by another parameter, so each request gets its first page.
+  const { api, calls } = paged(() => ({ next: "?offset=2", results: [{ id: 1 }, { id: 2 }] }))
+  const panel = await mount("/things", { schema: false, canExport: true, fetch: api })
+  calls.length = 0
+  await click(panel, header(panel), "Export")
+
+  assert.equal(calls.length, 2)
+  assert.deepEqual(await exported(files[0]), ["1", "2"])
+  assert.equal(
+    text(panel.querySelector(".dp-alert-warning span")),
+    "Too many records: only the first 2 are here.",
+  )
+})
+
+test("exports the records of the newest load, and none of a load that failed", async (t) => {
+  const files = downloads(t)
+  let answer = [{ id: 1 }]
+  const waiting = []
+  const api = () =>
+    new Promise((resolve) => {
+      const body = JSON.stringify(answer)
+      const ok = body !== "null"
+      waiting.push(() =>
+        resolve({ ok, status: ok ? 200 : 500, statusText: "", text: async () => body }),
+      )
+    })
+  const config = { schema: false, clientSide: true, canExport: true, fields: ["id"], fetch: api }
+  const panel = place("/things", config)
+  await tick(panel)
+  const answerAll = async () => {
+    while (waiting.length) {
+      waiting.shift()()
+      await tick(panel)
+    }
+    await settle(panel)
+  }
+  await answerAll()
+  assert.equal(rows(panel).length, 1)
+
+  // Two loads, one after the other: the export waits for the second.
+  panel.refresh()
+  await tick(panel)
+  button(header(panel), "Export").click()
+  answer = [{ id: 3 }]
+  panel.refresh()
+  await tick(panel)
+  waiting.shift()()
+  await tick(panel)
+  assert.equal(files.length, 0, "the first load is not the newest")
+  await answerAll()
+  assert.deepEqual(await exported(files[0]), ["3"])
+
+  // A load that fails leaves the old records in the panel. They are not the list.
+  answer = null
+  panel.refresh()
+  await tick(panel)
+  button(header(panel), "Export").click()
+  await answerAll()
+  assert.equal(files.length, 1)
+  assert.ok(panel.querySelector(".dp-alert-error"))
+  assert.equal(button(header(panel), "Export").disabled, false)
+})
+
+test("tells the user that the list changed while the browser loaded its pages", async (t) => {
+  const files = downloads(t)
+  const { api } = paged({
+    1: { count: 4, next: "more", results: [{ id: 1 }, { id: 2 }] },
+    2: { count: 4, next: null, results: [{ id: 2 }, { id: 3 }] },
+  })
+  const config = { schema: false, clientSide: true, canExport: true, fetch: api }
+  const panel = await mount("/things", config)
+
+  assert.equal(rows(panel).length, 3)
+  const warning = () => text(panel.querySelector(".dp-alert-warning span"))
+  assert.ok(warning().startsWith("The list changed while it loaded."), warning())
+
+  // The file has the same records, so it gets the same word.
+  await click(panel, header(panel), "Export")
+  assert.equal((await exported(files[0])).length, 3)
+  assert.ok(warning().startsWith("The list changed during the export."), warning())
+})
+
+test("shows the reason when an option of the page stops a request", async () => {
+  const panel = await mount("/api/users", {
+    headers: () => {
+      throw new Error("No token")
+    },
+  })
+
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "No token")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
 })

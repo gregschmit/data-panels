@@ -30,7 +30,13 @@ import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase } from "../core/words.js"
 import { icon } from "./icons.js"
-import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
+import {
+  renderFields,
+  renderFilter,
+  renderInput,
+  renderSearchPicker,
+  renderValue,
+} from "./render.js"
 import { adoptStyles } from "./styles.js"
 import { placeMenu, watchLongPress } from "./touch.js"
 
@@ -329,8 +335,11 @@ export class DataPanel extends LitElement {
     /** The connection came back a moment ago. */
     this._liveBack = false
     this._liveBackTimer = null
-    /** A load of the list is in progress. */
+    /** A load of the list is in progress, and those that wait for its end. */
     this._loading = false
+    this._loadWaiters = []
+    /** With `clientSide`: what the load said of the records that the panel keeps. */
+    this._allState = null
     /** The number of the last question. */
     this._askId = 0
     this._onOnline = () => this._live?.retry()
@@ -433,7 +442,7 @@ export class DataPanel extends LitElement {
     this._stopLive()
     this._stopTyping()
     this._ready = false
-    this._loading = false
+    this._endLoad()
 
     const config = mergeConfig(defaults, this.config, {
       src: this.src || undefined,
@@ -546,10 +555,16 @@ export class DataPanel extends LitElement {
     // The headers can hold a secret, so only the API of this panel gets them.
     let extra = null
     if (target.origin === new URL(config.src, location.href).origin) {
-      extra =
-        typeof config.headers === "function"
-          ? config.headers({ url: target.href, method })
-          : config.headers
+      try {
+        extra =
+          typeof config.headers === "function"
+            ? config.headers({ url: target.href, method })
+            : config.headers
+      } catch (error) {
+        // An option of the page failed: no request goes, and each caller shows the reason.
+        const message = error?.message || String(error)
+        return Promise.resolve({ ok: false, status: 0, data: null, error: message })
+      }
     }
     const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(target) : {}
 
@@ -560,6 +575,14 @@ export class DataPanel extends LitElement {
       fetch: config.fetch || undefined,
       words: config.words,
     })
+  }
+
+  // The load of the list ended. A new one can start at once, so those that wait look again.
+  _endLoad() {
+    this._loading = false
+    for (const done of this._loadWaiters.splice(0)) {
+      done()
+    }
   }
 
   _emit(name, detail) {
@@ -635,7 +658,7 @@ export class DataPanel extends LitElement {
       return
     }
     this._busy = false
-    this._loading = false
+    this._endLoad()
 
     if (resource.singular === true && "records" in list) {
       list = { error: this._t("expectedOne") }
@@ -659,9 +682,12 @@ export class DataPanel extends LitElement {
     } else if (resource.clientSide) {
       this._isSingular = false
       this._all = list.records
+      this._allState = { changed: Boolean(list.changed), partial: Boolean(list.partial) }
       if (list.partial) {
         const message = this._t("tooMany", { count: list.records.length })
         this._alert = { type: "warning", message }
+      } else if (list.changed) {
+        this._alert = { type: "warning", message: this._t("listMoved") }
       }
       // The sort order can name a field that only the records make known.
       this._sample(list.records)
@@ -880,25 +906,33 @@ export class DataPanel extends LitElement {
         seenPageSize: size,
       })
       if (!("records" in list)) {
-        return number === 1 ? list : { records, changed }
-      }
-      if (number > 1 && !list.records.length) {
-        return { records, changed }
+        // A later page that is no list would give a file with a part of the records.
+        return number === 1 ? list : { error: list.error ?? this._t("expectedList") }
       }
 
-      for (const record of list.records) {
-        const key = isBlank(record?.[pk]) ? null : String(record[pk])
-        // A record that a write moved to a later page comes a second time.
-        if (key !== null && keys.has(key)) {
-          changed = true
-          continue
-        }
-        keys.add(key)
-        records.push(record)
-      }
       const page = list.page
       changed ||= count !== null && page?.count != null && page.count !== count
       count ??= page?.count ?? null
+      if (number > 1 && !list.records.length) {
+        // The end came before the count of the first page said so.
+        return { records, changed: changed || (count !== null && received < count) }
+      }
+
+      const fresh = list.records.filter((record) => {
+        const key = isBlank(record?.[pk]) ? null : String(record[pk])
+        if (key !== null && keys.has(key)) {
+          return false
+        }
+        keys.add(key)
+        return true
+      })
+      // An API that gives the same records again does not page by a number.
+      if (number > 1 && !fresh.length) {
+        return { records, changed, partial: true }
+      }
+      // A record that a write moved to a later page comes a second time.
+      changed ||= fresh.length < list.records.length
+      records.push(...fresh)
       size ??= list.records.length
       received += list.records.length
       const more = page && (page.count === null ? page.hasNext : received < page.count)
@@ -921,7 +955,7 @@ export class DataPanel extends LitElement {
     if (resource.clientSide) {
       const all = localList(this._all || [], resource, { ...state, pageSize: null })
 
-      return { records: all.records }
+      return { records: all.records, ...this._allState }
     }
 
     // The largest page that the panel offers, for the fewest requests.
@@ -944,10 +978,12 @@ export class DataPanel extends LitElement {
     try {
       // A load in progress can still change the filters (see `_takeHeld`). The file is of the
       // list that the user sees after it.
-      if (this._loading) {
-        await this.refresh({ quiet: true })
+      const waited = this._loading
+      while (this._loading && !stale()) {
+        await new Promise((resolve) => this._loadWaiters.push(resolve))
       }
-      if (stale()) {
+      // The load that failed told the user so. Its records are not those of the list.
+      if (stale() || (waited && this._alert?.load)) {
         return
       }
 
@@ -1579,6 +1615,7 @@ export class DataPanel extends LitElement {
     const { [name]: gone, ...filters } = this._filters
     this._filters = filters
     this._addedFilters = this._addedFilters.filter((item) => item !== name)
+    this._pickers.delete(`${this._uid}-filter-${name}`)
     // The user does not want a filter here that showed by itself: the count starts again.
     if (this._frequentFilters.includes(name)) {
       this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
@@ -2098,9 +2135,25 @@ export class DataPanel extends LitElement {
       }
       this.requestUpdate()
       this._keepPickerFocus()
+      this._keepFilterFocus()
     })
 
     return list
+  }
+
+  // The records of an association decide the control of its filter: a list, or a box that
+  // searches. The new control takes the focus of the one that it replaces.
+  async _keepFilterFocus() {
+    const active = this.getRootNode().activeElement
+    const filter = active?.closest?.(".dp-filter")
+    if (!filter || filter.closest("data-panel") !== this) {
+      return
+    }
+
+    await this.updateComplete
+    if (!active.isConnected) {
+      this._filterNode(filter.dataset.filter)?.focus()
+    }
   }
 
   // New results can take away the result that has the focus. The search box takes the focus
@@ -2288,6 +2341,7 @@ export class DataPanel extends LitElement {
     } else {
       this._setChosen(picker, [...chosen, item.value])
     }
+    picker.onChange?.(picker.chosen ?? picker.base)
     this.requestUpdate()
   }
 
@@ -2297,6 +2351,7 @@ export class DataPanel extends LitElement {
       picker,
       (picker.chosen ?? picker.base).filter((other) => other !== value),
     )
+    picker.onChange?.(picker.chosen ?? picker.base)
     this.requestUpdate()
   }
 
@@ -3332,14 +3387,18 @@ export class DataPanel extends LitElement {
                 ${icon("close")}
               </button>`
 
+          const id = `${this._uid}-filter-${name}`
+          const picker = this._filterPicker(field, id, raw)
+
           return renderFilter(
             field,
-            `${this._uid}-filter-${name}`,
+            id,
             raw,
             change,
             resource.words,
             remove,
-            this._filterChoices(field, raw),
+            picker ? null : this._filterChoices(field, raw),
+            picker,
           )
         },
       )}
@@ -3386,6 +3445,31 @@ export class DataPanel extends LitElement {
       choices.unshift({ value: raw, label: String(this._optionLabel(field, raw) ?? raw) })
     }
     return choices
+  }
+
+  // An association with more records than one page gets a box that searches them.
+  _filterPicker(field, id, raw) {
+    const association = field.association
+    if (!association?.src || !association.select || field.options || field.filter === "range") {
+      return null
+    }
+
+    const entry = this._optionsOf(association.src)
+    if (!entry.long || this._loadOptions(field).failed) {
+      return null
+    }
+
+    const picker = this._picker(id)
+    // The filter holds the choice, so the box always follows the filter.
+    picker.chosen = null
+    picker.onChange = (values) =>
+      this._setFilter(field.name, values.length ? String(JSON.parse(values[0])) : "")
+    const one = { ...field, association: { ...association, many: false } }
+    // The address gives the key as text. The records have it in its own type.
+    const key = entry.known.get(raw)?.[association.pk] ?? raw
+    const state = this._pickerState(one, id, { [field.name]: isBlank(raw) ? null : key })
+
+    return renderSearchPicker(this, one, id, state)
   }
 
   // A box that lists the fields with no filter yet. The user chooses one, or types its name.
