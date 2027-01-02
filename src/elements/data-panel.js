@@ -3677,84 +3677,89 @@ export class DataPanel extends LitElement {
                 />`
               : nothing
           }
-          ${
-            loaded && resource.filterFields.length && !this._isSingular
-              ? this._button({
-                  label: this._t(filtered ? "filterOn" : "filter"),
-                  icon: "filter",
-                  action: "filter",
-                  pressed: this._filtersOpen,
-                  onClick: () => this._toggleFilters(),
-                })
-              : nothing
-          }
-          ${
-            loaded && resource.chooseColumns && resource.listFields.length > 1 && !this._isSingular
-              ? this._button({
-                  label: this._t("columns"),
-                  icon: "columns",
-                  action: "columns",
-                  pressed: this._view?.kind === "columns",
-                  onClick: () => this._toggleView(PANEL, "columns"),
-                })
-              : nothing
-          }
-          ${
-            resource.help
-              ? this._button({
-                  label: this._t("help"),
-                  icon: "help",
-                  action: "help",
-                  onClick: () => this._toggleView(PANEL, "help"),
-                })
-              : nothing
-          }
-          ${
-            // The element stays, so that a screen reader says each change of its words.
-            resource.live
-              ? html`<span class="dp-live-lost dp-muted" role="status"
-                  >${
-                    this._liveState === "lost"
-                      ? this._t("reconnecting")
-                      : this._liveBack
-                        ? this._t("connectedAgain")
-                        : nothing
-                  }</span
-                >`
-              : nothing
-          }
-          ${
-            resource.autoRefreshSeconds || resource.live
-              ? this._button({
-                  label: this._t(this._paused ? "resume" : "pause"),
-                  icon: this._paused ? "play" : "pause",
-                  action: "pause",
-                  onClick: () => this._togglePause(),
-                })
-              : nothing
-          }
-          ${
-            resource.can.refresh
-              ? this._button({
-                  label: this._t("refresh"),
-                  icon: "refresh",
-                  action: "refresh",
-                  onClick: () => this.refresh(),
-                })
-              : nothing
-          }
-          ${
-            resource.can.export && loaded && !this._isSingular
-              ? this._button({
-                  label: this._t("export"),
-                  icon: "download",
-                  action: "export",
-                  disabled: this._exporting,
-                  onClick: () => this._export(),
-                })
-              : nothing
-          }
-          ${actions}
+          <span class="dp-buttons">
+            ${
+              loaded && resource.filterFields.length && !this._isSingular
+                ? this._button({
+                    label: this._t(filtered ? "filterOn" : "filter"),
+                    icon: "filter",
+                    action: "filter",
+                    pressed: this._filtersOpen,
+                    onClick: () => this._toggleFilters(),
+                  })
+                : nothing
+            }
+            ${
+              loaded &&
+              resource.chooseColumns &&
+              resource.listFields.length > 1 &&
+              !this._isSingular
+                ? this._button({
+                    label: this._t("columns"),
+                    icon: "columns",
+                    action: "columns",
+                    pressed: this._view?.kind === "columns",
+                    onClick: () => this._toggleView(PANEL, "columns"),
+                  })
+                : nothing
+            }
+            ${
+              resource.help
+                ? this._button({
+                    label: this._t("help"),
+                    icon: "help",
+                    action: "help",
+                    onClick: () => this._toggleView(PANEL, "help"),
+                  })
+                : nothing
+            }
+            ${
+              // The element stays, so that a screen reader says each change of its words.
+              resource.live
+                ? html`<span class="dp-live-lost dp-muted" role="status"
+                    >${
+                      this._liveState === "lost"
+                        ? this._t("reconnecting")
+                        : this._liveBack
+                          ? this._t("connectedAgain")
+                          : nothing
+                    }</span
+                  >`
+                : nothing
+            }
+            ${
+              resource.autoRefreshSeconds || resource.live
+                ? this._button({
+                    label: this._t(this._paused ? "resume" : "pause"),
+                    icon: this._paused ? "play" : "pause",
+                    action: "pause",
+                    onClick: () => this._togglePause(),
+                  })
+                : nothing
+            }
+            ${
+              resource.can.refresh
+                ? this._button({
+                    label: this._t("refresh"),
+                    icon: "refresh",
+                    action: "refresh",
+                    onClick: () => this.refresh(),
+                  })
+                : nothing
+            }
+            ${
+              resource.can.export && loaded && !this._isSingular
+                ? this._button({
+                    label: this._t("export"),
+                    icon: "download",
+                    action: "export",
+                    disabled: this._exporting,
+                    onClick: () => this._export(),
+                  })
+                : nothing
+            }
+            ${actions}
+          </span>
         </span>
       </div>
       ${this._renderDescription(resource.description)}`

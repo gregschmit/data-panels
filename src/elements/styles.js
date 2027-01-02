@@ -251,6 +251,10 @@ const CSS = `
     gap: 0.1em;
     margin-inline-start: auto;
   }
+  /* The buttons are a group of their own only in a narrow panel (see below). */
+  data-panel .dp-buttons {
+    display: contents;
+  }
   data-panel .dp-search {
     box-sizing: border-box;
     max-width: 100%;
@@ -953,10 +957,18 @@ const CSS = `
       clip-path: inset(50%);
       white-space: nowrap;
     }
-    /* The search box has a row as wide as the panel, below the title and the buttons. Without
-       this, a toolbar with few buttons stays beside the title, and the box is narrow. */
-    :scope .dp-toolbar:has(> .dp-search) {
-      flex: 1 1 100%;
+    /* The buttons stay beside the title when they have room there. The search box has a row
+       as wide as the panel, below them. */
+    :scope .dp-toolbar {
+      display: contents;
+    }
+    :scope .dp-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.1em;
+      margin-inline-start: auto;
     }
     :scope .dp-search {
       flex: 1 1 100%;
