@@ -195,3 +195,22 @@ test("hears a stream of server-sent events", () => {
   mock.timers.tick(1000)
   assert.equal(FakeSocket.all.length, 2)
 })
+
+test("gives nothing after it stops, though the socket still talks", () => {
+  const { log, watcher } = watch({ url: "ws://example.com/cable", subscribe: "hello" })
+  const socket = newest()
+  watcher.stop()
+
+  socket.onopen()
+  socket.onmessage({ data: "1" })
+  assert.deepEqual(log, [])
+  assert.deepEqual(socket.sent, [])
+})
+
+test("sends cookies to an event stream at another origin only on request", () => {
+  watch({ url: "http://example.com/events", type: "sse" })
+  assert.deepEqual(newest().protocols, { withCredentials: false })
+
+  watch({ url: "http://example.com/events", type: "sse", withCredentials: true })
+  assert.deepEqual(newest().protocols, { withCredentials: true })
+})

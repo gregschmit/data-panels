@@ -1,7 +1,17 @@
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, mock as stubs, test } from "node:test"
 
-import { button, header, mock, mount, settle, text, wait } from "../support/panel.js"
+import {
+  button,
+  createMockApi,
+  fetch,
+  header,
+  mock,
+  mount,
+  settle,
+  text,
+  wait,
+} from "../support/panel.js"
 
 // The parts of a WebSocket that the panel uses.
 class FakeSocket {
@@ -165,4 +175,24 @@ test("has no connection and no Pause button without the option", async () => {
 
   assert.equal(FakeSocket.all.length, 0)
   assert.ok(!button(header(panel), "Pause"))
+})
+
+test("stops for good when the page removes the panel at the first failure", async () => {
+  let made = 0
+  globalThis.WebSocket = class {
+    constructor() {
+      made++
+      throw new Error("no sockets here")
+    }
+  }
+
+  const panel = document.createElement("data-panel")
+  panel.addEventListener("dp-live", () => panel.remove())
+  panel.src = "/api/users"
+  mock.api = createMockApi()
+  panel.config = { fetch, live: "/cable" }
+  document.body.append(panel)
+  await wait(1300)
+
+  assert.equal(made, 1, "no second connection for a panel that is gone")
 })

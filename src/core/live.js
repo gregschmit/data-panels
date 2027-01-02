@@ -13,6 +13,8 @@
  *   connection opens. A message, a list of messages, or a function. An object goes as JSON.
  * @property {string[]} [events]  For an event stream: the names of the events to hear, beside
  *   those with no name.
+ * @property {boolean} [withCredentials]  For an event stream at another origin: send the
+ *   cookies. The stream of the page's own origin always gets them.
  * @property {(data: *, panel: HTMLElement) => boolean} [changed]  Does this message say that
  *   the records changed? `data` is the message, read as JSON when it is JSON. Default: every
  *   message, but not the ones that only keep the connection alive.
@@ -25,6 +27,7 @@
  * @property {string[]} protocols
  * @property {Function|null} subscribe
  * @property {string[]} events
+ * @property {boolean} withCredentials
  * @property {(data: *, panel: *) => boolean} changed
  */
 
@@ -62,6 +65,7 @@ export function normalizeLive(config) {
     protocols: [].concat(given.protocols ?? []),
     subscribe,
     events: [].concat(given.events ?? []),
+    withCredentials: Boolean(given.withCredentials),
     changed: typeof given.changed === "function" ? given.changed : isNews,
   }
 }
@@ -98,11 +102,14 @@ function open(live, { opened, message, ended }) {
       ended()
     }
   }
-  const hear = (event) => message(parse(event.data))
+  // A connection that is over can still give a message: a socket takes time to close.
+  const hear = (event) => over || message(parse(event.data))
 
   if (live.type === "sse") {
-    const source = new globalThis.EventSource(liveUrl(live), { withCredentials: true })
-    source.onopen = opened
+    const source = new globalThis.EventSource(liveUrl(live), {
+      withCredentials: live.withCredentials,
+    })
+    source.onopen = () => over || opened()
     source.onmessage = hear
     live.events.forEach((name) => source.addEventListener(name, hear))
     // The browser tries again by itself, but not after every kind of failure. One way to come
@@ -120,8 +127,10 @@ function open(live, { opened, message, ended }) {
 
   const socket = new globalThis.WebSocket(liveUrl(live), live.protocols)
   socket.onopen = () => {
-    live.subscribe(socket)
-    opened()
+    if (!over) {
+      live.subscribe(socket)
+      opened()
+    }
   }
   socket.onmessage = hear
   socket.onclose = end

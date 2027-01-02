@@ -37,76 +37,78 @@
     </style>
   </head>
   <body>
-    <select id="mode" aria-label="Color mode">
-      <option value="light dark">System</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    </select>
-    <h1>data-panels demo</h1>
-    <p>
-      The panels below use a mock API in this server. To try another API, add
-      <code>?src=http://127.0.0.1:3000/api/demo/users</code> to the address.
-    </p>
+    <main>
+      <select id="mode" aria-label="Color mode">
+        <option value="light dark">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+      <h1>data-panels demo</h1>
+      <p>
+        The panels below use a mock API in this server. To try another API, add
+        <code>?src=http://127.0.0.1:3000/api/demo/users</code> to the address.
+      </p>
 
-    <div id="custom" hidden>
-      <h2>Your API</h2>
-      <data-panel></data-panel>
-    </div>
+      <div id="custom" hidden>
+        <h2>Your API</h2>
+        <data-panel></data-panel>
+      </div>
 
-    <h2>Kitchen sink</h2>
-    <p>
-      Search, filters, selection, in-place editing in the detail view, extra actions, and
-      associations: a user has a manager, teams and emails. This panel has live updates: change a
-      user in another panel of this page, or in another window, and it shows here.
-    </p>
-    <data-panel id="users" src="/api/users"></data-panel>
+      <h2>Kitchen sink</h2>
+      <p>
+        Search, filters, selection, in-place editing in the detail view, extra actions, and
+        associations: a user has a manager, teams and emails. This panel has live updates: change a
+        user in another panel of this page, or in another window, and it shows here.
+      </p>
+      <data-panel id="users" src="/api/users"></data-panel>
 
-    <h2>No configuration</h2>
-    <p>
-      The fields, labels and actions come from the <code>OPTIONS</code> response of the API. The
-      address has a fixed filter: <code>/api/users?is_admin=true</code>.
-    </p>
-    <data-panel src="/api/users?is_admin=true"></data-panel>
+      <h2>No configuration</h2>
+      <p>
+        The fields, labels and actions come from the <code>OPTIONS</code> response of the API. The
+        address has a fixed filter: <code>/api/users?is_admin=true</code>.
+      </p>
+      <data-panel src="/api/users?is_admin=true"></data-panel>
 
-    <h2>Subform</h2>
-    <p>
-      The form of a user holds a form for each of its emails. One write of the user makes, changes
-      and removes them, as Rails does with nested attributes.
-    </p>
-    <data-panel id="subform" src="/api/users"></data-panel>
+      <h2>Subform</h2>
+      <p>
+        The form of a user holds a form for each of its emails. One write of the user makes, changes
+        and removes them, as Rails does with nested attributes.
+      </p>
+      <data-panel id="subform" src="/api/users"></data-panel>
 
-    <h2>Singular resource</h2>
-    <data-panel src="/api/account" config='{"inlineEdit": true}'></data-panel>
+      <h2>Singular resource</h2>
+      <data-panel src="/api/account" config='{"inlineEdit": true}'></data-panel>
 
-    <h2>Small screen</h2>
-    <p>
-      A narrow panel shows icons in place of words, and cards in place of table rows. Press and hold
-      a button to see what it does.
-    </p>
-    <div class="phone">
-      <data-panel id="phone" src="/api/users"></data-panel>
-    </div>
+      <h2>Small screen</h2>
+      <p>
+        A narrow panel shows icons in place of words, and cards in place of table rows. Press and
+        hold a button to see what it does.
+      </p>
+      <div class="phone">
+        <data-panel id="phone" src="/api/users"></data-panel>
+      </div>
 
-    <h2>Django REST Framework</h2>
-    <p>
-      The labels and choices come from the framework's own <code>OPTIONS</code> answer. The
-      associations are bare keys, so the configuration says where their records are.
-    </p>
-    <data-panel id="drf" src="/api/drf/users/"></data-panel>
+      <h2>Django REST Framework</h2>
+      <p>
+        The labels and choices come from the framework's own <code>OPTIONS</code> answer. The
+        associations are bare keys, so the configuration says where their records are.
+      </p>
+      <data-panel id="drf" src="/api/drf/users/"></data-panel>
 
-    <h2>In the browser</h2>
-    <p>
-      This API returns a plain array with every record. The panel sorts, searches, filters and pages
-      it with no more requests.
-    </p>
-    <data-panel id="plain" src="/api/plain/users"></data-panel>
+      <h2>In the browser</h2>
+      <p>
+        This API returns a plain array with every record. The panel sorts, searches, filters and
+        pages it with no more requests.
+      </p>
+      <data-panel id="plain" src="/api/plain/users"></data-panel>
 
-    <h2>An API with conventions of its own</h2>
-    <p>
-      No schema, a page under <code>data</code> and <code>meta</code>, <code>sort</code> and
-      <code>dir</code> parameters, <code>PUT</code> to update, and a <code>POST</code> to delete.
-    </p>
-    <data-panel id="generic" class="green" src="/api/generic/users"></data-panel>
+      <h2>An API with conventions of its own</h2>
+      <p>
+        No schema, a page under <code>data</code> and <code>meta</code>, <code>sort</code> and
+        <code>dir</code> parameters, <code>PUT</code> to update, and a <code>POST</code> to delete.
+      </p>
+      <data-panel id="generic" class="green" src="/api/generic/users"></data-panel>
+    </main>
 
     <script type="module">
       import { html, format } from "/src/index.js"

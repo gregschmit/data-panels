@@ -87,7 +87,7 @@ document.querySelector("data-panel").config = {
     worth: {
       label: "Worth",
       type: "virtual",
-      render: ({ record }) => html`<strong>${record.balance > 1000 ? "High" : "Low"}</strong>`,
+      render: (record) => html`<strong>${record.balance > 1000 ? "High" : "Low"}</strong>`,
     },
   },
 }
@@ -143,19 +143,19 @@ The panel warns in the console about an option that it does not know.
 
 ### Field options
 
-| Option                            | Purpose                                                                                                                                               |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                  |
-| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).    |
-| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field. |
-| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                        |
-| `readonly`, `sortable`, `default` |                                                                                                                                                       |
-| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field.                                                     |
-| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                |
-| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                  |
-| `association`                     | How the field relates to other records (see below).                                                                                                   |
-| `render`, `renderShow`            | `(context) => content` for the table and detail view. The context has `record`, `value`, `field`, `panel` and `html`.                                 |
-| `renderInput`                     | `(context) => content` for the form. The content must hold a control named after the field.                                                           |
+| Option                            | Purpose                                                                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                        |
+| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).          |
+| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.       |
+| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                              |
+| `readonly`, `sortable`, `default` |                                                                                                                                                             |
+| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field.                                                           |
+| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                      |
+| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                        |
+| `association`                     | How the field relates to other records (see below).                                                                                                         |
+| `render`, `renderShow`            | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                         |
+| `renderInput`                     | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field. |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
@@ -268,8 +268,9 @@ panel.config = {
 
 `live` takes `url`, `type` (`"websocket"` or `"sse"`), `protocols`, `subscribe` (a message, a
 list of messages, or a function that gets the socket), `events` (the names of the server-sent
-events to hear) and `changed` (a function from the message to true or false). Without `changed`,
-every message counts, except those that only keep the connection alive.
+events to hear), `withCredentials` (send cookies to an event stream at another origin) and
+`changed` (a function from the message to true or false). Without `changed`, every message
+counts, except those that only keep the connection alive.
 
 - A burst of messages gives one load.
 - When the connection is lost, the header says so, and the panel connects again: after 1 second,

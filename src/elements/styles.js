@@ -811,7 +811,11 @@ const CSS = `
     :scope td {
       display: block;
     }
-    /* Of the column headers, only the box that selects every record stays. */
+    /* Of the column headers, only the box that selects every record stays. Without it, the */
+    /* header row is empty, so it goes too. */
+    :scope thead:not(:has(th.dp-select)) {
+      display: none;
+    }
     :scope th {
       display: none;
     }

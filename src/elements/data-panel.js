@@ -308,6 +308,7 @@ export class DataPanel extends LitElement {
     /** A change came while the panel could not load: paused, hidden, or in a load. */
     this._liveMissed = false
     this._liveBusy = false
+    this._liveStarts = 0
     this._onOnline = () => this._live?.retry()
     this._onVisible = () => !document.hidden && this._liveMissed && this._liveChange()
     /** The id of the input that gets the focus after the next render. */
@@ -721,7 +722,10 @@ export class DataPanel extends LitElement {
       return
     }
 
-    this._live = watchLive(live, {
+    // The first connection can fail at once, and a page that hears of it can remove the panel:
+    // all before the watcher is known here.
+    const started = ++this._liveStarts
+    const watcher = watchLive(live, {
       message: (data) => {
         if (live.changed(data, this)) {
           this._liveChange()
@@ -737,11 +741,17 @@ export class DataPanel extends LitElement {
         }
       },
     })
+    if (started !== this._liveStarts) {
+      watcher.stop()
+      return
+    }
+    this._live = watcher
     window.addEventListener("online", this._onOnline)
     document.addEventListener("visibilitychange", this._onVisible)
   }
 
   _stopLive() {
+    this._liveStarts++
     this._live?.stop()
     this._live = null
     this._liveState = null
@@ -1632,6 +1642,7 @@ export class DataPanel extends LitElement {
     picker.timer = setTimeout(() => {
       picker.search = text.trim()
       this.requestUpdate()
+      this._keepPickerFocus()
     }, TYPING_MS)
   }
 
@@ -1965,6 +1976,7 @@ export class DataPanel extends LitElement {
         }
       }
 
+      this._pickers.get(id).sent = []
       if (!changed) {
         continue
       }
