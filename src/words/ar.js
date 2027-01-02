@@ -40,8 +40,20 @@ export default {
   "Scopes": "النطاقات",
   "All": "الكل",
   "Help": "مساعدة",
-  "Pause": "إيقاف مؤقت",
-  "Resume": "استئناف",
+  "Trying again…": "جارٍ إعادة المحاولة…",
+  "Automatic updates paused.": "تم إيقاف التحديث التلقائي مؤقتًا.",
+  "Automatic updates on.": "التحديث التلقائي يعمل.",
+  "The server does not answer.": "الخادم لا يستجيب.",
+  "The server answers. Click to pause the automatic updates.":
+    "الخادم يستجيب. انقر لإيقاف التحديث التلقائي مؤقتًا.",
+  "The automatic updates are paused. Click to continue them.":
+    "التحديث التلقائي متوقف مؤقتًا. انقر للاستئناف.",
+  "The server does not answer. Click to try again now.":
+    "الخادم لا يستجيب. انقر لإعادة المحاولة الآن.",
+  "The connection for updates is lost. Click to try again now.":
+    "انقطع اتصال التحديثات. انقر لإعادة المحاولة الآن.",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "الخادم لا يستجيب، والتحديث التلقائي متوقف مؤقتًا. انقر للاستئناف.",
   "More": "المزيد",
   "Actions": "إجراءات",
   "Close": "إغلاق",

@@ -888,6 +888,7 @@ const CSS = `
   data-panel th.dp-actions-head {
     padding-block: 0;
     text-align: end;
+    white-space: nowrap;
   }
   data-panel .dp-select {
     width: 1%;
@@ -1623,8 +1624,31 @@ const CSS = `
     margin-inline: 0;
   }
   /* With no words, the element must take no room between the buttons. */
-  data-panel .dp-live-lost:empty {
+  data-panel .dp-status-text:empty {
     position: absolute;
+  }
+  data-panel .dp-status-text[data-state="down"] {
+    color: var(--_dp-danger);
+  }
+  /* The status button: its icon and its color tell the state of the server. */
+  data-panel .dp-btn.dp-status-up {
+    color: var(--_dp-success-fg);
+  }
+  data-panel .dp-btn.dp-status-lost {
+    color: var(--_dp-warning-fg);
+  }
+  data-panel .dp-btn.dp-status-down {
+    color: var(--_dp-danger);
+  }
+  data-panel .dp-btn.dp-status-paused {
+    color: var(--_dp-muted);
+  }
+  /* The other controls that need the server stop with it. */
+  data-panel .dp-sort:disabled,
+  data-panel .dp-scope:disabled,
+  data-panel .dp-link:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
   data-panel .dp-dialog::backdrop {
     background-color: rgb(0 0 0 / 0.45);

@@ -23,8 +23,20 @@ export default {
   "Scopes": "Escopos",
   "All": "Todos",
   "Help": "Ajuda",
-  "Pause": "Pausar",
-  "Resume": "Retomar",
+  "Trying again…": "Tentando novamente…",
+  "Automatic updates paused.": "Atualização automática em pausa.",
+  "Automatic updates on.": "Atualização automática ativada.",
+  "The server does not answer.": "O servidor não responde.",
+  "The server answers. Click to pause the automatic updates.":
+    "O servidor responde. Clique para pausar a atualização automática.",
+  "The automatic updates are paused. Click to continue them.":
+    "A atualização automática está em pausa. Clique para retomá-la.",
+  "The server does not answer. Click to try again now.":
+    "O servidor não responde. Clique para tentar novamente agora.",
+  "The connection for updates is lost. Click to try again now.":
+    "A conexão para as atualizações foi perdida. Clique para tentar novamente agora.",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "O servidor não responde e a atualização automática está em pausa. Clique para retomá-la.",
   "More": "Mais",
   "Actions": "Ações",
   "Close": "Fechar",

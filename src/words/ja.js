@@ -20,8 +20,20 @@ export default {
   "Scopes": "スコープ",
   "All": "すべて",
   "Help": "ヘルプ",
-  "Pause": "一時停止",
-  "Resume": "再開",
+  "Trying again…": "再試行中…",
+  "Automatic updates paused.": "自動更新を一時停止しました。",
+  "Automatic updates on.": "自動更新を再開しました。",
+  "The server does not answer.": "サーバーが応答しません。",
+  "The server answers. Click to pause the automatic updates.":
+    "サーバーは応答しています。クリックすると自動更新を一時停止します。",
+  "The automatic updates are paused. Click to continue them.":
+    "自動更新は一時停止中です。クリックすると再開します。",
+  "The server does not answer. Click to try again now.":
+    "サーバーが応答しません。クリックすると今すぐ再試行します。",
+  "The connection for updates is lost. Click to try again now.":
+    "更新用の接続が切れました。クリックすると今すぐ再試行します。",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "サーバーが応答しません。自動更新は一時停止中です。クリックすると再開します。",
   "More": "その他",
   "Actions": "操作",
   "Close": "閉じる",

@@ -21,8 +21,18 @@ export default {
   "Scopes": "范围",
   "All": "全部",
   "Help": "帮助",
-  "Pause": "暂停",
-  "Resume": "继续",
+  "Trying again…": "正在重试…",
+  "Automatic updates paused.": "自动更新已暂停。",
+  "Automatic updates on.": "自动更新已开启。",
+  "The server does not answer.": "服务器没有响应。",
+  "The server answers. Click to pause the automatic updates.":
+    "服务器正常响应。点击可暂停自动更新。",
+  "The automatic updates are paused. Click to continue them.": "自动更新已暂停。点击可继续。",
+  "The server does not answer. Click to try again now.": "服务器没有响应。点击可立即重试。",
+  "The connection for updates is lost. Click to try again now.":
+    "用于更新的连接已断开。点击可立即重试。",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "服务器没有响应，自动更新已暂停。点击可继续。",
   "More": "更多",
   "Actions": "操作",
   "Close": "关闭",

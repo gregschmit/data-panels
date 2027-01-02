@@ -475,7 +475,13 @@ export const DEFAULTS = {
   canCreate: true,
   canUpdate: true,
   canDelete: true,
-  canRefresh: true,
+  /**
+   * Show a Refresh button. Default: only when the records do not load by themselves (see
+   * `autoRefreshSeconds` and `live`).
+   *
+   * @type {boolean|null}
+   */
+  canRefresh: null,
   /** Show an Export button, which gives the list as a CSV file. */
   canExport: false,
   /**
@@ -1679,7 +1685,7 @@ export function buildResource(config, schema = null, sample = null) {
       create: config.canCreate && (can?.create ?? true),
       update: config.canUpdate && (can?.update ?? true),
       delete: config.canDelete && (can?.delete ?? true),
-      refresh: config.canRefresh,
+      refresh: config.canRefresh ?? !(config.autoRefreshSeconds || normalizeLive(config.live)),
       export: config.canExport,
     },
     endpoints,

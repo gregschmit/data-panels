@@ -84,7 +84,7 @@ test("works with Django REST Framework from the configuration only", async () =>
     "Login",
     "Age",
     "Status",
-    "Actions Columns",
+    "Actions Columns Refresh",
   ])
   assert.equal(panel.resource.fields.age.type, "integer", "the first record gives the types")
   assert.equal(cells(rows(panel)[1])[3], "On")
@@ -168,7 +168,7 @@ test("takes a schema from the configuration, or from a URL", async () => {
   assert.deepEqual([...panel.querySelectorAll("th")].map(text), [
     "Number",
     "Sign-in",
-    "Actions Columns",
+    "Actions Columns Refresh",
   ])
   // The document has no path for a write.
   assert.equal(button(panel, "New"), undefined)

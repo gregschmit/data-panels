@@ -33,7 +33,7 @@ test("removes the Show, Edit and Refresh actions that the configuration refuses"
   assert.equal(button(row, "Show"), undefined)
   assert.equal(button(row, "Edit"), undefined)
   assert.ok(button(row, "Delete"))
-  assert.equal(button(header(panel), "Refresh"), undefined)
+  assert.equal(button(panel, "Refresh"), undefined)
   assert.ok(button(header(panel), "New"))
 })
 

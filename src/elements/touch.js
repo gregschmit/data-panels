@@ -145,6 +145,41 @@ export function watchLongPress(host) {
   }
 }
 
+/** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
+const flashes = new WeakMap()
+
+/**
+ * Show a text at a button for a moment, in the tooltip of the panel.
+ *
+ * @param {HTMLElement} host  The panel. It holds an element with the class `dp-tip`.
+ * @param {HTMLElement} button
+ * @param {string} text
+ * @param {number} ms  How long the text shows.
+ */
+export function flashTip(host, button, text, ms) {
+  /** @type {HTMLElement|null} */
+  const tip = host.querySelector(":scope > .dp-tip")
+  if (!tip?.showPopover) {
+    return
+  }
+
+  tip.textContent = text
+  // The tooltip can be open for a press, or for the click before this one. Some browsers
+  // refuse to close what is not open.
+  try {
+    tip.hidePopover()
+  } catch {
+    // It was not open.
+  }
+  tip.showPopover()
+  place(tip, button)
+  clearTimeout(flashes.get(tip))
+  flashes.set(
+    tip,
+    setTimeout(() => tip.hidePopover(), ms),
+  )
+}
+
 /**
  * Put an open menu below its button, or above it when there is no room below.
  *

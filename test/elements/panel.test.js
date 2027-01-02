@@ -518,13 +518,15 @@ test("refreshes on a timer until it leaves the page", async () => {
   const live = mock.calls.length
   assert.ok(live > 2, `expected several refreshes, got ${live}`)
 
-  await click(panel, header(panel), "Pause")
+  panel.querySelector("[data-action=status]").click()
+  await settle(panel)
   await wait(30)
   const paused = mock.calls.length
   await wait(100)
   assert.equal(mock.calls.length, paused, "a paused panel does not refresh")
 
-  await click(panel, header(panel), "Resume")
+  panel.querySelector("[data-action=status]").click()
+  await settle(panel)
   await wait(100)
   assert.ok(mock.calls.length > paused)
 

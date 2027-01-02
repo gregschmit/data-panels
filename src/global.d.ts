@@ -29,5 +29,7 @@ declare global {
     "dp-cancel": CustomEvent<{}>
     /** With `live`: the connection is open, or lost. */
     "dp-live": CustomEvent<{ state: "open" | "lost" }>
+    /** With automatic updates: the server gives no answer, or it answers again. */
+    "dp-connection": CustomEvent<{ up: boolean }>
   }
 }

@@ -119,7 +119,7 @@ test("asks for the record again when a detail view opens after a nested panel", 
   assert.equal(shown(), "bob2")
   await press(panel, link(panel, 1))
   mock.api.users[1].login = "robert"
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
   assert.equal(text(rows(panel)[1].querySelector("td")), "robert")
 
   // The record that the first view loaded is old by now.
@@ -141,7 +141,7 @@ test("names the records of a cell up to the limit of the association, and counts
   const zero = await mount("/api/users", limited(0))
   assert.equal(text(link(zero, 1)), "2")
   mock.api.emails.splice(0, 2)
-  await click(zero, header(zero), "Refresh")
+  await click(zero, zero, "Refresh")
   assert.equal(text(link(zero, 0)), "0")
   await press(zero, link(zero, 0))
   assert.equal(count(nestedOf(zero, 0)), "0 of 0 total")
@@ -217,7 +217,7 @@ test("gives a resource what the page registered for it, in every panel", async (
   assert.equal(text(header(emails).querySelector(".dp-title")), "Mail addresses")
   assert.deepEqual(
     [...emails.querySelectorAll("thead th")].map(text),
-    ["Email", "Actions"],
+    ["Email", "Actions Refresh"],
     "one column: no Columns button",
   )
   none(button(rows(emails)[0], "Delete"))
@@ -226,14 +226,14 @@ test("gives a resource what the page registered for it, in every panel", async (
   const own = await mount("/api/emails", { title: "Mine", canDelete: true })
   assert.equal(text(header(own).querySelector(".dp-title")), "Mine")
   assert.ok(button(rows(own)[0], "Delete"))
-  assert.deepEqual([...own.querySelectorAll("thead th")].map(text), ["Email", "Actions"])
+  assert.deepEqual([...own.querySelectorAll("thead th")].map(text), ["Email", "Actions Refresh"])
 
   // The nested panel of another resource.
   const users = await mount("/api/users", USERS)
   await press(users, link(users, 1))
   const nested = nestedOf(users, 1)
   assert.equal(text(viewOf(users, 1).querySelector(".dp-view-title")), "Mail addresses")
-  assert.deepEqual([...nested.querySelectorAll("thead th")].map(text), ["Email", "Actions"])
+  assert.deepEqual([...nested.querySelectorAll("thead th")].map(text), ["Email", "Actions Refresh"])
   none(button(rows(nested)[0], "Delete"))
   await click(nested, header(nested), "New")
   assert.equal(text(nested.querySelector(".dp-new .dp-view-title")), "New Mail")
@@ -259,7 +259,7 @@ test("takes the registry of a panel, and hands it down to the panels that it mak
   assert.deepEqual([...nested.querySelectorAll("thead th")].map(text), [
     "ID",
     "Email",
-    "Actions Columns",
+    "Actions Columns Refresh",
   ])
   await click(nested, header(nested), "New")
   assert.equal(text(nested.querySelector(".dp-new .dp-view-title")), "New Mail")

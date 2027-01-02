@@ -29,8 +29,20 @@ export default {
   "Scopes": "Bereiche",
   "All": "Alle",
   "Help": "Hilfe",
-  "Pause": "Anhalten",
-  "Resume": "Fortsetzen",
+  "Trying again…": "Neuer Versuch…",
+  "Automatic updates paused.": "Automatische Aktualisierung angehalten.",
+  "Automatic updates on.": "Automatische Aktualisierung läuft.",
+  "The server does not answer.": "Der Server antwortet nicht.",
+  "The server answers. Click to pause the automatic updates.":
+    "Der Server antwortet. Klicken, um die automatische Aktualisierung anzuhalten.",
+  "The automatic updates are paused. Click to continue them.":
+    "Die automatische Aktualisierung ist angehalten. Klicken, um sie fortzusetzen.",
+  "The server does not answer. Click to try again now.":
+    "Der Server antwortet nicht. Klicken, um es jetzt erneut zu versuchen.",
+  "The connection for updates is lost. Click to try again now.":
+    "Die Verbindung für Aktualisierungen ist unterbrochen. Klicken, um es jetzt erneut zu versuchen.",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "Der Server antwortet nicht, und die automatische Aktualisierung ist angehalten. Klicken, um sie fortzusetzen.",
   "More": "Mehr",
   "Actions": "Aktionen",
   "Close": "Schließen",

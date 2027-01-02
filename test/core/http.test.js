@@ -77,6 +77,7 @@ test("reports a failed request and a bad body", async () => {
     status: 0,
     data: null,
     error: "Request failed (fetch failed)",
+    lost: true,
   })
 
   const html = await request("/x", { fetch: respond("<html>Hello</html>", { status: 200 }) })

@@ -621,7 +621,7 @@ test("hears over Django Channels which user changed, and comes back after a loss
   await api("/harness/hangup/", { method: "POST" })
   await until(() => states.includes("lost"))
   await panel.updateComplete
-  assert.equal(text(panel.querySelector(".dp-live-lost")), "Reconnecting…")
+  assert.equal(text(panel.querySelector(".dp-status-text")), "Reconnecting…")
   await until(() => states.at(-1) === "open")
   await until(() => calls.length > before)
   await quiet()

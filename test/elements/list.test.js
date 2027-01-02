@@ -310,7 +310,7 @@ test("sorts, searches, filters and pages in the browser", async () => {
   await change(panel, panel.querySelector(".dp-page-size select"), "25")
   assert.equal(mock.calls.length, requests, "all of this needs no request")
 
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
   assert.equal(mock.calls.length, requests + 1)
 })
 
@@ -1240,7 +1240,7 @@ test("takes the warning of a load away when the next load has the whole list", a
   assert.ok(panel.querySelector(".dp-alert-warning"))
 
   moved = false
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
   assert.equal(panel.querySelector(".dp-alert-warning"), null)
   assert.equal(rows(panel).length, 3)
 })
@@ -1250,7 +1250,7 @@ test("ends a load that fails inside the panel", async () => {
   panel._loadList = async () => {
     throw new Error("Broken")
   }
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
 
   assert.equal(text(panel.querySelector(".dp-alert-error span")), "Broken")
   assert.equal(header(panel).querySelector(".dp-spinner"), null)
@@ -1321,7 +1321,7 @@ test("takes the warning of an export of kept records away with the next load", a
   assert.ok(panel.querySelector(".dp-alert-warning"))
 
   stuck = false
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
   assert.equal(panel.querySelector(".dp-alert-warning"), null)
   assert.equal(rows(panel).length, 2)
 })
@@ -1536,7 +1536,7 @@ test("keeps the page that the user wants when the lookup of the page size fails"
   assert.ok(panel.querySelector(".dp-alert-error"))
 
   fails = false
-  await click(panel, header(panel), "Refresh")
+  await click(panel, panel, "Refresh")
   assert.deepEqual(calls, ["limit=2", "limit=2", "offset=2&limit=2"])
   assert.equal(cells(rows(panel)[0])[0], "3")
   assert.equal(text(panel.querySelector("[aria-current=page]")), "2")

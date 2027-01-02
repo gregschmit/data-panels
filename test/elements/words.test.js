@@ -208,7 +208,7 @@ test("takes the words of every panel of the page, and those of one panel over th
   const panel = await mount("/api/users", { words: { New: "Anlegen" } })
 
   assert.equal(text(header(panel).querySelector("[data-action=new]")), "Anlegen")
-  assert.equal(text(header(panel).querySelector("[data-action=refresh]")), "Neu laden")
+  assert.equal(text(panel.querySelector("[data-action=refresh]")), "Neu laden")
   assert.equal(text(rows(panel)[0].querySelector("[data-action=show]")), "Show")
 })
 

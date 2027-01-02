@@ -314,7 +314,7 @@ test("opens a nested panel from a field that the records do not have", async () 
       },
     },
   })
-  assert.deepEqual([...panel.querySelectorAll("th")].map(text), ["Login", "Actions"])
+  assert.deepEqual([...panel.querySelectorAll("th")].map(text), ["Login", "Actions Refresh"])
 
   await click(panel, rows(panel)[0], "Show")
   const nested = panel.querySelector(".dp-nested > data-panel")

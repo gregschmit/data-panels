@@ -8,6 +8,7 @@ import { phrase } from "./words.js"
  * @property {number} status  HTTP status, or 0 when the request did not complete.
  * @property {*} data  The parsed JSON body, or null.
  * @property {string|null} error  A message fit to show to the user.
+ * @property {boolean} [lost]  No answer came: the server, or the network, is not there.
  */
 
 /**
@@ -72,6 +73,15 @@ function messageFrom(data) {
 export const reasonOf = (error) =>
   /** @type {{message?: string}|null|undefined} */ (error)?.message || String(error)
 
+// What a proxy answers when the server behind it gives no answer.
+const GATEWAY = [502, 503, 504]
+
+/**
+ * @param {Result} result
+ * @returns {boolean}  True when the server gave no answer to the request.
+ */
+export const noAnswer = (result) => Boolean(result.lost) || GATEWAY.includes(result.status)
+
 /**
  * Do an HTTP request with a JSON body and a JSON response.
  *
@@ -102,7 +112,8 @@ export async function request(url, options = {}) {
     text = await response.text()
   } catch (error) {
     const message = phrase(options.words, "Request failed ({error})", { error: reasonOf(error) })
-    return { ok: false, status: 0, data: null, error: message }
+    // A request that the page stopped tells nothing of the server.
+    return { ok: false, status: 0, data: null, error: message, lost: !signal?.aborted }
   }
 
   let data = null

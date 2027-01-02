@@ -43,6 +43,8 @@ class FakeSocket {
 
 const newest = () => FakeSocket.all.at(-1)
 const loads = () => mock.calls.filter((call) => call.method === "GET").length
+// The button that shows the state of the server, and pauses the updates.
+const status = (panel) => panel.querySelector("[data-action=status]")
 // Longer than the wait that collects a burst of messages.
 const pause = () => wait(300)
 
@@ -90,19 +92,40 @@ test("loads the records again when the server says that they changed", async () 
   assert.match(text(panel.querySelector("tbody tr")), /Changed/)
 })
 
+test("shows a lost connection on the status button, and connects at once with a click", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  assert.ok(status(panel).classList.contains("dp-status-up"))
+
+  newest().onclose()
+  await settle(panel)
+  assert.ok(status(panel).classList.contains("dp-status-lost"))
+  assert.equal(status(panel).title, "The connection for updates is lost. Click to try again now.")
+  // The buttons go on: the API can be there with no connection for updates.
+  assert.equal(panel.querySelectorAll("button:disabled").length, 0)
+
+  // The panel would wait before it connects again.
+  status(panel).click()
+  await settle(panel)
+  assert.equal(FakeSocket.all.length, 2)
+  assert.equal(text(panel.querySelector(".dp-header .dp-sr[role=status]")), "Trying again…")
+  await open(panel)
+  assert.ok(status(panel).classList.contains("dp-status-up"))
+})
+
 test("lets the user pause the live updates", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
   await open(panel)
   const before = loads()
 
-  button(header(panel), "Pause").click()
+  status(panel).click()
   await settle(panel)
   newest().say({ id: 1 })
   await pause()
   assert.equal(loads(), before)
 
   // The change that came during the pause shows when the updates go on.
-  button(header(panel), "Resume").click()
+  status(panel).click()
   await pause()
   await settle(panel)
   assert.equal(loads(), before + 1)
@@ -126,12 +149,12 @@ test("loads the records while messages come without end, and not during a pause"
   await settle(panel)
   const paused = loads()
   newest().say({ id: 1 })
-  button(header(panel), "Pause").click()
+  status(panel).click()
   await pause()
   await settle(panel)
   assert.equal(loads(), paused)
 
-  button(header(panel), "Resume").click()
+  status(panel).click()
   await pause()
   await settle(panel)
   assert.equal(loads(), paused + 1)
@@ -143,7 +166,7 @@ test("says that the connection is lost, and loads the records when it is back", 
   panel.addEventListener("dp-live", (event) => states.push(event.detail.state))
   await open(panel)
   // The element is there from the start, so that a screen reader says each change of it.
-  const status = panel.querySelector(".dp-live-lost")
+  const status = panel.querySelector(".dp-status-text")
   assert.equal(status.getAttribute("role"), "status")
   assert.equal(text(status), "")
   const before = loads()
@@ -155,7 +178,7 @@ test("says that the connection is lost, and loads the records when it is back", 
   await wait(850)
   assert.equal(FakeSocket.all.length, 2)
   await open(panel)
-  assert.ok(panel.querySelector(".dp-live-lost") === status)
+  assert.ok(panel.querySelector(".dp-status-text") === status)
   assert.equal(text(status), "Connected again.")
   assert.equal(loads(), before + 1, "a change can be lost with the connection")
   assert.deepEqual(states, ["open", "lost", "open"])
@@ -285,11 +308,11 @@ test("closes the connection when the panel leaves the page", async () => {
   assert.equal(loads(), before + 1)
 })
 
-test("has no connection and no Pause button without the option", async () => {
+test("has no connection and no status button without the option", async () => {
   const panel = await mount("/api/users")
 
   assert.equal(FakeSocket.all.length, 0)
-  assert.ok(!button(header(panel), "Pause"))
+  assert.ok(!status(panel))
 })
 
 test("stops for good when the page removes the panel at the first failure", async () => {
@@ -589,12 +612,12 @@ test("loads the list for the changes of single records that came during a pause"
   await open(panel)
   const before = mock.calls.length
 
-  button(header(panel), "Pause").click()
+  status(panel).click()
   await settle(panel)
   await say(panel, { id: 2 })
   assert.equal(mock.calls.length, before)
 
-  button(header(panel), "Resume").click()
+  status(panel).click()
   await pause()
   await settle(panel)
   assert.deepEqual(requests(before), ["GET /api/users"])
@@ -668,8 +691,8 @@ test("shows the change of a record when a load of the list fails in the meantime
   mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
   await panel.refresh()
   await tick(panel)
-  assert.ok(panel.querySelector("[role=alert]"))
   mock.gate = held
+  assert.equal(text(panel.querySelector(".dp-status-text")), "The server does not answer.")
 
   release()
   await pause()

@@ -1,5 +1,5 @@
 import { LitElement, guard, html, keyed, live, nothing, repeat, styleMap } from "../lit.js"
-import { reasonOf, request } from "../core/http.js"
+import { noAnswer, reasonOf, request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
 import {
@@ -56,7 +56,7 @@ import {
   renderValue,
 } from "./render.js"
 import { adoptStyles } from "./styles.js"
-import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
+import { flashTip, HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
 
 /** @typedef {import("../core/resource.js").Resource} Resource */
 /** @typedef {import("../core/resource.js").Merged} Merged */
@@ -216,6 +216,10 @@ const LIVE_WAIT_MS = 250
 const LIVE_ONES = 5
 // How long the header says that the connection is back.
 const LIVE_BACK_MS = 4000
+// How long to wait before the panel asks again a server that gave no answer.
+const PROBE_MS = 5000
+// How long the panel says what a click on the status button did.
+const FLASH_MS = 2500
 // The most requests for single associated records of one source, to show their names.
 const MAX_LOOKUPS = 50
 // The most associated records of one source to keep the names of.
@@ -502,6 +506,8 @@ export class DataPanel extends LitElement {
     _scopeCounts: { state: true },
     _scopeCountData: { state: true },
     _paused: { state: true },
+    _down: { state: true },
+    _said: { state: true },
     _liveState: { state: true },
     _liveBack: { state: true },
     _dialog: { state: true },
@@ -631,6 +637,15 @@ export class DataPanel extends LitElement {
      * by row key: the one that shows, and those that the user opened. */
     this._tabs = new Map()
     this._paused = false
+    /** The server gave no answer to the last request. Only a panel that loads its records by
+     * itself follows this (see `_heard`). */
+    this._down = false
+    /** @type {ReturnType<typeof setTimeout>|null} */
+    this._probeTimer = null
+    /** What the last click on the status button did, for a moment. */
+    this._said = ""
+    /** @type {ReturnType<typeof setTimeout>|null} */
+    this._saidTimer = null
     /** @type {{field: Field, inputId: string, config: import("../core/resource.js").Config}|null}
      * The form of a new associated record, over the page. */
     this._dialog = null
@@ -697,6 +712,7 @@ export class DataPanel extends LitElement {
     /** The number of the last question. */
     this._askId = 0
     this._onOnline = () => this._live?.retry()
+    this._onNetwork = () => this._tryNow()
     this._onVisible = () => !document.hidden && this._liveMissed && this._liveChange()
     /** @type {string|null} The id of the input that gets the focus after the next render. */
     this._focusId = null
@@ -777,6 +793,7 @@ export class DataPanel extends LitElement {
 
       this._startTimer()
       this._startLive()
+      this._probe()
       // The panel left the page with a load on its way, or with a search that waited for a
       // pause. A new search starts at the first page.
       const { load, query } = this._reload
@@ -825,6 +842,7 @@ export class DataPanel extends LitElement {
     // An export stops with the leave (see `_export`).
     this._exporting = false
     this._stopTimer()
+    this._stopProbe()
     this._stopLive()
     this._stopTyping()
     this._observer?.disconnect()
@@ -904,6 +922,7 @@ export class DataPanel extends LitElement {
     this._resume = false
     this._reload = { load: false, query: false }
     this._stopTimer()
+    this._stopProbe()
     this._stopLive()
     this._stopTyping()
     this._ready = false
@@ -954,6 +973,8 @@ export class DataPanel extends LitElement {
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     this._paused = false
+    this._down = false
+    this._said = ""
     this._dialog = null
     this._inline = null
     this._inlineDirty = false
@@ -1094,7 +1115,7 @@ export class DataPanel extends LitElement {
     }
     const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(target) : {}
 
-    return /** @type {Promise<Answer>} */ (
+    const answer = /** @type {Promise<Answer>} */ (
       request(url, {
         ...options,
         method,
@@ -1103,6 +1124,117 @@ export class DataPanel extends LitElement {
         words: config.words,
       })
     )
+    if (!own) {
+      return answer
+    }
+
+    const setupId = this._setupId
+    return answer.then((result) => {
+      // An answer for another configuration tells nothing of this one.
+      if (setupId === this._setupId) {
+        this._heard(result)
+      }
+      return result
+    })
+  }
+
+  // The records load by themselves: at an interval, or when the server tells of a change.
+  _automatic() {
+    const resource = this._resource
+
+    return Boolean(
+      resource && resource.mode !== "create" && (resource.autoRefreshSeconds || resource.live),
+    )
+  }
+
+  /**
+   * An answer of the API tells that the server is there, and a request with no answer tells
+   * that it is not. Only a panel that loads its records by itself follows this, because only
+   * that panel learns by itself that the server is back.
+   *
+   * @param {Answer} result
+   */
+  _heard(result) {
+    // A request that the panel stopped tells nothing.
+    if (!this._automatic() || (result.status === 0 && !result.lost)) {
+      return
+    }
+
+    const down = noAnswer(result)
+    if (down === this._down) {
+      return
+    }
+
+    this._down = down
+    this._emit("dp-connection", { up: !down })
+    if (down) {
+      this._probe()
+      return
+    }
+    this._stopProbe()
+    this._sayBack()
+    // The connection for updates waits longer and longer for a server that is down.
+    this._live?.retry()
+  }
+
+  // The server gave no answer: ask again after a moment, until it answers. A pause stops each
+  // request that the panel makes by itself, so it stops this too.
+  _probe() {
+    this._stopProbe()
+    if (!this._down || this._paused || !this.isConnected) {
+      return
+    }
+
+    window.addEventListener("online", this._onNetwork)
+    const setupId = this._setupId
+    // Not slower than the refresh that the page asked for.
+    const seconds = /** @type {Resource} */ (this._resource).autoRefreshSeconds
+    this._probeTimer = setTimeout(
+      async () => {
+        this._probeTimer = null
+        if (!document.hidden) {
+          await this.refresh({ quiet: true })
+        }
+        if (setupId === this._setupId) {
+          this._probe()
+        }
+      },
+      Math.min(PROBE_MS, (seconds || Infinity) * 1000),
+    )
+  }
+
+  _stopProbe() {
+    clearTimeout(this._probeTimer ?? undefined)
+    this._probeTimer = null
+    window.removeEventListener("online", this._onNetwork)
+  }
+
+  // Ask the server now, and do not wait for the next try.
+  async _tryNow() {
+    this._live?.retry()
+    if (!this._down) {
+      return
+    }
+
+    this._stopProbe()
+    await this.refresh({ quiet: true })
+    this._probe()
+  }
+
+  // Say for a moment that the server is there again.
+  _sayBack() {
+    this._liveBack = true
+    clearTimeout(this._liveBackTimer ?? undefined)
+    this._liveBackTimer = setTimeout(() => (this._liveBack = false), LIVE_BACK_MS)
+  }
+
+  /** @returns {"down"|"lost"|"up"}  What the panel knows of its server. */
+  _serverState() {
+    if (this._down) {
+      return "down"
+    }
+
+    return this._liveState === "lost" ? "lost" : "up"
   }
 
   // The load of the list ended. A new one can start at once, so those that wait look again.
@@ -1231,8 +1363,11 @@ export class DataPanel extends LitElement {
     }
 
     if ("error" in list) {
-      this._alert = { type: "error", message: /** @type {string} */ (list.error), load: true }
-      this._emit("dp-error", { error: list.error })
+      // The state of the server shows in its own place, and each try would say the same.
+      if (!this._down) {
+        this._alert = { type: "error", message: /** @type {string} */ (list.error), load: true }
+        this._emit("dp-error", { error: list.error })
+      }
       return
     }
     if (this._alert?.load) {
@@ -2235,7 +2370,8 @@ export class DataPanel extends LitElement {
     // Wait for each refresh to end before the next wait starts, so that they cannot pile up.
     const setupId = this._setupId
     this._timer = setTimeout(async () => {
-      if (!this._paused && !document.hidden) {
+      // With no answer from the server, the panel asks at its own interval (see `_probe`).
+      if (!this._paused && !document.hidden && !this._down) {
         await this.refresh({ quiet: true })
       }
       // A new setup starts a timer of its own, when it has its records.
@@ -2277,9 +2413,7 @@ export class DataPanel extends LitElement {
         // messages. So load the records, unless a load starts first.
         this._liveChange()
         if (back) {
-          this._liveBack = true
-          clearTimeout(this._liveBackTimer ?? undefined)
-          this._liveBackTimer = setTimeout(() => (this._liveBack = false), LIVE_BACK_MS)
+          this._sayBack()
         }
       },
     })
@@ -2463,9 +2597,111 @@ export class DataPanel extends LitElement {
 
   _togglePause() {
     this._paused = !this._paused
-    if (!this._paused && this._liveMissed) {
+    if (this._paused) {
+      this._stopProbe()
+      return
+    }
+
+    if (this._liveMissed) {
       this._liveChange()
     }
+    if (this._down) {
+      this._tryNow()
+    } else if (/** @type {Resource} */ (this._resource).autoRefreshSeconds) {
+      // The records are as old as the pause.
+      this.refresh({ quiet: true })
+    }
+  }
+
+  /**
+   * The status button: a click pauses the automatic updates, or lets them go on. With no
+   * connection, and no pause, a click asks the server at once.
+   *
+   * @param {MouseEvent} event
+   */
+  _statusClick(event) {
+    const button = /** @type {HTMLElement} */ (event.currentTarget)
+    if (!this._paused && this._serverState() !== "up") {
+      this._tryNow()
+      this._flash(button, this._t("Trying again…"))
+      return
+    }
+
+    this._togglePause()
+    this._flash(
+      button,
+      this._paused ? this._t("Automatic updates paused.") : this._t("Automatic updates on."),
+    )
+  }
+
+  /**
+   * Say for a moment what a click did: beside the button, and to a screen reader.
+   *
+   * @param {HTMLElement} button
+   * @param {string} text
+   */
+  _flash(button, text) {
+    this._said = text
+    clearTimeout(this._saidTimer ?? undefined)
+    this._saidTimer = setTimeout(() => (this._said = ""), FLASH_MS)
+    flashTip(this, button, text, FLASH_MS)
+  }
+
+  /** @param {"down"|"lost"|"up"} state */
+  _statusLabel(state) {
+    if (this._paused) {
+      return state === "down"
+        ? this._t(
+            "The server does not answer, and the automatic updates are paused. Click to continue them.",
+          )
+        : this._t("The automatic updates are paused. Click to continue them.")
+    }
+    if (state === "down") {
+      return this._t("The server does not answer. Click to try again now.")
+    }
+    if (state === "lost") {
+      return this._t("The connection for updates is lost. Click to try again now.")
+    }
+
+    return this._t("The server answers. Click to pause the automatic updates.")
+  }
+
+  /**
+   * The one place for the refresh of the records: a Refresh button, and with automatic updates
+   * a button that shows the state of the server and pauses the updates.
+   *
+   * @param {Resource} resource
+   */
+  _renderRefresh(resource) {
+    const state = this._serverState()
+    // A server that is down shows as that, also during a pause.
+    const look = this._paused && state !== "down" ? "paused" : state
+
+    return html`${
+      resource.can.refresh
+        ? this._button({
+            label: this._t("Refresh"),
+            icon: "refresh",
+            iconOnly: true,
+            action: "refresh",
+            local: true,
+            onClick: () => this.refresh(),
+          })
+        : nothing
+    }
+    ${
+      this._automatic()
+        ? this._button({
+            label: this._statusLabel(state),
+            icon: { paused: "pause", up: "online", lost: "offline", down: "offline" }[look],
+            iconOnly: true,
+            action: "status",
+            className: `dp-status dp-status-${look}`,
+            local: true,
+            onClick: (/** @type {MouseEvent} */ event) => this._statusClick(event),
+          })
+        : nothing
+    }`
   }
 
   _stopTimer() {
@@ -4963,6 +5199,7 @@ export class DataPanel extends LitElement {
                       many || !active
                         ? this._button({
                             label: this._t("Undo"),
+                            local: true,
                             ariaLabel: this._t("Undo: {record}", { record: name }),
                             onClick: () => restore(item),
                           })
@@ -4997,6 +5234,7 @@ export class DataPanel extends LitElement {
               removable && !item.removed
                 ? this._button({
                     label: this._t("Remove"),
+                    local: true,
                     icon: "trash",
                     danger: true,
                     ariaLabel: this._t("Remove {record}", { record: name }),
@@ -5013,6 +5251,7 @@ export class DataPanel extends LitElement {
           ? html`<span class="dp-subform-add">
               ${this._button({
                 label: this._t("Add {record}", { record: title }),
+                local: true,
                 icon: "plus",
                 onClick: add,
               })}
@@ -5462,6 +5701,7 @@ export class DataPanel extends LitElement {
       <span>${alert.message}</span>
       ${this._button({
         label: this._t("Dismiss"),
+        local: true,
         icon: "close",
         iconOnly: true,
         onClick: async () => {
@@ -5482,7 +5722,8 @@ export class DataPanel extends LitElement {
    * word, and a long press shows the word.
    *
    * @param {{label: string, onClick?: ((event: MouseEvent) => *)|null, icon?: string|null,
-   *   action?: string|null, [more: string]: *}} options
+   *   action?: string|null, [more: string]: *}} options  `local`: the button needs no
+   *   server. The other buttons stop while the server gives no answer.
    */
   _button({ label, onClick = null, icon: iconName = null, action = null, ...more }) {
     const classes = [
@@ -5502,7 +5743,7 @@ export class DataPanel extends LitElement {
       aria-label=${more.ariaLabel ?? nothing}
       aria-pressed=${more.pressed === undefined ? nothing : String(more.pressed)}
       tabindex=${more.tabindex ?? nothing}
-      ?disabled=${more.disabled}
+      ?disabled=${more.disabled || (this._down && !more.local)}
       @click=${onClick}
     >
       ${iconName ? icon(iconName) : nothing}<span class="dp-label">${label}</span>
@@ -5543,6 +5784,7 @@ export class DataPanel extends LitElement {
         aria-haspopup="menu"
         aria-expanded="false"
         popovertarget=${id}
+        ?disabled=${this._down}
       >
         ${icon("more")}<span class="dp-label">${label}</span>${icon("down", "dp-chevron")}
       </button>
@@ -5726,6 +5968,7 @@ export class DataPanel extends LitElement {
             loaded && resource.filterFields.length && !this._isSingular
               ? this._button({
                   label: this._t(filtered ? "Filters (on)" : "Filters"),
+                  local: true,
                   icon: "filter",
                   action: "filter",
                   pressed: this._filtersOpen,
@@ -5737,6 +5980,7 @@ export class DataPanel extends LitElement {
             resource.help
               ? this._button({
                   label: this._t("Help"),
+                  local: true,
                   icon: "help",
                   action: "help",
                   onClick: () => this._toggleView(PANEL, "help"),
@@ -5744,37 +5988,14 @@ export class DataPanel extends LitElement {
               : nothing
           }
           ${
-            // The element stays, so that a screen reader says each change of its words.
-            resource.live
-              ? html`<span class="dp-live-lost dp-muted" role="status"
-                  >${
-                    this._liveState === "lost"
-                      ? this._t("Reconnecting…")
-                      : this._liveBack
-                        ? this._t("Connected again.")
-                        : nothing
-                  }</span
-                >`
-              : nothing
-          }
-          ${
-            resource.autoRefreshSeconds || resource.live
-              ? this._button({
-                  label: this._t(this._paused ? "Resume" : "Pause"),
-                  icon: this._paused ? "play" : "pause",
-                  action: "pause",
-                  onClick: () => this._togglePause(),
-                })
-              : nothing
-          }
-          ${
-            resource.can.refresh
-              ? this._button({
-                  label: this._t("Refresh"),
-                  icon: "refresh",
-                  action: "refresh",
-                  onClick: () => this.refresh(),
-                })
+            // The elements stay, so that a screen reader says each change of their words.
+            this._automatic()
+              ? html`<span
+                    class="dp-status-text dp-muted"
+                    role="status"
+                    data-state=${this._serverState()}
+                    >${this._statusText()}</span
+                  ><span class="dp-sr" role="status">${this._said}</span>`
               : nothing
           }
           ${
@@ -5789,9 +6010,29 @@ export class DataPanel extends LitElement {
               : nothing
           }
           ${actions}
+          ${
+            // The head of the table has these buttons. With no table, the header has them:
+            // after a load that failed, the user can try again.
+            this._isSingular || (this._records === null && !this._busy)
+              ? this._renderRefresh(resource)
+              : nothing
+          }
         </span>
       </span>
     </div>`
+  }
+
+  // What the header says of the server.
+  _statusText() {
+    const state = this._serverState()
+    if (state === "down") {
+      return this._t("The server does not answer.")
+    }
+    if (state === "lost") {
+      return this._t("Reconnecting…")
+    }
+
+    return this._liveBack ? this._t("Connected again.") : nothing
   }
 
   // What the API, or the page, says of the resource. A blank line starts a new paragraph, and
@@ -5834,6 +6075,7 @@ export class DataPanel extends LitElement {
         data-action=${name === null ? "all-scopes" : "scope"}
         data-scope=${name ?? nothing}
         aria-pressed=${String(pressed)}
+        ?disabled=${this._down}
         @click=${() => this._chooseScope(group, name)}
       >
         ${label}
@@ -6070,6 +6312,7 @@ export class DataPanel extends LitElement {
               </label>
               ${this._button({
                 label: this._t("Move {field} up", { field: this._labelText(field) }),
+                local: true,
                 icon: "up",
                 action: "up",
                 iconOnly: true,
@@ -6078,6 +6321,7 @@ export class DataPanel extends LitElement {
               })}
               ${this._button({
                 label: this._t("Move {field} down", { field: this._labelText(field) }),
+                local: true,
                 icon: "down",
                 action: "down",
                 iconOnly: true,
@@ -6161,6 +6405,7 @@ export class DataPanel extends LitElement {
               <span class="dp-filter-gap" aria-hidden="true">&nbsp;</span>
               ${this._button({
                 label: this._t("Clear"),
+                local: true,
                 icon: "close",
                 action: "clear-filters",
                 onClick: () => this._clearFilters(),
@@ -6372,6 +6617,7 @@ export class DataPanel extends LitElement {
       <span class="dp-view-title">${title}</span>
       ${this._button({
         label: this._t("Close"),
+        local: true,
         icon: "close",
         iconOnly: true,
         action: "close",
@@ -6469,6 +6715,7 @@ export class DataPanel extends LitElement {
       class="dp-link"
       data-action=${this._nestedAction(field.name)}
       aria-expanded=${String(view?.kind === "nested" && view.field === field.name)}
+      ?disabled=${this._down}
       @click=${() => this._toggleNested(key, field.name)}
     >
       ${text}
@@ -6500,6 +6747,11 @@ export class DataPanel extends LitElement {
       const form = this._renderInlineForm(resource, record, field, open)
 
       return { name, classes: "dp-editing", content: form }
+    }
+
+    // With no answer from the server, no new input opens. An open one stays.
+    if (this._down) {
+      return { name, content: value }
     }
 
     const start = () => this._startInline(key, field, place)
@@ -6594,7 +6846,11 @@ export class DataPanel extends LitElement {
         <div class="dp-view-title">${title}</div>
         ${message} ${renderField(this, field, { record, errors: open?.errors || {}, idPrefix: id })}
         <div class="dp-confirm-actions">
-          <button type="submit" class="dp-button dp-button-primary" ?disabled=${open?.busy}>
+          <button
+            type="submit"
+            class="dp-button dp-button-primary"
+            ?disabled=${open?.busy || this._down}
+          >
             ${this._t("Save")}
           </button>
           <button type="button" class="dp-button" @click=${() => this._stopInline()}>
@@ -6647,12 +6903,13 @@ export class DataPanel extends LitElement {
           class="dp-btn dp-iconic dp-icon-only"
           title=${this._t("Save")}
           data-tip=${this._t("Save")}
-          ?disabled=${open.busy}
+          ?disabled=${open.busy || this._down}
         >
           ${icon("check")}<span class="dp-label">${this._t("Save")}</span>
         </button>
         ${this._button({
           label: this._t("Cancel"),
+          local: true,
           icon: "close",
           iconOnly: true,
           onClick: stop,
@@ -6688,7 +6945,11 @@ export class DataPanel extends LitElement {
         errors: view.errors || {},
         idPrefix: this._idOf(key),
       })}
-      <button type="submit" class="dp-button dp-button-primary" ?disabled=${view.busy}>
+      <button
+        type="submit"
+        class="dp-button dp-button-primary"
+        ?disabled=${view.busy || this._down}
+      >
         ${this._t(record ? "Update" : "Create")}
       </button>
       <button type="button" class="dp-button" @click=${() => this._cancelForm(key)}>
@@ -6782,6 +7043,7 @@ export class DataPanel extends LitElement {
                     resource.chooseColumns && resource.listFields.length > 1
                       ? this._button({
                           label: this._t("Columns"),
+                          local: true,
                           icon: "columns",
                           iconOnly: true,
                           action: "columns",
@@ -6790,6 +7052,7 @@ export class DataPanel extends LitElement {
                         })
                       : nothing
                   }
+                  ${this._renderRefresh(resource)}
                 </th>
               </tr>
             </thead>
@@ -6965,6 +7228,7 @@ export class DataPanel extends LitElement {
       }
       ${this._button({
         label: this._t("Clear"),
+        local: true,
         icon: "close",
         action: "clear",
         onClick: () => {
@@ -6993,7 +7257,12 @@ export class DataPanel extends LitElement {
       data-sort=${direction}
       ?data-sort-later=${place > 0}
     >
-      <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
+      <button
+        type="button"
+        class="dp-sort"
+        ?disabled=${this._down && !this._resource?.clientSide}
+        @click=${() => this._sortBy(field.name)}
+      >
         ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>
     </th>`
@@ -7202,6 +7471,7 @@ export class DataPanel extends LitElement {
             }
             ${this._button({
               label: this._t("Close"),
+              local: true,
               icon: "close",
               iconOnly: true,
               action: "close",
@@ -7301,6 +7571,7 @@ export class DataPanel extends LitElement {
             ? this._button({
                 label: this._t("Previous"),
                 icon: "left",
+                local: resource.clientSide,
                 onClick: () => this._setPage(page.page - 1),
               })
             : nothing
@@ -7311,6 +7582,7 @@ export class DataPanel extends LitElement {
             ? this._button({
                 label: this._t("Next"),
                 icon: "right",
+                local: resource.clientSide,
                 onClick: () => this._setPage(page.page + 1),
               })
             : nothing
@@ -7344,6 +7616,7 @@ export class DataPanel extends LitElement {
       return this._button({
         label: String(number),
         ariaLabel: this._t("Page {number}", { number }),
+        local: resource.clientSide,
         onClick: () => this._setPage(number),
       })
     })}

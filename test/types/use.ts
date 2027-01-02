@@ -254,3 +254,17 @@ const tabbed: Config = { showTabs: [{ Mail: ["emails"] }] }
 // @ts-expect-error  The title of a record is a text.
 const titled: Config = { showTitle: (record) => record.id > 0 }
 void [views, wide, tabbed, titled]
+
+// The refresh of the records, and the state of the server.
+const refreshes: Config[] = [
+  { autoRefreshSeconds: 30 },
+  { autoRefreshSeconds: 30, canRefresh: true },
+  { canRefresh: false },
+]
+panel.addEventListener("dp-connection", (event) => {
+  const up: boolean = event.detail.up
+  void up
+})
+// @ts-expect-error  The Refresh button is there, or it is not.
+const often: Config = { canRefresh: "always" }
+void [refreshes, often]

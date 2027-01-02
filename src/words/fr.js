@@ -27,8 +27,20 @@ export default {
   "Scopes": "Périmètres",
   "All": "Tous",
   "Help": "Aide",
-  "Pause": "Pause",
-  "Resume": "Reprendre",
+  "Trying again…": "Nouvel essai…",
+  "Automatic updates paused.": "Mises à jour automatiques en pause.",
+  "Automatic updates on.": "Mises à jour automatiques activées.",
+  "The server does not answer.": "Le serveur ne répond pas.",
+  "The server answers. Click to pause the automatic updates.":
+    "Le serveur répond. Cliquez pour mettre en pause les mises à jour automatiques.",
+  "The automatic updates are paused. Click to continue them.":
+    "Les mises à jour automatiques sont en pause. Cliquez pour les reprendre.",
+  "The server does not answer. Click to try again now.":
+    "Le serveur ne répond pas. Cliquez pour réessayer maintenant.",
+  "The connection for updates is lost. Click to try again now.":
+    "La connexion pour les mises à jour est perdue. Cliquez pour réessayer maintenant.",
+  "The server does not answer, and the automatic updates are paused. Click to continue them.":
+    "Le serveur ne répond pas et les mises à jour automatiques sont en pause. Cliquez pour les reprendre.",
   "More": "Plus",
   "Actions": "Actions",
   "Close": "Fermer",
