@@ -45,7 +45,7 @@ test("has no sort buttons when the API cannot sort", async () => {
   assert.equal(panel.querySelector(".dp-search"), null)
 
   const forced = await mount("/api/plain/users?limit=3", { schema: false, sortable: true })
-  assert.ok(button(forced.querySelector("thead"), "login"))
+  assert.ok(button(forced.querySelector("thead"), "Login"))
 })
 
 test("goes to a page that has no link", async () => {
@@ -159,8 +159,8 @@ test("sorts, searches, filters and pages in the browser", async () => {
   assert.equal(sent(), "GET /api/plain/users")
   assert.equal(count(panel), "10 of 57 Total")
 
-  await click(panel, panel.querySelector("thead"), "age")
-  await click(panel, panel.querySelector("thead"), "age")
+  await click(panel, panel.querySelector("thead"), "Age")
+  await click(panel, panel.querySelector("thead"), "Age")
   assert.equal(cells(rows(panel)[0])[2], "69")
 
   await click(panel, footer(panel), "2")
@@ -232,7 +232,7 @@ test("sorts the first load in the browser by a field that only the records name"
   })
 
   assert.deepEqual(
-    rows(panel).map((row) => row.querySelector("td[data-label=age]").textContent.trim()),
+    rows(panel).map((row) => row.querySelector("td[data-label=Age]").textContent.trim()),
     ["48", "41", "34", "27", "20"],
   )
 })
@@ -296,4 +296,33 @@ test("shows no choice in a filter after the user clears the filters", async () =
   await click(panel, panel.querySelector(".dp-filters"), "Clear")
   assert.equal(select.value, "")
   assert.equal(select.selectedOptions[0].textContent.trim(), "Any")
+})
+
+test("shows a blank choice as the empty option of the form, and not as a filter", async () => {
+  const panel = await mount("/api/plain/users?limit=3", {
+    schema: false,
+    filterFields: ["status"],
+    fieldConfig: {
+      status: {
+        options: [
+          { value: "online", label: "On" },
+          { value: "", label: "" },
+        ],
+      },
+    },
+  })
+
+  await click(panel, header(panel), "Filter")
+  const filter = panel.querySelector(".dp-filters select")
+  assert.deepEqual(
+    [...filter.options].map((option) => text(option)),
+    ["Any", "On"],
+  )
+
+  await click(panel, header(panel), "New")
+  const select = panel.querySelector(".dp-new select[name=status]")
+  assert.deepEqual(
+    [...select.options].map((option) => text(option)),
+    ["On", ""],
+  )
 })

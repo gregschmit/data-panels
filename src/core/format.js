@@ -3,7 +3,7 @@
 
 /** @typedef {import("./resource.js").Field} Field */
 
-function isBlank(value) {
+export function isBlank(value) {
   return value === null || value === undefined || value === ""
 }
 
@@ -119,6 +119,26 @@ export function booleanText(field, value) {
 }
 
 /**
+ * Words for a name from an API: `last_reviewed_on` and `lastReviewedOn` become
+ * "Last Reviewed On".
+ *
+ * @param {string} name
+ */
+export function humanize(name) {
+  const words = String(name)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_.-]+/)
+    .filter(Boolean)
+  if (!words.length) {
+    return String(name)
+  }
+
+  return words
+    .map((word) => (word.toLowerCase() === "id" ? "ID" : word[0].toUpperCase() + word.slice(1)))
+    .join(" ")
+}
+
+/**
  * Describe an associated record in a few words.
  *
  * @param {Field} field
@@ -132,14 +152,32 @@ export function summarize(field, record) {
     return String(record)
   }
 
-  const names = field.displayFields || Object.keys(record)
   // The primary key says little, so show it only when there is nothing else.
-  const words = names.filter((name) => name !== "id" && !isBlank(record[name]))
+  const words = summaryFields(field, record).filter(
+    (name) => name !== "id" && !isBlank(record[name]),
+  )
   if (words.length) {
     return words.map((name) => String(record[name])).join(" ")
   }
 
   return isBlank(record.id) ? "" : `#${record.id}`
+}
+
+// The usual names of the field that names a record.
+const NAME_FIELDS = ["name", "title", "label", "display_name", "login", "username", "email"]
+
+function summaryFields(field, record) {
+  if (field.displayFields) {
+    return field.displayFields
+  }
+
+  // A whole record is too much to show. Its name is enough, else its first values.
+  const names = Object.keys(record).filter((name) => !isBlank(record[name]))
+  const known = NAME_FIELDS.find((name) => names.includes(name))
+
+  return known
+    ? [known]
+    : names.filter((name) => name !== "id" && typeof record[name] !== "object").slice(0, 2)
 }
 
 /**

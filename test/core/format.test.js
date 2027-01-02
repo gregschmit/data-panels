@@ -10,6 +10,7 @@ const {
   formatNumber,
   formatTime,
   formatValue,
+  humanize,
   optionIndex,
   summarize,
 } = await import("../../src/core/format.js")
@@ -71,6 +72,15 @@ test("summarizes an associated record", () => {
   )
   assert.equal(summarize({ displayFields: ["id"] }, { id: 4 }), "#4")
   assert.equal(summarize({ displayFields: null }, null), "")
+
+  // Without a list of fields: the name of the record, else its first values.
+  const user = { id: 1, age: 30, login: "alice", name: "Alice Kim", teams: [1] }
+  assert.equal(summarize({ displayFields: null }, user), "Alice Kim")
+  assert.equal(
+    summarize({ displayFields: null }, { id: 2, sku: "A-1", price: 5, tags: [] }),
+    "A-1 5",
+  )
+  assert.equal(summarize({ displayFields: null }, { id: 2 }), "#2")
 })
 
 test("formats a value by the type of its field", () => {
@@ -94,4 +104,13 @@ test("formats a value by the type of its field", () => {
 test("shows an object even when the field's type is unknown", () => {
   assert.equal(formatValue({ type: "string" }, { id: 1, login: "alice1" }), "alice1")
   assert.equal(formatValue({ type: "string" }, [{ name: "a" }, { name: "b" }]), "a, b")
+})
+
+test("makes words from the name of a field", () => {
+  assert.equal(humanize("last_reviewed_on"), "Last Reviewed On")
+  assert.equal(humanize("lastReviewedOn"), "Last Reviewed On")
+  assert.equal(humanize("id"), "ID")
+  assert.equal(humanize("user_id"), "User ID")
+  assert.equal(humanize("teams.count"), "Teams Count")
+  assert.equal(humanize("_"), "_")
 })

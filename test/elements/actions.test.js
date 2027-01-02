@@ -144,7 +144,7 @@ test("moves through a menu with the arrow keys", async () => {
   })
 
   const items = [...header(panel).querySelectorAll(".dp-menu [role=menuitem]")]
-  assert.deepEqual(items.map(text), ["one", "two", "Ping"])
+  assert.deepEqual(items.map(text), ["One", "Two", "Ping"])
   const press = (key) =>
     document.activeElement.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
@@ -452,14 +452,33 @@ test("names the input of a field under edit in place, and goes back to its penci
 
   await click(panel, panel.querySelector("form.dp-inline"), "Cancel")
   assert.equal(document.activeElement, pencil())
+})
 
-  // A group of checkboxes gives the focus to its first box.
-  panel.querySelector(".dp-show [data-action=edit-teams]")?.click()
+test("edits an association in place", async () => {
+  const panel = await mount("/api/users", {
+    inlineEdit: true,
+    fieldConfig: {
+      manager: { association: { src: "/api/users" } },
+      teams: { association: { src: "/api/teams", input: "list" } },
+    },
+  })
+  await click(panel, rows(panel)[1], "Show")
+  const form = () => panel.querySelector("form.dp-inline")
+
+  panel.querySelector(".dp-show [data-action=edit-manager]").click()
   await settle(panel)
-  const boxes = panel.querySelectorAll("form.dp-inline input[type=checkbox]")
-  if (boxes.length) {
-    assert.equal(document.activeElement, boxes[0])
-  }
+  const select = form().querySelector("select[name=manager]")
+  assert.equal(document.activeElement, select)
+  select.value = "3"
+  await submit(panel, form())
+  assert.deepEqual(mock.calls.findLast((call) => call.method === "PATCH").body, { manager_id: 3 })
+
+  // A group of checkboxes gives the focus to a box: the first one that it has at that time.
+  panel.querySelector(".dp-show [data-action=edit-teams]").click()
+  await settle(panel)
+  const boxes = [...form().querySelectorAll("input[type=checkbox]")]
+  assert.equal(boxes.length, 4)
+  assert.ok(boxes.includes(document.activeElement))
 })
 
 test("does not start a long press when the finger moves", async (t) => {

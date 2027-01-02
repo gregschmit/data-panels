@@ -1,15 +1,11 @@
 // Move values between records and form inputs, and read the errors of a rejected write.
 
-import { optionIndex } from "./format.js"
+import { isBlank, optionIndex } from "./format.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
 function pad(number) {
   return String(number).padStart(2, "0")
-}
-
-function isBlank(value) {
-  return value === null || value === undefined || value === ""
 }
 
 /**
@@ -59,7 +55,12 @@ export function toInput(field, value) {
 
   if (field.options) {
     const index = optionIndex(field, value)
-    return index === -1 ? "" : String(index)
+    if (index !== -1) {
+      return String(index)
+    }
+    // No value is the blank choice, when the options have one.
+    const blank = isBlank(value) ? field.options.findIndex((option) => isBlank(option.value)) : -1
+    return blank === -1 ? "" : String(blank)
   }
 
   if (field.type === "boolean") {

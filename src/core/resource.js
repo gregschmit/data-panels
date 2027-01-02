@@ -1,6 +1,8 @@
 // Turn the developer's configuration, plus what the API says about itself, into one normalized
 // description of a resource. The element layer renders from that description only.
 
+import { humanize } from "./format.js"
+
 /** @typedef {import("./openapi.js").FieldType} FieldType */
 /** @typedef {import("./openapi.js").Option} Option */
 /** @typedef {import("./openapi.js").ResourceSchema} ResourceSchema */
@@ -116,8 +118,10 @@ export const DEFAULTS = {
   /** `panel` for the full panel. `create` for only the form of a new record. */
   mode: "panel",
   pkField: null,
+  /** The name of the panel. Default: from the API, else from the last part of `src`. */
   title: null,
-  recordTitle: "Record",
+  /** The name of one record, as in "New User". Default: from the API, else "Record". */
+  recordTitle: null,
   /** Text, or a template, shown by the Help action. */
   help: null,
 
@@ -411,6 +415,7 @@ function mergeActions(configured, discovered) {
  *   baseQuery: Array<[string, string]>,
  *   pkField: string,
  *   title: string,
+ *   recordTitle: string,
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -486,7 +491,7 @@ export function buildResource(config, schema = null, sample = null) {
     fields[name] = {
       name,
       type,
-      label: fromConfig.label ?? fromSchema.label ?? name,
+      label: fromConfig.label ?? fromSchema.label ?? humanize(name),
       // A computed value is never editable. The primary key is not, unless the developer says so.
       readonly:
         computed ||
@@ -547,7 +552,11 @@ export function buildResource(config, schema = null, sample = null) {
     trailingSlash: path.endsWith("/"),
     baseQuery: [...new URLSearchParams(queryString)],
     pkField,
-    title: config.title ?? schema?.title ?? "Records",
+    title:
+      config.title ??
+      schema?.title ??
+      (humanize(path.split("/").findLast(Boolean) ?? "") || "Records"),
+    recordTitle: config.recordTitle ?? schema?.recordTitle ?? "Record",
     fields,
     listFields: lists.listFields || listable,
     showFields: lists.showFields || readable,

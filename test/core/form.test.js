@@ -268,3 +268,19 @@ test("reads errors under a field named like a message, or under another key", ()
     fields: { login: ["is required"] },
   })
 })
+
+test("clears a choice with the blank option, when the options have one", () => {
+  const options = [
+    { value: "", label: "" },
+    { value: "on", label: "On" },
+  ]
+  const config = mergeConfig({ src: "/a", fieldConfig: { status: { options } } })
+  const { status } = buildResource(config).fields
+
+  assert.equal(toInput(status, "on"), "1")
+  assert.equal(toInput(status, ""), "0")
+  assert.equal(toInput(status, undefined), "0", "a new record starts on the blank choice")
+  assert.deepEqual(fromInput(status, "0"), { value: "" })
+  assert.deepEqual(readForm([status], { status: "0" }, null).body, {}, "nothing changed")
+  assert.deepEqual(readForm([status], { status: "0" }, { status: "on" }).body, { status: "" })
+})

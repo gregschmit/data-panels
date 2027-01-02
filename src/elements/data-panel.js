@@ -23,7 +23,7 @@ import {
   parseSort,
 } from "../core/list.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
-import { summarize } from "../core/format.js"
+import { humanize, isBlank, summarize } from "../core/format.js"
 import { icon } from "./icons.js"
 import { renderFields, renderFilter, renderInput, renderValue } from "./render.js"
 import { adoptStyles } from "./styles.js"
@@ -79,10 +79,6 @@ const SPINNER = html`<svg class="dp-spinner" viewBox="25 25 50 50" role="img" ar
 
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
-}
-
-function isBlank(value) {
-  return value === null || value === undefined || value === ""
 }
 
 // The token that a Rails or Django page expects with a write. Other origins never get it.
@@ -1471,7 +1467,8 @@ export class DataPanel extends LitElement {
         // The record that holds the subform is the owner, so the subform does not ask for it.
         item.name !== foreignKey &&
         item.association?.param !== foreignKey &&
-        !item.association?.input,
+        // One level of subforms keeps the form readable.
+        item.association?.input !== "form",
     )
   }
 
@@ -1959,7 +1956,7 @@ export class DataPanel extends LitElement {
     const inline = []
     const items = []
     for (const action of actions) {
-      const label = action.label ?? action.name
+      const label = action.label ?? humanize(action.name)
       const onClick = () => this._runAction(action, records)
       if (action.inline) {
         inline.push(
@@ -2195,7 +2192,7 @@ export class DataPanel extends LitElement {
         ? new Set(
             formFields(resource, resource.updateFields)
               // A subform needs the room of the full form.
-              .filter((field) => !field.association?.input)
+              .filter((field) => field.association?.input !== "form")
               .map((field) => field.name),
           )
         : new Set()
@@ -2405,7 +2402,7 @@ export class DataPanel extends LitElement {
       <span>${records.length} selected</span>
       ${actions.map((action) =>
         this._button({
-          label: action.label ?? action.name,
+          label: action.label ?? humanize(action.name),
           icon: action.icon || "bolt",
           action: action.name,
           danger: action.danger,

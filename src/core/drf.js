@@ -62,9 +62,13 @@ export function describeDRF(doc) {
     fields[name] = metadataField(info || {})
   }
 
+  // The name is that of the view, such as "User List". It names one record, so the panel of a
+  // list takes its title from the URL.
+  const name = doc.name.replace(/ (List|Instance)$/, "") || null
+
   return {
-    // The name is that of the view, such as "User List".
-    title: doc.name.replace(/ (List|Instance)$/, "") || null,
+    title: doc.name.endsWith(" List") ? null : name,
+    recordTitle: name,
     pkField: null,
     hasMember: Boolean(actions.POST),
     fields,

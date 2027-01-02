@@ -1,6 +1,8 @@
 // Read an OpenAPI 3 document and describe one resource in it. The document can describe a whole
 // API, or only one resource (as Rails REST Framework returns from `OPTIONS`).
 
+import { humanize } from "./format.js"
+
 /**
  * @typedef {"string"|"text"|"integer"|"number"|"decimal"|"boolean"|"date"|"time"|"datetime"|
  *   "json"|"object"|"array"|"virtual"} FieldType
@@ -52,6 +54,7 @@
 /**
  * @typedef {object} ResourceSchema
  * @property {string|null} title
+ * @property {string|null} [recordTitle]  The name of one record, when the API gives it.
  * @property {string|null} pkField
  * @property {boolean} hasMember  True when there is a path for one record, such as `/users/{id}`.
  * @property {Record<string, SchemaField>} fields  In the order of the document.
@@ -213,21 +216,41 @@ function fieldType(property) {
   return FIELD_TYPES.has(type) ? type : "string"
 }
 
-function fieldOptions(property) {
-  if (Array.isArray(property.oneOf)) {
-    const options = property.oneOf
-      .filter((item) => item && "const" in item)
-      .map((item) => ({ value: item.const, label: item.title ?? String(item.const) }))
-    if (options.length) {
-      return options
-    }
+// drf-spectacular lists the labels of the choices in the description: "* `online` - Online".
+function describedLabels(text) {
+  const labels = new Map()
+  for (const [, value, label] of text.matchAll(/^\s*\* `([^`]*)` - (.+)$/gm)) {
+    labels.set(value, label.trim())
   }
 
-  if (Array.isArray(property.enum)) {
-    return property.enum.map((value) => ({ value, label: String(value) }))
+  return labels
+}
+
+function fieldOptions(doc, property) {
+  const alternatives = [...(property.oneOf || []), ...(property.anyOf || [])]
+  const constants = alternatives.filter((item) => item && "const" in item)
+  if (constants.length) {
+    return constants.map((item) => ({ value: item.const, label: item.title ?? String(item.const) }))
   }
 
-  return null
+  // An enum, or alternatives that are all enums: a schema can add the blank choice and the null
+  // choice that way.
+  const choices = alternatives.map((item) => deref(doc, item) || {})
+  const closed = choices.every((item) => Array.isArray(item.enum) || item.type === "null")
+  const parts = [property, ...(property.allOf || []).map((item) => deref(doc, item) || {})]
+  if (closed) {
+    parts.push(...choices)
+  }
+  const enums = parts.filter((part) => Array.isArray(part.enum))
+  if (!enums.length) {
+    return null
+  }
+
+  const labels = describedLabels(parts.map((part) => part.description || "").join("\n"))
+  const values = [...new Set(enums.flatMap((part) => part.enum))].filter((value) => value !== null)
+
+  // The blank choice has no label: it shows as an empty choice.
+  return values.map((value) => ({ value, label: labels.get(String(value)) ?? String(value) }))
 }
 
 /** @returns {SchemaField} */
@@ -241,12 +264,12 @@ function schemaField(doc, name, rawProperty, required) {
   if (required.includes(name)) field.required = true
   if ("default" in property) field.default = property.default
 
-  const options = fieldOptions(property)
+  const options = fieldOptions(doc, property)
   if (options) field.options = options
 
   // A list of options, such as a multiple choice.
   if (field.type === "array" && !options) {
-    const itemOptions = fieldOptions(deref(doc, property.items) || {})
+    const itemOptions = fieldOptions(doc, deref(doc, property.items) || {})
     if (itemOptions) {
       field.options = itemOptions
       field.multiple = true
@@ -351,8 +374,15 @@ export function describeOpenAPI(doc, src) {
     pkField = memberParam
   }
 
+  // The title of a document for one resource names that resource. A document for a whole API
+  // names the API, so the last part of the path is the better name.
+  const own = Object.keys(doc.paths).every(
+    (key) => key.replace(/\/+$/, "") === found.base || key.startsWith(`${found.base}/`),
+  )
+  const title = own ? doc.info?.title : humanize(found.base.split("/").at(-1))
+
   return {
-    title: doc.info?.title || null,
+    title: title || null,
     pkField,
     hasMember: Boolean(member),
     fields,
@@ -407,7 +437,7 @@ function extraActions(doc, base, memberKey) {
       if (item[method]) {
         actions.push({
           name,
-          label: item[method].summary || name,
+          label: item[method].summary || humanize(name),
           method: method.toUpperCase(),
           member: match.member,
         })

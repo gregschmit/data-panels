@@ -29,7 +29,8 @@ test("reads what Django REST Framework says about itself", async () => {
 
   assert.deepEqual(methods(), ["OPTIONS", "GET"])
   assert.equal(sent(), "GET /api/drf/users/")
-  assert.equal(text(panel.querySelector(".dp-title")), "User")
+  assert.equal(text(panel.querySelector(".dp-title")), "Users")
+  assert.equal(panel.resource.recordTitle, "User")
   assert.deepEqual([...panel.querySelectorAll("th")].map(text).slice(0, 4), [
     "ID",
     "Login",
@@ -78,16 +79,16 @@ test("works with Django REST Framework from the configuration only", async () =>
 
   assert.deepEqual(methods(), ["GET"], "no question to the API")
   assert.deepEqual([...panel.querySelectorAll("th")].map(text), [
-    "id",
+    "ID",
     "Login",
-    "age",
-    "status",
+    "Age",
+    "Status",
     "Actions",
   ])
   assert.equal(panel.resource.fields.age.type, "integer", "the first record gives the types")
   assert.equal(cells(rows(panel)[1])[3], "On")
 
-  await click(panel, panel.querySelector("thead"), "age")
+  await click(panel, panel.querySelector("thead"), "Age")
   assert.equal(sent(), "GET /api/drf/users/?ordering=age")
   await change(panel, panel.querySelector(".dp-search"), "dave")
   assert.equal(sent(), "GET /api/drf/users/?ordering=age&search=dave")
@@ -102,7 +103,7 @@ test("goes on without a schema when the API does not describe itself", async () 
 
   assert.deepEqual(methods(), ["OPTIONS", "GET"])
   assert.equal(rows(panel).length, 8)
-  assert.equal(text(panel.querySelector(".dp-title")), "Records")
+  assert.equal(text(panel.querySelector(".dp-title")), "Users", "from the URL")
   assert.equal(panel.resource.fields.created_at.type, "datetime")
 })
 
@@ -213,8 +214,8 @@ test("works with an API that has other names for everything", async () => {
   assert.equal(count(panel), "5 of 57 Total")
   assert.equal(text(panel.querySelector("[aria-current=page]")), "1")
 
-  await click(panel, panel.querySelector("thead"), "age")
-  await click(panel, panel.querySelector("thead"), "age")
+  await click(panel, panel.querySelector("thead"), "Age")
+  await click(panel, panel.querySelector("thead"), "Age")
   assert.equal(sent(), "GET /api/generic/users?sort=age&dir=desc&per_page=5")
   assert.equal(cells(rows(panel)[0])[3], "69")
 

@@ -1,6 +1,6 @@
 // Sorting, searching, filtering, paging, and reading a list response.
 
-import { formatValue, optionIndex } from "./format.js"
+import { formatValue, isBlank, optionIndex } from "./format.js"
 
 /** @typedef {import("./resource.js").Field} Field */
 
@@ -62,10 +62,6 @@ export function cycleSort(keys, field) {
  *   field name.
  * @property {number|null} [seenPageSize]  The size of a full page in an earlier response.
  */
-
-function isBlank(value) {
-  return value === null || value === undefined || value === ""
-}
 
 /**
  * The value that a filter input stands for. The input of a field with options holds the index

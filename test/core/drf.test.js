@@ -40,7 +40,8 @@ const metadata = {
 test("describes a resource from the metadata of Django REST Framework", () => {
   const schema = describeDRF(metadata)
 
-  assert.equal(schema.title, "User")
+  assert.equal(schema.title, null, "the URL names a list better")
+  assert.equal(schema.recordTitle, "User")
   assert.equal(schema.can.create, true)
   assert.deepEqual(schema.fields.id, { type: "integer", label: "ID", readonly: true })
   assert.deepEqual(schema.fields.login, { type: "string", label: "Login", required: true })

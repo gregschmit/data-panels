@@ -2,7 +2,7 @@
 
 import { html, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { icon } from "./icons.js"
-import { booleanText, formatValue, summarize } from "../core/format.js"
+import { booleanText, formatValue, isBlank, summarize } from "../core/format.js"
 import { toInput } from "../core/form.js"
 
 /** @typedef {import("../core/resource.js").Field} Field */
@@ -13,10 +13,6 @@ const LIST_LIMIT = 3
 
 function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
-}
-
-function isBlank(value) {
-  return value === null || value === undefined || value === ""
 }
 
 /**
@@ -397,8 +393,10 @@ function renderControl(panel, field, id, value, invalid, record, options) {
   }
 
   if (field.options) {
+    // A blank choice among the options is the way to clear the field.
+    const blank = field.options.some((option) => isBlank(option.value))
     return html`<select class="dp-control" id=${id} name=${field.name} ${extra}>
-      <option value=""></option>
+      ${blank ? nothing : html`<option value=""></option>`}
       ${field.options.map(
         (option, i) =>
           html`<option value=${i} ?selected=${String(i) === value}>${option.label}</option>`,
@@ -608,7 +606,10 @@ export function renderFilter(field, id, raw, onChange) {
 
   let choices = null
   if (field.options) {
-    choices = field.options.map((option, i) => ({ value: String(i), label: option.label }))
+    choices = field.options
+      .map((option, i) => ({ value: String(i), label: option.label }))
+      // A choice with no name is the blank of the form: "Any" would sit beside an empty line.
+      .filter((choice) => choice.label !== "")
   } else if (field.type === "boolean") {
     choices = [
       { value: "true", label: booleanText(field, true) },

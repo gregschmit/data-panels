@@ -89,7 +89,9 @@ test("infers the fields from a record when nothing names them", () => {
     Object.values(resource.fields).map((field) => field.type),
     ["integer", "string", "boolean", "number", "date", "datetime", "array", "object"],
   )
-  assert.equal(resource.title, "Records")
+  assert.equal(resource.title, "Users", "from the URL")
+  assert.equal(resource.recordTitle, "Record")
+  assert.equal(buildResource(mergeConfig({ src: "/" })).title, "Records")
 })
 
 test("adds a field that only a list names", () => {
@@ -97,7 +99,7 @@ test("adds a field that only a list names", () => {
     mergeConfig({ src: "/a", fields: ["id"], createFields: [{ Login: ["login"] }] }),
   )
 
-  assert.equal(resource.fields.login.label, "login")
+  assert.equal(resource.fields.login.label, "Login")
 })
 
 test("builds the URLs in the style of `src`", () => {

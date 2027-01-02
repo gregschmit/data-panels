@@ -313,3 +313,54 @@ test("reads the declared query parameters, and a list of options", () => {
     { value: "tue", label: "tue" },
   ])
 })
+
+test("reads the choices that drf-spectacular describes", () => {
+  const description = "* `online` - Online\n* `offline` - Off line"
+  const doc = document(
+    {
+      "/api/users/": { get: ok("User") },
+      "/api/users/{id}/": { get: ok("User") },
+      "/api/users/{id}/set_password/": { post: ok("User") },
+      "/api/teams/": { get: ok("User") },
+    },
+    {
+      User: {
+        type: "object",
+        properties: {
+          id: { type: "integer", readOnly: true },
+          status: {
+            oneOf: [
+              { $ref: "#/components/schemas/StatusEnum" },
+              { $ref: "#/components/schemas/BlankEnum" },
+              { $ref: "#/components/schemas/NullEnum" },
+            ],
+          },
+          role: { allOf: [{ $ref: "#/components/schemas/RoleEnum" }], default: "staff" },
+          note: { oneOf: [{ type: "string" }, { type: "integer" }] },
+        },
+      },
+      StatusEnum: { enum: ["online", "offline"], type: "string", description },
+      RoleEnum: { enum: ["staff", "admin"], type: "string" },
+      BlankEnum: { enum: [""] },
+      NullEnum: { enum: [null] },
+    },
+  )
+  doc.info = { title: "The whole API" }
+  const schema = describeOpenAPI(doc, "/api/users/")
+
+  assert.deepEqual(schema.fields.status.options, [
+    { value: "online", label: "Online" },
+    { value: "offline", label: "Off line" },
+    { value: "", label: "" },
+  ])
+  assert.deepEqual(schema.fields.role.options, [
+    { value: "staff", label: "staff" },
+    { value: "admin", label: "admin" },
+  ])
+  assert.equal(schema.fields.note.options, undefined, "not every alternative is a choice")
+  assert.equal(schema.title, "Users", "the title of the document names the API")
+  assert.deepEqual(
+    schema.extraActions.map((action) => action.label),
+    ["Set Password"],
+  )
+})
