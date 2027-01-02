@@ -1197,10 +1197,13 @@ The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Acti
 ## Browsers
 
 The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The icons of
-a narrow panel also need CSS `@scope`. A browser without it shows the words at every width.
+a narrow panel also need CSS `@scope`, which Firefox got later. A browser without it shows the
+words at every width.
 
 The demo was checked in Chrome, in Firefox 162 and in WebKit 27 (the engine of Safari), at the
-width of a desktop and of a phone. The older versions in the list above were not.
+width of a desktop and of a phone. The list, a menu, a form and the dark colors were also
+checked in Chromium 123 and 128, in Firefox 125 and 128, and in the WebKit builds of that time
+(17.4 and 18.0). Firefox 123 opens no menu: it has no popover.
 
 ## Another user interface
 

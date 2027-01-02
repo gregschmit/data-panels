@@ -25,8 +25,9 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Release
 
-- [ ] Test by hand in Safari on a Mac and on an iPhone. The demo was driven in Chrome, in
-      Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
+- [ ] Test by hand in Safari on a Mac and on an iPhone, also in Safari 17.5, the oldest that
+      the README names. The demo was driven in Chrome, in Firefox and in WebKit (the engine of
+      Safari) on a desktop, not in Safari itself.
 
 ## Features
 
@@ -51,5 +52,3 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
 - [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.
-- [ ] Decide the oldest browsers to support, and test them. The panel uses `light-dark()`,
-      popovers and `@scope`. Only the newest version of each browser was checked.
