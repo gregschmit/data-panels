@@ -1,5 +1,5 @@
 import { LitElement, guard, html, keyed, live, nothing, repeat, styleMap } from "../lit.js"
-import { request } from "../core/http.js"
+import { reasonOf, request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
 import {
@@ -882,7 +882,7 @@ export class DataPanel extends LitElement {
     const method = (options.method || "GET").toUpperCase()
     // An option of the page failed: no request goes, and each caller shows the reason.
     const failed = (error) =>
-      Promise.resolve({ ok: false, status: 0, data: null, error: error?.message || String(error) })
+      Promise.resolve({ ok: false, status: 0, data: null, error: reasonOf(error) })
 
     let target
     let own
@@ -1018,7 +1018,7 @@ export class DataPanel extends LitElement {
       list = await this._loadList(resource, state, stale)
     } catch (error) {
       // The load must end, whatever went wrong: the spinner and the export wait for it.
-      list = { error: error?.message || String(error) }
+      list = { error: reasonOf(error) }
     }
     if (stale()) {
       return
@@ -1502,7 +1502,7 @@ export class DataPanel extends LitElement {
       query = listQuery(resource, state)
     } catch (error) {
       // The `sortParam` option can be a function of the page.
-      return { error: error?.message || String(error) }
+      return { error: reasonOf(error) }
     }
 
     if (resource.clientSide) {
@@ -1616,7 +1616,7 @@ export class DataPanel extends LitElement {
       try {
         query = queryOf(number, received, cursor)
       } catch (error) {
-        return { error: error?.message || String(error) }
+        return { error: reasonOf(error) }
       }
       const result = await this._request(url, { query })
       if (stale()) {
@@ -1651,7 +1651,7 @@ export class DataPanel extends LitElement {
           next = nextCursor(result.data, cursorParam, resource.pagination.keys.next)
         } catch (error) {
           // The key of the cursor can be a function of the page.
-          return { error: error?.message || String(error) }
+          return { error: reasonOf(error) }
         }
       }
 
@@ -1808,7 +1808,7 @@ export class DataPanel extends LitElement {
     } catch (error) {
       // An option of the page, such as `headers`, can be a function that fails.
       if (!stale()) {
-        this._alert = { type: "error", message: error?.message || String(error) }
+        this._alert = { type: "error", message: reasonOf(error) }
       }
     } finally {
       // A new setup, or the panel after it came back, can have an export of its own by now.
@@ -2831,7 +2831,7 @@ export class DataPanel extends LitElement {
       const names = this._resource.partNames
       return { body: await encodeUploads(body, fields, record, subformsOf(fields, null), names) }
     } catch (error) {
-      return { error: String(error?.message || error) }
+      return { error: reasonOf(error) }
     }
   }
 
@@ -3201,7 +3201,7 @@ export class DataPanel extends LitElement {
         yes = await custom(message, { action, records, panel: this })
       } catch (error) {
         if (current()) {
-          this._alert = { type: "error", message: error?.message || String(error) }
+          this._alert = { type: "error", message: reasonOf(error) }
         }
       }
     } else {
@@ -3395,7 +3395,7 @@ export class DataPanel extends LitElement {
       body = endpoint.body ? endpoint.body(keys, records) : keys
     } catch (error) {
       // The `body` function of the page failed. No request went, so the list is as it was.
-      this._alert = { type: "error", message: error?.message || String(error) }
+      this._alert = { type: "error", message: reasonOf(error) }
       this._busy = false
       return
     }
@@ -3527,7 +3527,7 @@ export class DataPanel extends LitElement {
       } catch (error) {
         if (setupId === this._setupId) {
           this._busy = false
-          this._alert = { type: "error", message: error?.message || String(error) }
+          this._alert = { type: "error", message: reasonOf(error) }
         }
         return
       }

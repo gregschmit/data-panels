@@ -60,6 +60,15 @@ function messageFrom(data) {
 }
 
 /**
+ * What went wrong, in words. A function can throw a value that is not an error.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+export const reasonOf = (error) =>
+  /** @type {{message?: string}|null|undefined} */ (error)?.message || String(error)
+
+/**
  * Do an HTTP request with a JSON body and a JSON response.
  *
  * @param {string} url
@@ -88,7 +97,7 @@ export async function request(url, options = {}) {
     })
     text = await response.text()
   } catch (error) {
-    const message = phrase(options.words, "Request failed ({error})", { error: error.message })
+    const message = phrase(options.words, "Request failed ({error})", { error: reasonOf(error) })
     return { ok: false, status: 0, data: null, error: message }
   }
 
