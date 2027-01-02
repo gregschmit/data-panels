@@ -456,10 +456,17 @@ const CSS = `
     padding: 0;
     list-style: none;
   }
+  /* Each box and each button has room of its own, large enough for a pointer. */
   data-panel .dp-column-list li {
     display: flex;
     align-items: center;
-    gap: 0.2em;
+    gap: 0.3em;
+    min-height: max(2em, 28px);
+  }
+  data-panel .dp-column-list .dp-btn {
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
   }
   data-panel .dp-column-list label {
     display: flex;
