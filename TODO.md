@@ -9,9 +9,7 @@ m8r is a Loco (Rust) application. Its API gives a plain JSON array for a list, t
 for an update, and answers a refused request with `{ "error", "description" }`. It keeps its
 scripts in `assets/static/vendor`. The panel works with all of that today.
 
-- [ ] Publish a release with the current features (see "Release" below). Version 0.0.1 on npm
-      only holds the name.
-- [ ] Put the package in m8r: copy `src/` of the release to
+- [ ] Put the package in m8r: copy `src/` of the release (version 0.1.0 on npm) to
       `assets/static/vendor/data-panels/`, and load `index.js` with
       `<script type="module">`. No build step and no other file is necessary.
 - [ ] Write the configuration of each panel. m8r has no `OPTIONS` description, so set
@@ -27,8 +25,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Release
 
-- [ ] Release version 0.1.0: the steps are at the end of the README. `CHANGELOG.md` has the
-      notes. CI does not publish.
 - [ ] Test by hand in Safari on a Mac and on an iPhone. The demo was driven in Chrome, in
       Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
 
