@@ -40,8 +40,12 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       nothing defined, the row does not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
-- [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
-      the panel must clean it before it shows it.
+- [ ] Rich text (`x-rrf-rich_text` of Rails REST Framework, and Markdown). The panel brings
+      a simple editor of its own, with no dependency: it shows and edits Markdown. A hook lets
+      the page mount an editor of its own. For an editor that the page already loads (Trix,
+      Lexxy, TinyMCE, CodeMirror, Quill, Lexical), the panel has an adapter that is easy to
+      turn on. Rails moves from Trix to Lexxy. A page of the demo shows the editors. HTML from
+      the API is cleaned before the panel shows it.
 - [ ] A preview of an image, in the detail view and beside the file input.
 - [ ] A file input in a subform for a write of parts (`upload: "multipart"`). Today a subform
       has a file input only when the file goes as a value of JSON.
