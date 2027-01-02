@@ -8,6 +8,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator"
 // Load the mock API before the DOM emulator replaces `Request` and `Response`.
 import { createMockApi } from "../../dev/mock-api.js"
 import { syncSelects, userActions, wait } from "./dom.js"
+import { nativeForm } from "./native.js"
 
 export * from "./dom.js"
 
@@ -23,7 +24,8 @@ export const { html, defaults } = await import("../../src/index.js")
  * The server side of a test.
  *
  * @property {ReturnType<typeof createMockApi>} api  Set this before `mount` to change the data.
- * @property {Array<{method: string, path: string, origin: string, headers: object, body: *}>} calls
+ * @property {Array<{method: string, path: string, origin: string, headers: object, body: *,
+ *   form?: Array}>} calls  `form` has the parts of a write that is a form, not JSON.
  * @property {((call: object) => Promise<void>|void)|null} gate  Called before each answer. A test
  *   can return a promise to hold a response back.
  */
@@ -33,15 +35,28 @@ let pending = 0
 
 // Send the panel's requests to the mock API, and keep a record of them.
 export async function fetch(url, init) {
-  const request = new NativeRequest(new URL(url, "http://localhost:8080/").href, init)
-  const { origin, pathname, search } = new URL(request.url)
-  const call = { method: request.method, path: pathname + search, origin, headers: init.headers }
-  call.body = init.body ? JSON.parse(init.body) : null
+  const { href, origin, pathname, search } = new URL(url, "http://localhost:8080/")
+  const method = (init.method ?? "GET").toUpperCase()
+  const call = { method, path: pathname + search, origin, headers: init.headers }
+  const form = typeof init.body === "object" && init.body !== null
+  call.body = init.body && !form ? JSON.parse(init.body) : null
   mock.calls.push(call)
 
   pending++
   try {
+    let { body } = init
+    if (form) {
+      const { data, parts } = await nativeForm(init.body)
+      body = data
+      call.form = parts
+    }
     await mock.gate?.(call)
+    const request = new NativeRequest(href, { ...init, body })
+    if (form) {
+      // Node reads the parts of a form into the `File` class of the page, and then refuses
+      // them. The API gets the form as it came.
+      request.formData = async () => body
+    }
     return await mock.api.handle(request)
   } finally {
     pending--

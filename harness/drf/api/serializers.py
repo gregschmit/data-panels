@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Email, Team, User
+from .models import Document, Email, Team, User
 
 
 class TeamSerializer(serializers.ModelSerializer):
@@ -78,6 +78,12 @@ class NestedUserSerializer(serializers.ModelSerializer):
                 user.emails.filter(id=key).update(**values)
                 kept.append(key)
         user.emails.exclude(id__in=kept).delete()
+
+
+class DocumentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Document
+        fields = ["id", "title", "file"]
 
 
 class AccountSerializer(serializers.ModelSerializer):

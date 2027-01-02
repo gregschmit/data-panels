@@ -15,9 +15,11 @@ import {
   calls,
   cells,
   change,
+  choose,
   click,
   column,
   count,
+  download,
   fill,
   header,
   last,
@@ -435,6 +437,80 @@ test("gives a subform to a has-one that the API takes only as nested attributes"
   await submit(panel, form)
   assert.equal(last("PATCH").status, 200)
   assert.equal(await bio(), null)
+})
+
+test("shows, adds and removes the files that Active Storage keeps", async () => {
+  const file = (content, name) => new File([content], name, { type: "text/plain" })
+  const base64 = (content) => Buffer.from(content).toString("base64")
+  const row = (panel, title) => rows(panel).findIndex((item) => cells(item).includes(title))
+  const names = (panel, title) => [
+    value(panel, row(panel, title), "File"),
+    value(panel, row(panel, title), "Pages"),
+  ]
+  const panel = await mount("/api/documents")
+
+  // The description of the API says which fields hold a file, and that one of them holds many.
+  const { file: one, pages } = panel.resource.fields
+  assert.deepEqual([one.type, one.multiple, one.upload], ["file", false, "rrf"])
+  assert.deepEqual([pages.type, pages.multiple, pages.upload], ["file", true, "rrf"])
+  assert.deepEqual(names(panel, "Manual"), ["manual.txt", "one.txt, two.txt"])
+  assert.deepEqual(names(panel, "Empty"), ["", ""])
+  const link = rows(panel)[row(panel, "Manual")].querySelector("a.dp-file")
+  assert.deepEqual(await download(link.href), { status: 200, text: "The manual.\n" })
+
+  await click(panel, header(panel), "New")
+  let form = panel.querySelector(".dp-new form")
+  fill(form, "title", "Report")
+  choose(form, "file", file("The report.", "report.txt"))
+  choose(form, "pages", file("First.", "first.txt"), file("Second.", "second.txt"))
+  await submit(panel, form)
+  assert.equal(last("POST").status, 201)
+  assert.deepEqual(last("POST").body.file, {
+    io: base64("The report."),
+    content_type: "text/plain",
+    filename: "report.txt",
+  })
+  assert.deepEqual(names(panel, "Report"), ["report.txt", "first.txt, second.txt"])
+  const { id } = JSON.parse(last("POST").answer)
+  let made = await api(`/api/documents/${id}`)
+  assert.deepEqual(await download(made.pages[1].url), { status: 200, text: "Second." })
+
+  // The first page goes, the second stays by its key, and a third is new.
+  await click(panel, rows(panel)[row(panel, "Report")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  form.querySelector('[data-dp-files="pages"] [data-dp-remove="0"]').checked = true
+  choose(form, "pages", file("Third.", "third.txt"))
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 200)
+  assert.deepEqual(last("PATCH").body, {
+    pages: [
+      made.pages[1].signed_id,
+      { io: base64("Third."), content_type: "text/plain", filename: "third.txt" },
+    ],
+  })
+  assert.deepEqual(names(panel, "Report"), ["report.txt", "second.txt, third.txt"])
+
+  // Another file takes the place of the one file. Then the file goes.
+  await click(panel, rows(panel)[row(panel, "Report")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  choose(form, "file", file("Again.", "again.txt"))
+  await submit(panel, form)
+  assert.deepEqual(names(panel, "Report"), ["again.txt", "second.txt, third.txt"])
+
+  await click(panel, rows(panel)[row(panel, "Report")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  form.querySelector('[data-dp-files="file"] [data-dp-remove="0"]').checked = true
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { file: null })
+  assert.deepEqual(names(panel, "Report"), ["", "second.txt, third.txt"])
+
+  made = await api(`/api/documents/${id}`)
+  assert.equal(made.file, null)
+  assert.deepEqual(
+    made.pages.map((page) => page.filename),
+    ["second.txt", "third.txt"],
+  )
+  assert.deepEqual(await download(made.pages[1].url), { status: 200, text: "Third." })
 })
 
 test("shows and edits a resource that is one record", async () => {

@@ -14,7 +14,7 @@ import { phrase } from "./words.js"
  * @typedef {object} RequestOptions
  * @property {string} [method]
  * @property {Record<string, *>|Array<[string, *]>} [query]  Blank values are left out.
- * @property {*} [body]  Sent as JSON.
+ * @property {*} [body]  Sent as JSON. A `FormData` goes as it is, for a write with a file.
  * @property {Record<string, string>} [headers]
  * @property {typeof fetch} [fetch]
  * @property {AbortSignal} [signal]
@@ -70,6 +70,8 @@ export async function request(url, options = {}) {
   const { method = "GET", query, body, headers, signal } = options
   const doFetch = options.fetch || globalThis.fetch
   const hasBody = body !== undefined && body !== null
+  // The browser writes the type of a form itself, with the mark between its parts.
+  const form = typeof FormData !== "undefined" && body instanceof FormData
 
   let response
   let text
@@ -78,10 +80,10 @@ export async function request(url, options = {}) {
       method,
       headers: {
         Accept: "application/json",
-        ...(hasBody ? { "Content-Type": "application/json" } : {}),
+        ...(hasBody && !form ? { "Content-Type": "application/json" } : {}),
         ...headers,
       },
-      body: hasBody ? JSON.stringify(body) : undefined,
+      body: hasBody && !form ? JSON.stringify(body) : (body ?? undefined),
       signal,
     })
     text = await response.text()

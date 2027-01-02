@@ -102,6 +102,13 @@
       </p>
       <data-panel id="subform" src="/api/users"></data-panel>
 
+      <h2>Files</h2>
+      <p>
+        A document has one file, and a list of files. The API says so, and the form gets an input
+        for each. The demo keeps a file of 1 MB at most, and only in its memory.
+      </p>
+      <data-panel src="/api/documents"></data-panel>
+
       <h2>Singular resource</h2>
       <data-panel src="/api/account" config='{"inlineEdit": true}'></data-panel>
 
@@ -175,6 +182,22 @@
           const mine = target.origin === location.origin && target.pathname.startsWith("/api/")
           return (mine && (await api.handle(new Request(target, init)))) || fetch(url, init)
         }
+        // No server answers the link of a file, so the page gives the file.
+        document.addEventListener("click", async (event) => {
+          const link = event.target.closest?.("a.dp-file")
+          const target = link && new URL(link.href)
+          if (target?.origin !== location.origin || !target.pathname.startsWith("/api/files/")) {
+            return
+          }
+
+          event.preventDefault()
+          const response = await api.handle(new Request(target))
+          const save = document.createElement("a")
+          save.href = URL.createObjectURL(await response.blob())
+          save.download = link.textContent.trim()
+          save.click()
+          setTimeout(() => URL.revokeObjectURL(save.href), 1000)
+        })
         // No server says that a record changed, so the page does.
         const users = document.querySelector("#users")
         document.addEventListener("dp-change", (event) => {

@@ -17,6 +17,8 @@ const TYPES = {
   list: "array",
   "multiple choice": "array",
   "nested object": "object",
+  "file upload": "file",
+  "image upload": "file",
 }
 
 export function isDRFMetadata(doc) {
@@ -32,6 +34,9 @@ function metadataField(info) {
   // A phone shows the keyboard for an address.
   if (info.type === "email" || info.type === "url") {
     field.inputOptions = { ...INPUT_OPTIONS[info.type] }
+  }
+  if (info.type === "image upload") {
+    field.inputOptions = { accept: "image/*" }
   }
   if (info.label) field.label = info.label
   if (info.read_only) field.readonly = true

@@ -2,7 +2,7 @@
 
 import { html, live, nothing, ref, repeat } from "../vendor/lit-all.min.js"
 import { icon } from "./icons.js"
-import { booleanText, formatValue, isBlank, summarize } from "../core/format.js"
+import { booleanText, fileRefs, formatValue, isBlank, linkUrl, summarize } from "../core/format.js"
 import { joinRange, splitRange } from "../core/list.js"
 import { phrase } from "../core/words.js"
 import { toInput } from "../core/form.js"
@@ -67,6 +67,19 @@ function renderList(panel, field, list, record, detail) {
   return more > 0 ? `${text}${text ? " " : ""}${panel._t("andMore", { count: more })}` : text
 }
 
+// A file of a record: a link when the API gives an address for it.
+function renderFile(file) {
+  const url = linkUrl(file.url)
+
+  return url
+    ? html`<a class="dp-file" href=${url} target="_blank" rel="noopener">${file.name}</a>`
+    : html`<span class="dp-file">${file.name}</span>`
+}
+
+function renderFiles(value) {
+  return fileRefs(value).map((file, i) => html`${i ? ", " : nothing}${renderFile(file)}`)
+}
+
 /**
  * The content of a field in the table, or in the detail view. A renderer can return text, a
  * template or a DOM node. Text is never read as HTML.
@@ -102,6 +115,9 @@ export function renderValue(panel, resource, field, record, detail = false) {
   }
   if (detail && field.type === "json" && value !== null && value !== undefined) {
     return html`<pre>${JSON.stringify(value, null, 2)}</pre>`
+  }
+  if (field.type === "file") {
+    return renderFiles(value)
   }
 
   return formatValue(field, value, resource)
@@ -409,6 +425,49 @@ function renderPicker(panel, field, id, value, extra, record) {
   </div>`
 }
 
+// The input of a file. The files that the record has show above it, each with a box that
+// takes the file away.
+function renderFileInput(panel, field, id, record, extra) {
+  const old = fileRefs(record?.[field.name])
+  // A list can lose one of its files only when the write can name the files that stay.
+  const removable = field.multiple ? old.every((file) => file.id !== null) : !field.required
+
+  return html`<div class="dp-files" data-dp-files=${field.name}>
+    ${
+      old.length
+        ? html`<ul class="dp-files-old">
+            ${old.map(
+              (file, i) =>
+                html`<li>
+                  ${renderFile(file)}
+                  ${
+                    removable
+                      ? html`<label>
+                          <input
+                            type="checkbox"
+                            data-dp-remove=${i}
+                            aria-label=${panel._t("removeRecord", { record: file.name })}
+                          />
+                          <span>${panel._t("remove")}</span>
+                        </label>`
+                      : nothing
+                  }
+                </li>`,
+            )}
+          </ul>`
+        : nothing
+    }
+    <input
+      type="file"
+      class="dp-control"
+      id=${id}
+      name=${field.name}
+      ?multiple=${field.multiple}
+      ${extra}
+    />
+  </div>`
+}
+
 function renderControl(panel, field, id, value, invalid, record, options) {
   const { labelled } = options
   if (field.association?.input === "form") {
@@ -467,6 +526,8 @@ function renderControl(panel, field, id, value, invalid, record, options) {
   }
 
   switch (field.type) {
+    case "file":
+      return renderFileInput(panel, field, id, record, extra)
     case "boolean":
       return html`<input type="checkbox" id=${id} name=${field.name} ?checked=${value} ${extra} />`
     case "date":

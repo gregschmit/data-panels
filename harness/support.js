@@ -6,6 +6,7 @@ import { afterEach } from "node:test"
 import { GlobalRegistrator } from "@happy-dom/global-registrator"
 
 import { syncSelects, userActions, wait } from "../test/support/dom.js"
+import { nativeForm } from "../test/support/native.js"
 
 export * from "../test/support/dom.js"
 
@@ -28,12 +29,20 @@ let pending = 0
 async function fetch(url, init) {
   const target = new URL(url, origin)
   const call = { method: init.method, path: target.pathname + target.search, status: 0 }
-  call.body = init.body ? JSON.parse(init.body) : null
+  const form = typeof init.body === "object" && init.body !== null
+  call.body = init.body && !form ? JSON.parse(init.body) : null
   calls.push(call)
 
   pending++
   try {
-    const response = await nativeFetch(target, init)
+    let sent = init.body
+    if (form) {
+      // A write with a file: `form` has its parts.
+      const { data, parts } = await nativeForm(init.body)
+      sent = data
+      call.form = parts
+    }
+    const response = await nativeFetch(target, { ...init, body: sent })
     // Read the body here, so that `settle` knows when the answer is complete.
     const body = await response.text()
     call.status = response.status
@@ -70,6 +79,13 @@ export async function api(path, { method = "GET", body } = {}) {
   const data = await response.text()
 
   return data ? JSON.parse(data) : null
+}
+
+/** The content of a file of the application, as text. */
+export async function download(url) {
+  const response = await nativeFetch(new URL(url, origin))
+
+  return { status: response.status, text: await response.text() }
 }
 
 // Wait until the panel has no request in progress and has rendered the result.

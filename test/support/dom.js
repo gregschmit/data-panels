@@ -29,6 +29,14 @@ export function fill(form, name, value) {
   }
 }
 
+/** Choose files in the input of a field, as the user does in the dialog of the browser. */
+export function choose(form, name, ...files) {
+  const control = form.querySelector(`input[type=file][name="${name}"]`)
+  assert.ok(control, `no "${name}" file input`)
+  control.files.length = 0
+  control.files.push(...files)
+}
+
 // A browser selects the option that has the `selected` attribute. The emulator does not.
 export function syncSelects(panel) {
   for (const select of panel.querySelectorAll("select:not([data-synced])")) {

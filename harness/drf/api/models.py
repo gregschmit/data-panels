@@ -46,3 +46,12 @@ class Email(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+# A record with a file, which Django keeps in a folder.
+class Document(models.Model):
+    title = models.CharField(max_length=255)
+    file = models.FileField(upload_to="documents", null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]

@@ -5,7 +5,7 @@ import { humanize, INFLECTIONS } from "./format.js"
 
 /**
  * @typedef {"string"|"text"|"integer"|"number"|"decimal"|"boolean"|"date"|"time"|"datetime"|
- *   "json"|"object"|"array"|"virtual"} FieldType
+ *   "json"|"object"|"array"|"file"|"virtual"} FieldType
  */
 
 /**
@@ -24,7 +24,9 @@ import { humanize, INFLECTIONS } from "./format.js"
  * @property {boolean} [writeOnly]
  * @property {boolean} [required]
  * @property {Option[]} [options]
- * @property {boolean} [multiple]  The value is a list of options.
+ * @property {boolean} [multiple]  The value is a list of options, or of files.
+ * @property {"multipart"|"base64"|"rrf"} [upload]  For a file: how a write takes it (see
+ *   `Field`).
  * @property {*} [default]
  * @property {Record<string, *>} [inputOptions]  Attributes for the form input, such as its type.
  * @property {string[]} [displayFields]  For an association: the sub-fields that identify a record.
@@ -338,6 +340,21 @@ function schemaField(doc, name, rawProperty, required) {
     }
   }
 
+  // A file. Rails REST Framework names the attachments of Active Storage. Other documents say
+  // that the value is bytes.
+  const attachment = property["x-rrf-attachment"]
+  const items = deref(doc, typed.items) || {}
+  if (attachment) {
+    field.type = "file"
+    field.upload = "rrf"
+    if (attachment === "has_many_attached") field.multiple = true
+  } else if (typed.format === "binary" && field.type === "string") {
+    field.type = "file"
+  } else if (field.type === "array" && items.type === "string" && items.format === "binary") {
+    field.type = "file"
+    field.multiple = true
+  }
+
   const displayFields = property["x-rrf-association_fields"]
   if (Array.isArray(displayFields)) field.displayFields = displayFields
 
@@ -524,6 +541,13 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
       const written = schemaField(doc, name, property, required)
       // A field that the API takes but never returns, such as a password.
       fields[name] ??= { ...written, writeOnly: true }
+      // The read gives the URL of a file, and the write takes the file itself: drf-spectacular
+      // says so when it has a schema for each of the two.
+      if (written.type === "file" && fields[name].type !== "file") {
+        const { inputOptions, ...rest } = fields[name]
+        fields[name] = { ...rest, type: "file" }
+        if (written.multiple) fields[name].multiple = true
+      }
       // The form is for the write, so the input is what the write says when the read is silent.
       if (written.inputOptions && fields[name].type === "string" && !fields[name].options) {
         fields[name].inputOptions ??= written.inputOptions

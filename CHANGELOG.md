@@ -18,6 +18,11 @@
 - A column of an association sorts when the schema says that its values are keys.
 - Type declarations for a page in TypeScript: the options (`Config`), the element behind the
   `data-panel` tag, and the details of its events.
+- File inputs: a field of the type `file` shows its files as links, and the form has an input
+  for them, with a box that removes a file of the record. `upload` says how a write carries a
+  file: as a part of a form, as a `data:` URL, as Rails REST Framework takes it for Active
+  Storage, or as what a function of the page gives. The panel knows the attachments of Rails
+  REST Framework, a `binary` format in OpenAPI, and the file fields of Django REST Framework.
 - The panel reads the words that stand beside a `$ref` in OpenAPI 3.1, such as a title or
   `readOnly`.
 - `pinnedFilters: false` pins no filter. The panel failed with it before.

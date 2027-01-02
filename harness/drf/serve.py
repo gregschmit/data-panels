@@ -1,11 +1,13 @@
 # A small Django application with Django REST Framework, for the live tests of data-panels. It
-# has the same records as the Rails harness (`harness/rrf/app.rb`): users, teams and emails.
+# has the same records as the Rails harness (`harness/rrf/app.rb`): users, teams and emails,
+# and documents with a file.
 #
-# The database is a file in `tmp`, made again at each start.
+# The database is a file in `tmp`, made again at each start. So is the folder of the files.
 #
 #   uv run python serve.py [PORT]
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -21,6 +23,7 @@ database = Path(settings.DATABASES["default"]["NAME"])
 database.parent.mkdir(exist_ok=True)
 for path in database.parent.glob(f"{database.name}*"):
     path.unlink()
+shutil.rmtree(settings.MEDIA_ROOT, ignore_errors=True)
 
 django.setup()
 # The app has no migrations: the tables come from the models, so they cannot be out of date.

@@ -74,7 +74,15 @@ import { phrase } from "./words.js"
  * @property {boolean} required
  * @property {boolean} sortable
  * @property {Option[]|null} options  The permitted values, when the field has a fixed set.
- * @property {boolean} multiple  The value is a list of options.
+ * @property {boolean} multiple  The value is a list of options, or of files.
+ * @property {"multipart"|"base64"|"rrf"|((file: File, context: {field: Field,
+ *   record: Record<string, *>|null}) => *)|null} upload  For a file: the form that the API takes
+ *   it in.
+ *   `"multipart"`: a write with a file goes as the parts of a form, not as JSON.
+ *   `"base64"`: the file goes in the JSON as a `data:` URL.
+ *   `"rrf"`: the file goes in the JSON as Rails REST Framework takes it for Active Storage.
+ *   A function gives the value to send for a file, or a promise of it. It can send the file to
+ *   a store first, and give the key that the store answered.
  * @property {*} default  The value that a new record's form starts with.
  * @property {*} serverDefault  The value that the server gives a new record by itself.
  * @property {*} format  Options for the formatter of the field's type.
@@ -109,7 +117,8 @@ import { phrase } from "./words.js"
  * @property {string} [label]  The column heading and the input label.
  * @property {FieldType} [type]
  * @property {Option[]} [options]  The permitted values: `[{ value, label }]`.
- * @property {boolean} [multiple]  The value is a list of options.
+ * @property {boolean} [multiple]  The value is a list of options, or of files.
+ * @property {Field["upload"]} [upload]  For a file: the form that the API takes it in.
  * @property {Record<string, *>} [format]  `Intl` options for a number, a date or a time. For a
  *   boolean: `{ style, true, false, null }`.
  * @property {boolean} [readonly]  Not in the forms.
@@ -852,7 +861,9 @@ export function buildResource(config, schema = null, sample = null) {
     const computed = type === "virtual"
     const nested = type === "object" || type === "array"
     const options = fromConfig.options ?? fromSchema.options ?? null
-    const multiple = Boolean(options) && (fromConfig.multiple ?? fromSchema.multiple ?? false)
+    const file = type === "file"
+    const multiple =
+      (Boolean(options) || file) && (fromConfig.multiple ?? fromSchema.multiple ?? false)
     const association = buildAssociation(
       name,
       type,
@@ -886,9 +897,10 @@ export function buildResource(config, schema = null, sample = null) {
         (fromConfig.readonly ?? (name === pkField || (fromSchema.readonly ?? !editable))),
       writeOnly: fromConfig.writeOnly ?? fromSchema.writeOnly ?? false,
       required: fromConfig.required ?? fromSchema.required ?? false,
-      sortable: computed ? false : (fromConfig.sortable ?? (byValue ? canSort : false)),
+      sortable: computed ? false : (fromConfig.sortable ?? (byValue && !file ? canSort : false)),
       options,
       multiple,
+      upload: file ? (fromConfig.upload ?? fromSchema.upload ?? "multipart") : null,
       default: fromConfig.default ?? fromSchema.default,
       serverDefault: fromSchema.default,
       format: fromConfig.format ?? null,

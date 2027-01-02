@@ -12,7 +12,8 @@ need Ruby or Python on the machine.
 Each command starts the application, waits until it answers, runs the tests in `tests/`, and
 stops the application. The first run installs the gems or the Python packages. Each start makes
 the database again with the same records: 57 users, 4 teams and 2 emails for each user, the same
-as the mock API.
+as the mock API, and 2 documents, of which one has files. Rails keeps the files with Active
+Storage, and Django in a `FileField`.
 
 To look at an application in a browser, or to try requests by hand, start it alone:
 

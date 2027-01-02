@@ -106,6 +106,17 @@ const SCHEMAS = {
       name: { title: "Name", type: "string", default: "" },
     },
   },
+  Document: {
+    type: "object",
+    required: ["id", "title"],
+    properties: {
+      id: { title: "ID", type: "integer", readOnly: true },
+      title: { title: "Title", type: "string", default: "" },
+      // As Rails REST Framework describes the attachments of Active Storage.
+      file: { title: "File", type: "string", "x-rrf-attachment": "has_one_attached" },
+      pages: { title: "Pages", type: "string", "x-rrf-attachment": "has_many_attached" },
+    },
+  },
   Email: {
     type: "object",
     required: ["id", "email"],
@@ -315,12 +326,22 @@ const rrfInvalid = (errors) =>
 const drfInvalid = (errors) => json(errors, 400)
 const notFound = () => json({ message: "Not found.", detail: "Not found." }, 404)
 
+// The most bytes that the API keeps of one file: the files stay in the memory.
+const FILE_LIMIT = 1024 * 1024
+
+const bytesOf = (text) => new TextEncoder().encode(text)
+
+function fromBase64(text) {
+  return Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
+}
+
 /**
  * @param {{users?: number, bulk?: boolean}} [options]  How many users to start with, and whether
  *   the description of the users says that the list deletes many of them in one request (the
  *   `bulk` option of Rails REST Framework). The list does it with and without these words.
  * @returns {{handle: (request: Request) => Promise<Response|null>, users: object[],
- *   teams: object[], emails: object[], account: object}}
+ *   teams: object[], emails: object[], account: object, documents: object[],
+ *   files: Map<string, {filename: string, type: string, bytes: Uint8Array}>}}
  */
 export function createMockApi({ users: count = 57, bulk = false } = {}) {
   const { users, teams, emails } = seed(count)
@@ -368,6 +389,164 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     }
 
     return errors
+  }
+
+  // The files of the documents, by the key that the API knows each of them by. Rails REST
+  // Framework gives a file of Active Storage in the same form, and takes it in the same forms.
+  const files = new Map()
+  let nextFile = 1
+  function keepFile(filename, type, bytes) {
+    const key = `file-${nextFile++}`
+    files.set(key, { filename, type, bytes })
+
+    return key
+  }
+  const text = (filename, content) => keepFile(filename, "text/plain", bytesOf(content))
+  const documents = [
+    {
+      id: 1,
+      title: "Manual",
+      file: text("manual.txt", "The manual.\n"),
+      pages: [text("one.txt", "Page one.\n"), text("two.txt", "Page two.\n")],
+    },
+    { id: 2, title: "Empty", file: null, pages: [] },
+  ]
+  let nextDocument = documents.length + 1
+
+  function fileOut(key) {
+    const { filename } = files.get(key)
+
+    return { filename, signed_id: key, url: `/api/files/${key}/${encodeURIComponent(filename)}` }
+  }
+  const documentOut = ({ file, pages, ...rest }) => ({
+    ...rest,
+    file: file ? fileOut(file) : null,
+    pages: pages.map(fileOut),
+  })
+
+  // The key of the file that a write gives: the key of a file that the API has, the content in
+  // base64 with a name, a `data:` URL, or a part of a form. Undefined for anything else.
+  async function takeFile(value) {
+    if (typeof value === "string") {
+      const data = /^data:([^;,]*);base64,(.*)$/s.exec(value)
+      if (data) {
+        return keepFile("file", data[1] || "application/octet-stream", fromBase64(data[2]))
+      }
+
+      return files.has(value) ? value : undefined
+    }
+    if (typeof value?.arrayBuffer === "function") {
+      const bytes = new Uint8Array(await value.arrayBuffer())
+
+      return keepFile(value.name || "file", value.type || "application/octet-stream", bytes)
+    }
+    if (value && typeof value.io === "string") {
+      const type = value.content_type || "application/octet-stream"
+
+      return keepFile(value.filename || "file", type, fromBase64(value.io))
+    }
+
+    return undefined
+  }
+
+  // The body of a write of a document: JSON, or the parts of a form.
+  async function documentBody(request) {
+    if (!(request.headers.get("content-type") || "").startsWith("multipart/form-data")) {
+      return request.json()
+    }
+
+    const form = await request.formData()
+    const body = {}
+    for (const key of new Set(form.keys())) {
+      const values = form.getAll(key)
+      body[key] = key === "pages" ? values.filter((value) => value !== "") : values[0]
+    }
+    // A form has no null: a blank part stands for it.
+    if (body.file === "") body.file = null
+
+    return body
+  }
+
+  async function saveDocument(document, body) {
+    const errors = {}
+    const next = { ...document }
+    if ("title" in body || !document.id) {
+      next.title = String(body.title ?? "")
+      if (!next.title) errors.title = ["can't be blank"]
+    }
+    if ("file" in body) {
+      next.file = body.file === null ? null : await takeFile(body.file)
+      if (next.file === undefined) errors.file = ["is not a file"]
+    }
+    if ("pages" in body) {
+      const list = Array.isArray(body.pages) ? body.pages : [body.pages]
+      next.pages = await Promise.all(list.map(takeFile))
+      if (next.pages.includes(undefined)) errors.pages = ["is not a list of files"]
+    }
+    for (const name of ["file", "pages"]) {
+      const large = []
+        .concat(next[name] ?? [])
+        .some((key) => files.get(key)?.bytes.length > FILE_LIMIT)
+      if (large) errors[name] = ["is too large (the demo takes 1 MB)"]
+    }
+
+    return Object.keys(errors).length ? { errors } : { document: next }
+  }
+
+  async function documentsApi(request, url, rest) {
+    const { method } = request
+    const [id] = rest
+    if (!id && method === "GET") {
+      const list = query(documents, url.searchParams, { searchFields: ["title"] })
+      return json(rrfPage(list.map(documentOut), url.searchParams))
+    }
+    if (!id && method === "POST") {
+      const saved = await saveDocument({ file: null, pages: [] }, await documentBody(request))
+      if (saved.errors) {
+        return rrfInvalid(saved.errors)
+      }
+      const document = { id: nextDocument++, ...saved.document }
+      documents.push(document)
+      return json(documentOut(document), 201)
+    }
+
+    const document = documents.find((item) => item.id === Number(id))
+    if (!document) {
+      return notFound()
+    }
+    if (method === "GET") {
+      return json(documentOut(document))
+    }
+    if (method === "DELETE") {
+      documents.splice(documents.indexOf(document), 1)
+      return json(null, 204)
+    }
+    if (method === "PATCH" || method === "PUT") {
+      const saved = await saveDocument(document, await documentBody(request))
+      if (saved.errors) {
+        return rrfInvalid(saved.errors)
+      }
+      Object.assign(document, saved.document)
+      return json(documentOut(document))
+    }
+
+    return json({ message: "Method not allowed." }, 405)
+  }
+
+  // The content of a file, for the link that the panel shows.
+  function serveFile(key) {
+    const file = files.get(key)
+    if (!file) {
+      return notFound()
+    }
+
+    return new Response(file.bytes, {
+      headers: {
+        "Content-Type": file.type,
+        // The browser keeps the file, and does not show it as a page of this site.
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+      },
+    })
   }
 
   // Rails nested attributes: the emails of a user, in a write of the user.
@@ -662,6 +841,20 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
       })
     }
 
+    rest = at("/api/documents")
+    if (rest) {
+      if (!rest.length && method === "OPTIONS") {
+        const description = "Records with files: one file, and a list of files."
+        return json(openapi("Document", "Documents", { description }))
+      }
+      return documentsApi(request, url, rest)
+    }
+
+    rest = at("/api/files")
+    if (rest && method === "GET") {
+      return serveFile(rest[0])
+    }
+
     if (path === "/api/account") {
       if (method === "OPTIONS") {
         const doc = openapi("User", "Account", { singular: true })
@@ -704,5 +897,5 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     return path.startsWith("/api/") ? notFound() : null
   }
 
-  return { handle, users, teams, emails, account }
+  return { handle, users, teams, emails, account, documents, files }
 }

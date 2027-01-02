@@ -1,8 +1,9 @@
 # A small Rails application with Rails REST Framework, for the live tests of data-panels. It has
 # the same records as the mock API in `dev/mock-api.js`: users, teams and emails. A user can also
-# have a profile, which the API takes only as nested attributes.
+# have a profile, which the API takes only as nested attributes. A document has files, which
+# Active Storage keeps.
 #
-# The database is a file in `tmp`, made again at each start.
+# The database is a file in `tmp`, made again at each start. So is the folder of the files.
 
 require "bundler/setup"
 require "fileutils"
@@ -10,7 +11,7 @@ require "fileutils"
 require "rails"
 require "active_record/railtie"
 require "action_controller/railtie"
-# Rails REST Framework 2.0 asks each model for its attachments.
+# For the files of a document. Rails REST Framework 2.0 also asks each model for its attachments.
 require "active_storage/engine"
 require "action_cable/engine"
 require "rest_framework"
@@ -19,6 +20,8 @@ DATABASE = File.expand_path("tmp/harness.sqlite3", __dir__)
 FileUtils.mkdir_p(File.dirname(DATABASE))
 FileUtils.rm_f(Dir["#{DATABASE}*"])
 ENV["DATABASE_URL"] = "sqlite3:#{DATABASE}"
+STORAGE = File.expand_path("tmp/storage", __dir__)
+FileUtils.rm_rf(STORAGE)
 
 class HarnessApp < Rails::Application
   config.root = __dir__
@@ -27,8 +30,13 @@ class HarnessApp < Rails::Application
   config.secret_key_base = "harness"
   config.hosts.clear
   config.logger = Logger.new($stderr)
-  # Active Storage is loaded for Rails REST Framework only.
+  config.active_storage.service = :local
+  config.active_storage.service_configurations = {
+    "local" => { "service" => "Disk", "root" => STORAGE },
+  }
   config.active_storage.variant_processor = :disabled
+  # Remove the file of a record at once, not in a job that can run after the test looks.
+  config.active_job.queue_adapter = :inline
   config.log_level = ENV.fetch("LOG_LEVEL", "warn").to_sym
   # Answer an error as the API does in production, not with a page for the developer.
   config.consider_all_requests_local = false
@@ -57,6 +65,14 @@ end
 
 class Profile < ApplicationRecord
   belongs_to :user
+end
+
+# A record with one file, and with a list of files.
+class Document < ApplicationRecord
+  has_one_attached :file
+  has_many_attached :pages
+
+  validates :title, presence: true
 end
 
 class User < ApplicationRecord
@@ -152,6 +168,15 @@ module Api
     self.fields = [ :id, :user_id, :email, :is_primary ]
   end
 
+  class DocumentsController < ApiController
+    # The URL of a file on the disk has the host of the request.
+    include ActiveStorage::SetCurrent
+
+    self.model = Document
+    self.fields = [ :id, :title, :file, :pages ]
+    self.enable_active_storage = true
+  end
+
   # The first user, as a resource that is one record.
   class AccountController < ApiController
     self.model = User
@@ -164,7 +189,8 @@ module Api
   end
 end
 
-Rails.application.routes.draw do
+# After the routes of Active Storage, which a `draw` here would take away.
+Rails.application.routes.append do
   # Close the connections of Action Cable, as a server does when it starts again.
   hangup = lambda do |_env|
     ActionCable.server.connections.each(&:close)
@@ -185,13 +211,14 @@ Rails.application.routes.draw do
 
   namespace :api do
     rest_resource :account
-    rest_resources :teams, :emails
+    rest_resources :teams, :emails, :documents
     rest_resource :users do
       # The emails of one user, as a nested resource.
       rest_resource :emails
     end
   end
 end
+Rails.application.reload_routes!
 
 ActiveRecord::Schema.verbose = false
 ActiveRecord::Schema.define do
@@ -227,6 +254,40 @@ ActiveRecord::Schema.define do
     t.references :user, null: false, foreign_key: { on_delete: :cascade }, index: { unique: true }
     t.string :bio, null: false, default: ""
   end
+
+  create_table :documents do |t|
+    t.string :title, null: false, default: ""
+  end
+
+  # The tables of Active Storage, as its own migration makes them.
+  create_table :active_storage_blobs do |t|
+    t.string :key, null: false, index: { unique: true }
+    t.string :filename, null: false
+    t.string :content_type
+    t.text :metadata
+    t.string :service_name, null: false
+    t.bigint :byte_size, null: false
+    t.string :checksum
+    t.datetime :created_at, null: false
+  end
+
+  create_table :active_storage_attachments do |t|
+    t.string :name, null: false
+    t.references :record, null: false, polymorphic: true, index: false
+    t.references :blob, null: false,
+      foreign_key: { to_table: :active_storage_blobs, on_delete: :restrict }
+    t.datetime :created_at, null: false
+    t.index [ :record_type, :record_id, :name, :blob_id ], unique: true,
+      name: :index_active_storage_attachments_uniqueness
+  end
+
+  create_table :active_storage_variant_records do |t|
+    t.references :blob, null: false, index: false,
+      foreign_key: { to_table: :active_storage_blobs, on_delete: :restrict }
+    t.string :variation_digest, null: false
+    t.index [ :blob_id, :variation_digest ], unique: true,
+      name: :index_active_storage_variant_records_uniqueness
+  end
 end
 
 # The same 57 users as the mock API.
@@ -252,3 +313,11 @@ teams = %w[Support Sales Engineering Design].map { |name| Team.create!(name: nam
   user.emails.create!(email: "#{login}@example.com", is_primary: true)
   user.emails.create!(email: "#{login}@work.example")
 end
+
+manual = Document.create!(title: "Manual")
+manual.file.attach(io: StringIO.new("The manual.\n"), filename: "manual.txt", content_type: "text/plain")
+manual.pages.attach(
+  { io: StringIO.new("Page one.\n"), filename: "one.txt", content_type: "text/plain" },
+  { io: StringIO.new("Page two.\n"), filename: "two.txt", content_type: "text/plain" },
+)
+Document.create!(title: "Empty")

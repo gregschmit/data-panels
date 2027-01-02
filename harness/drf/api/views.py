@@ -4,12 +4,14 @@ from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from .models import Email, Team, User
+from .models import Document, Email, Team, User
 from .pagination import ByCursorPagination, OffsetPagination
 from .serializers import (
     AccountSerializer,
+    DocumentSerializer,
     EmailSerializer,
     MessageSerializer,
     NestedUserSerializer,
@@ -82,6 +84,13 @@ class EmailViewSet(viewsets.ModelViewSet):
     filterset_fields = ["user", "is_primary"]
     search_fields = ["email"]
     ordering_fields = ["id", "user", "email", "is_primary"]
+
+
+# A write with a file comes as the parts of a form. A write with no file comes as JSON.
+class DocumentViewSet(viewsets.ModelViewSet):
+    queryset = Document.objects.all()
+    serializer_class = DocumentSerializer
+    parser_classes = [MultiPartParser, JSONParser]
 
 
 # The first user, as a resource that is one record.

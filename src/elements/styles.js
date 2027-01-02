@@ -752,6 +752,29 @@ const CSS = `
     font-weight: normal;
   }
 
+  /* The input of a file: the files that the record has, then the input of the browser. */
+  data-panel .dp-files-old {
+    margin: 0 0 0.3em;
+    padding: 0;
+    list-style: none;
+  }
+  data-panel .dp-files-old > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2em 0.8em;
+    padding: 0.12em 0;
+  }
+  data-panel .dp-files-old label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    font-weight: normal;
+  }
+  data-panel .dp-file {
+    overflow-wrap: anywhere;
+  }
+
   /* An input that searches: a tag for each chosen record, and the results below the search box. */
   data-panel .dp-tag {
     display: inline-flex;

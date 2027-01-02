@@ -42,6 +42,9 @@ const config: Config = {
     team: { association: { kind: "belongsTo", src: "/api/teams", input: "search", create: true } },
     emails: { association: { input: "form", nested: { replace: true }, form: { recordTitle: "Email" } } },
     manager: { association: false },
+    avatar: { type: "file", inputOptions: { accept: "image/*" } },
+    scans: { type: "file", multiple: true, upload: "base64" },
+    card: { type: "file", upload: async (file, { record }) => `${record?.id}/${file.name}` },
     worth: { type: "virtual", render: (record) => (record.balance > 1000 ? "High" : nothing) },
   },
   renderers: { boolean: (value) => (value ? "✓" : "") },
@@ -71,6 +74,8 @@ panel.config = { mode: "edit" }
 panel.config = { pagination: { size: 10 } }
 // @ts-expect-error  A range has two ends.
 panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min"] } } }
+// @ts-expect-error  A form of a file that the panel does not know.
+panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
 // @ts-expect-error  A word that the panel does not have.
 panel.config = { words: { nwe: "Neu" } }
 

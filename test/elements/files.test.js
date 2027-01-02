@@ -1,0 +1,416 @@
+// A field that holds a file: the links that a record shows, the input of the form, and the
+// write that carries the file.
+
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  cells,
+  choose,
+  click,
+  fetch,
+  fill,
+  header,
+  mock,
+  mount,
+  rows,
+  sent,
+  settle,
+  submit,
+  text,
+} from "../support/panel.js"
+
+const file = (content, name, type = "text/plain") => new File([content], name, { type })
+const base64 = (content) => Buffer.from(content).toString("base64")
+const write = () =>
+  mock.calls.findLast((call) => call.method !== "GET" && call.method !== "OPTIONS")
+const editForm = (panel) => panel.querySelector(".dp-view-row .dp-edit form")
+const contentOf = (key) => new TextDecoder().decode(mock.api.files.get(key).bytes)
+// The files that a form shows for a field, each with the state of its box.
+function old(form, name) {
+  return [...form.querySelectorAll(`[data-dp-files="${name}"] .dp-files-old > li`)].map((item) => [
+    text(item.querySelector(".dp-file")),
+    item.querySelector("[data-dp-remove]")?.getAttribute("aria-label") ?? null,
+  ])
+}
+const remove = (form, name, index) =>
+  (form.querySelector(`[data-dp-files="${name}"] [data-dp-remove="${index}"]`).checked = true)
+
+test("shows the files of a record as links", async () => {
+  const panel = await mount("/api/documents")
+  assert.deepEqual(cells(rows(panel)[0]).slice(1, 4), ["Manual", "manual.txt", "one.txt, two.txt"])
+  assert.deepEqual(cells(rows(panel)[1]).slice(1, 4), ["Empty", "", ""])
+
+  const links = [...rows(panel)[0].querySelectorAll("a.dp-file")]
+  assert.deepEqual(
+    links.map((link) => [link.getAttribute("href"), link.target, link.rel]),
+    [
+      ["/api/files/file-1/manual.txt", "_blank", "noopener"],
+      ["/api/files/file-2/one.txt", "_blank", "noopener"],
+      ["/api/files/file-3/two.txt", "_blank", "noopener"],
+    ],
+  )
+  // The API sorts by the text of a record, not by a file.
+  const heads = [...rows(panel)[0].closest("table").querySelectorAll("thead th")]
+  assert.deepEqual(
+    heads.map((head) => [text(head), head.hasAttribute("aria-sort")]),
+    [
+      ["ID", true],
+      ["Title", true],
+      ["File", false],
+      ["Pages", false],
+      ["Actions", false],
+    ],
+  )
+
+  await click(panel, rows(panel)[0], "Show")
+  const shown = panel.querySelector(".dp-view-row .dp-show")
+  assert.equal(shown.querySelectorAll("a.dp-file").length, 3)
+})
+
+test("makes no link from an address that can run a script", async () => {
+  const answer = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method !== "GET") {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    body.results[0].file.url = "java\nscript:alert(1)"
+    body.results[0].pages[0].url = null
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/documents", { fetch: answer })
+
+  const shown = [...rows(panel)[0].querySelectorAll(".dp-file")]
+  assert.deepEqual(
+    shown.map((item) => [item.localName, text(item)]),
+    [
+      ["span", "manual.txt"],
+      ["span", "one.txt"],
+      ["a", "two.txt"],
+    ],
+  )
+})
+
+test("makes a record with files, in the form that the API says it takes", async () => {
+  const panel = await mount("/api/documents")
+
+  await click(panel, header(panel), "New")
+  const form = panel.querySelector(".dp-new form")
+  const inputs = [...form.querySelectorAll("input[type=file]")]
+  assert.deepEqual(
+    inputs.map((input) => [input.name, input.multiple]),
+    [
+      ["file", false],
+      ["pages", true],
+    ],
+  )
+  assert.equal(form.querySelector(".dp-files-old"), null)
+  assert.equal(form.querySelector(`label[for="${inputs[0].id}"]`).textContent.trim(), "File")
+
+  fill(form, "title", "Report")
+  choose(form, "file", file("The report.", "report.txt"))
+  choose(form, "pages", file("One.", "1.txt"), file("Two.", "2.bin", ""))
+  await submit(panel, form)
+
+  // Rails REST Framework takes the content of a file in the JSON of the write.
+  assert.equal(sent(-2), "POST /api/documents")
+  assert.deepEqual(mock.calls.at(-2).body, {
+    title: "Report",
+    file: { io: base64("The report."), content_type: "text/plain", filename: "report.txt" },
+    pages: [
+      { io: base64("One."), content_type: "text/plain", filename: "1.txt" },
+      { io: base64("Two."), content_type: "application/octet-stream", filename: "2.bin" },
+    ],
+  })
+  assert.equal(panel.querySelector(".dp-new"), null, "the form closes")
+  assert.deepEqual(cells(rows(panel)[2]).slice(1, 4), ["Report", "report.txt", "1.txt, 2.bin"])
+  assert.equal(contentOf(mock.api.documents[2].file), "The report.")
+})
+
+test("keeps, removes and adds the files of a record", async () => {
+  const panel = await mount("/api/documents")
+  const requests = () => mock.calls.length
+
+  // With no change of a file, the write has no file.
+  await click(panel, rows(panel)[0], "Edit")
+  let form = editForm(panel)
+  assert.deepEqual(old(form, "file"), [["manual.txt", "Remove manual.txt"]])
+  assert.deepEqual(old(form, "pages"), [
+    ["one.txt", "Remove one.txt"],
+    ["two.txt", "Remove two.txt"],
+  ])
+  fill(form, "title", "Manual 2")
+  await submit(panel, form)
+  assert.deepEqual(write().body, { title: "Manual 2" })
+
+  // With no change at all, there is no write.
+  let before = requests()
+  await click(panel, rows(panel)[0], "Edit")
+  await submit(panel, editForm(panel))
+  assert.equal(requests(), before)
+
+  // One page goes, one stays, and one is new.
+  await click(panel, rows(panel)[0], "Edit")
+  form = editForm(panel)
+  remove(form, "pages", 0)
+  choose(form, "pages", file("Three.", "three.txt"))
+  await submit(panel, form)
+  assert.equal(sent(-2), "PATCH /api/documents/1")
+  assert.deepEqual(write().body, {
+    pages: ["file-3", { io: base64("Three."), content_type: "text/plain", filename: "three.txt" }],
+  })
+  assert.deepEqual(cells(rows(panel)[0]).slice(2, 4), ["manual.txt", "two.txt, three.txt"])
+
+  // The one file goes.
+  await click(panel, rows(panel)[0], "Edit")
+  form = editForm(panel)
+  remove(form, "file", 0)
+  await submit(panel, form)
+  assert.deepEqual(write().body, { file: null })
+  assert.deepEqual(cells(rows(panel)[0]).slice(2, 4), ["", "two.txt, three.txt"])
+
+  // Every page goes.
+  await click(panel, rows(panel)[0], "Edit")
+  form = editForm(panel)
+  assert.deepEqual(old(form, "file"), [])
+  remove(form, "pages", 0)
+  remove(form, "pages", 1)
+  await submit(panel, form)
+  assert.deepEqual(write().body, { pages: [] })
+  before = requests()
+  assert.deepEqual(cells(rows(panel)[0]).slice(2, 4), ["", ""])
+})
+
+test("names the files that stay in a write that replaces the record", async () => {
+  const panel = await mount("/api/documents", { endpoints: { update: { method: "PUT" } } })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = editForm(panel)
+  fill(form, "title", "Manual 2")
+  await submit(panel, form)
+
+  assert.equal(sent(-2), "PUT /api/documents/1")
+  assert.deepEqual(write().body, {
+    title: "Manual 2",
+    file: "file-1",
+    pages: ["file-2", "file-3"],
+  })
+  assert.deepEqual(cells(rows(panel)[0]).slice(1, 4), [
+    "Manual 2",
+    "manual.txt",
+    "one.txt, two.txt",
+  ])
+})
+
+test("sends a file as a part of a form when the page says so", async () => {
+  const fieldConfig = { file: { upload: "multipart" }, pages: { upload: "multipart" } }
+  const panel = await mount("/api/documents", { fieldConfig })
+
+  await click(panel, header(panel), "New")
+  let form = panel.querySelector(".dp-new form")
+  fill(form, "title", "Parts")
+  choose(form, "file", file("The parts.", "parts.txt"))
+  choose(form, "pages", file("One.", "1.txt"), file("Two.", "2.txt"))
+  await submit(panel, form)
+
+  const made = mock.calls.at(-2)
+  assert.equal(sent(-2), "POST /api/documents")
+  assert.equal(made.body, null, "no JSON")
+  assert.deepEqual(made.form, [
+    ["title", "Parts"],
+    ["file", { name: "parts.txt", type: "text/plain", text: "The parts." }],
+    ["pages", { name: "1.txt", type: "text/plain", text: "One." }],
+    ["pages", { name: "2.txt", type: "text/plain", text: "Two." }],
+  ])
+  assert.equal("Content-Type" in made.headers, false, "the network names the type of a form")
+  assert.deepEqual(cells(rows(panel)[2]).slice(1, 4), ["Parts", "parts.txt", "1.txt, 2.txt"])
+  assert.equal(contentOf(mock.api.documents[2].pages[1]), "Two.")
+
+  // A file that stays is a part with its key, beside the part of the new file.
+  await click(panel, rows(panel)[2], "Edit")
+  form = editForm(panel)
+  remove(form, "pages", 0)
+  choose(form, "pages", file("Three.", "3.txt"))
+  await submit(panel, form)
+  assert.deepEqual(mock.calls.at(-2).form, [
+    ["pages", mock.api.documents[2].pages[0]],
+    ["pages", { name: "3.txt", type: "text/plain", text: "Three." }],
+  ])
+  assert.deepEqual(cells(rows(panel)[2])[3], "2.txt, 3.txt")
+
+  // A write with no file is JSON, as any other.
+  await click(panel, rows(panel)[2], "Edit")
+  form = editForm(panel)
+  remove(form, "file", 0)
+  await submit(panel, form)
+  assert.deepEqual(write().body, { file: null })
+})
+
+test("sends a file as text, or as what a function of the page gives for it", async () => {
+  const seen = []
+  const panel = await mount("/api/documents", {
+    fieldConfig: {
+      file: { upload: "base64" },
+      pages: {
+        upload: async (chosen, { field, record }) => {
+          seen.push([chosen.name, field.name, record?.id ?? null])
+          // The page puts the file in a store, and the write names it.
+          return { io: base64(await chosen.text()), filename: `stored-${chosen.name}` }
+        },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = editForm(panel)
+  choose(form, "file", file("Text.", "text.txt"))
+  choose(form, "pages", file("A.", "a.txt"))
+  await submit(panel, form)
+
+  assert.deepEqual(write().body, {
+    file: `data:text/plain;base64,${base64("Text.")}`,
+    pages: [{ io: base64("A."), filename: "stored-a.txt" }],
+  })
+  assert.deepEqual(seen, [["a.txt", "pages", 2]])
+  assert.equal(cells(rows(panel)[1])[3], "stored-a.txt")
+})
+
+test("keeps the form, and sends nothing, when a file cannot go", async () => {
+  const panel = await mount("/api/documents", {
+    fieldConfig: {
+      file: {
+        upload: async () => {
+          throw new Error("The store is full.")
+        },
+      },
+    },
+  })
+  const before = mock.calls.length
+
+  await click(panel, rows(panel)[1], "Edit")
+  let form = editForm(panel)
+  fill(form, "title", "Kept")
+  choose(form, "file", file("A.", "a.txt"))
+  await submit(panel, form)
+
+  assert.equal(mock.calls.length, before)
+  form = editForm(panel)
+  assert.match(text(panel.querySelector(".dp-view-row [role=alert]")), /The store is full\./)
+  assert.equal(form.querySelector("[name=title]").value, "Kept")
+  assert.equal(form.querySelector("[type=submit]").disabled, false)
+})
+
+test("shows what the API says of a file beside its input", async () => {
+  const panel = await mount("/api/documents")
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = editForm(panel)
+  choose(form, "file", file(new Uint8Array(1024 * 1024 + 1), "large.bin", ""))
+  await submit(panel, form)
+
+  const field = editForm(panel).querySelector(".dp-field-file.dp-invalid")
+  assert.match(text(field.querySelector(".dp-invalid-text")), /is too large/)
+  const input = field.querySelector("input[type=file]")
+  assert.equal(input.getAttribute("aria-invalid"), "true")
+  assert.equal(input.getAttribute("aria-describedby"), field.querySelector(".dp-invalid-text").id)
+})
+
+test("changes a file in the detail view, with the pencil of its field", async () => {
+  const panel = await mount("/api/documents", { inlineEdit: true })
+  const view = () => panel.querySelector(".dp-view-row .dp-show")
+
+  await click(panel, rows(panel)[0], "Show")
+  view().querySelector("[data-action=edit-file]").click()
+  await settle(panel)
+  let form = view().querySelector("form.dp-inline")
+  assert.deepEqual(old(form, "file"), [["manual.txt", "Remove manual.txt"]])
+  assert.equal(form.querySelector("input[type=file]").getAttribute("aria-label"), "File")
+
+  // With no change, the input closes and nothing goes.
+  const before = mock.calls.length
+  await submit(panel, form)
+  assert.equal(mock.calls.length, before)
+  assert.equal(view().querySelector("form"), null)
+
+  view().querySelector("[data-action=edit-file]").click()
+  await settle(panel)
+  form = view().querySelector("form.dp-inline")
+  choose(form, "file", file("New.", "new.txt"))
+  await submit(panel, form)
+  assert.deepEqual(write().body, {
+    file: { io: base64("New."), content_type: "text/plain", filename: "new.txt" },
+  })
+  assert.equal(view().querySelector("form"), null)
+  assert.equal(cells(rows(panel)[0])[2], "new.txt")
+})
+
+test("gives no box to remove a file that the record must have, or cannot name", async () => {
+  // The API of the users gives no file: the page says what the fields hold.
+  const answer = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method !== "GET") {
+      return response
+    }
+    const body = JSON.parse(await response.text())
+    for (const user of body.results) {
+      user.photo = `/media/${user.login}.png`
+      user.scans = [`/media/${user.login}-1.png`, `/media/${user.login}-2.png`]
+      user.card = { name: "card.pdf", url: `/media/${user.login}.pdf`, id: 9 }
+    }
+
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/api/users", {
+    fetch: answer,
+    fields: ["id", "login", "photo", "scans", "card"],
+    fieldConfig: {
+      photo: { type: "file", inputOptions: { accept: "image/*" } },
+      scans: { type: "file", multiple: true },
+      card: { type: "file", required: true },
+    },
+  })
+  assert.deepEqual(cells(rows(panel)[0]).slice(2, 5), [
+    "alice1.png",
+    "alice1-1.png, alice1-2.png",
+    "card.pdf",
+  ])
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = editForm(panel)
+  assert.deepEqual(old(form, "photo"), [["alice1.png", "Remove alice1.png"]])
+  // A write cannot name the scans that stay, so it cannot take one of them away.
+  assert.deepEqual(old(form, "scans"), [
+    ["alice1-1.png", null],
+    ["alice1-2.png", null],
+  ])
+  assert.deepEqual(old(form, "card"), [["card.pdf", null]])
+  assert.equal(form.querySelector("[name=photo]").getAttribute("accept"), "image/*")
+
+  // A file of this API goes as a part of a form, which is the default.
+  choose(form, "photo", file("P", "new.png", "image/png"))
+  await submit(panel, form)
+  assert.deepEqual(write().form, [["photo", { name: "new.png", type: "image/png", text: "P" }]])
+})
+
+test("leaves a file out of a subform", async () => {
+  const panel = await mount("/api/users", {
+    fieldConfig: {
+      emails: {
+        association: {
+          input: "form",
+          form: {
+            fields: ["id", "email", "scan"],
+            fieldConfig: { scan: { type: "file" } },
+          },
+        },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const subform = editForm(panel).querySelector("[data-dp-item]")
+  assert.ok(subform.querySelector("[name=email]"))
+  assert.equal(subform.querySelector("input[type=file]"), null)
+})

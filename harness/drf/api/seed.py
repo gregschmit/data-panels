@@ -3,9 +3,10 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 
-from .models import Email, Team, User
+from .models import Document, Email, Team, User
 
 FIRST_NAMES = ["Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan"]
 LAST_NAMES = ["Smith", "Jones", "Nguyen", "Garcia", "Kim", "Okafor", "Rossi"]
@@ -35,3 +36,7 @@ def seed():
         user.teams.set([teams[0], teams[2]] if i % 3 == 0 else [teams[i % len(teams)]])
         Email.objects.create(user=user, email=f"{login}@example.com", is_primary=True)
         Email.objects.create(user=user, email=f"{login}@work.example")
+
+    manual = Document.objects.create(title="Manual")
+    manual.file.save("manual.txt", ContentFile(b"The manual.\n"))
+    Document.objects.create(title="Empty")

@@ -49,6 +49,10 @@ REST_FRAMEWORK = {
     ],
 }
 
+# The files of the documents, made again at each start.
+MEDIA_ROOT = BASE_DIR / "tmp" / "media"
+MEDIA_URL = "/media/"
+
 # The live updates stay in this one process.
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 

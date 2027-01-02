@@ -320,6 +320,72 @@ function summaryFields(field, record) {
 }
 
 /**
+ * A file that a record holds.
+ *
+ * @typedef {object} FileRef
+ * @property {string} name
+ * @property {string|null} url
+ * @property {string|number|null} id  What the API knows the file by. A write can name the file
+ *   by it, to keep the file.
+ */
+
+// The last part of the path of a URL.
+function lastPart(url) {
+  const path = url.replace(/[?#].*$/, "").replace(/\/+$/, "")
+  const last = path.slice(path.lastIndexOf("/") + 1) || url
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
+}
+
+/**
+ * The URL for a link, or null when the text is no address of a page or of a file. The API is not
+ * the page: a click on a link must never run a script (`javascript:`).
+ *
+ * @param {*} url
+ * @returns {string|null}
+ */
+export function linkUrl(url) {
+  if (typeof url !== "string" || !url) {
+    return null
+  }
+
+  try {
+    // The parser of the browser decides what the scheme is, as it does for the link.
+    const { protocol } = new URL(url, "http://localhost/")
+
+    return protocol === "http:" || protocol === "https:" ? url : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The files of the value of a field. An API gives a file as its URL (Django REST Framework), or
+ * as an object with a name and a URL (Rails REST Framework).
+ *
+ * @param {*} value  One file, or a list of them.
+ * @returns {FileRef[]}
+ */
+export function fileRefs(value) {
+  return [].concat(value ?? []).flatMap((item) => {
+    if (typeof item === "string" && item) {
+      return [{ name: lastPart(item), url: item, id: null }]
+    }
+    if (!item || typeof item !== "object") {
+      return []
+    }
+
+    const url = typeof item.url === "string" && item.url ? item.url : null
+    const name = item.filename ?? item.name ?? (url ? lastPart(url) : "")
+
+    return [{ name: String(name), url, id: item.signed_id ?? item.id ?? null }]
+  })
+}
+
+/**
  * The plain text of a field's value.
  *
  * @param {Field} field
@@ -358,6 +424,10 @@ export function formatValue(field, value, resource) {
       return Array.isArray(value) ? value.map((item) => summarize(field, item)).join(", ") : ""
     case "json":
       return isBlank(value) ? "" : JSON.stringify(value)
+    case "file":
+      return fileRefs(value)
+        .map((file) => file.name)
+        .join(", ")
     default:
       if (Array.isArray(value)) {
         return value.map((item) => summarize(field, item)).join(", ")

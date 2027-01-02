@@ -30,6 +30,7 @@ import {
 import { toCsv } from "../core/csv.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { humanize, isBlank, summarize } from "../core/format.js"
+import { encodeUploads } from "../core/upload.js"
 import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase } from "../core/words.js"
@@ -156,9 +157,21 @@ function readInputs(root) {
 
   const inputs = {}
   for (const control of root.querySelectorAll("[name]")) {
-    if (own(control)) {
-      inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
+    if (!own(control)) {
+      continue
     }
+    if (control.type === "file") {
+      // The boxes beside the files that the record has (see `FileInput`).
+      const boxes = findAll(control.closest("[data-dp-files]") ?? control, "[data-dp-remove]")
+      inputs[control.name] = {
+        files: [...(control.files ?? [])],
+        removed: boxes
+          .filter((box) => /** @type {HTMLInputElement} */ (box).checked)
+          .map((box) => box.dataset.dpRemove),
+      }
+      continue
+    }
+    inputs[control.name] = control.type === "checkbox" ? control.checked : control.value
   }
   // A group of checkboxes is the input of one field that takes several values.
   for (const group of root.querySelectorAll("[data-dp-set]")) {
@@ -2269,6 +2282,20 @@ export class DataPanel extends LitElement {
     return memberUrl(resource, record[resource.pkField], action)
   }
 
+  /**
+   * Give the files of a write the form that the API takes. A file can fail to read, and so can
+   * the function of the page that sends it to a store.
+   *
+   * @returns {Promise<{body: Record<string, *>|FormData}|{error: string}>}
+   */
+  async _encode(body, fields, record) {
+    try {
+      return { body: await encodeUploads(body, fields, record) }
+    } catch (error) {
+      return { error: String(error?.message || error) }
+    }
+  }
+
   async _submit(event, record, key) {
     event.preventDefault()
 
@@ -2300,15 +2327,24 @@ export class DataPanel extends LitElement {
 
     const busy = { ...view, busy: true }
     this._setView(key, busy)
-    const result = record
-      ? await this._request(this._recordUrl(record, endpoint.path), {
-          method: endpoint.method,
-          body,
-        })
-      : await this._request(collectionUrl(resource, endpoint.path), {
-          method: endpoint.method,
-          body: { ...body, ...resource.createValues },
-        })
+    const values = record ? body : { ...body, ...resource.createValues }
+    const encoded = await this._encode(values, fields, record)
+    if (setupId !== this._setupId) {
+      return
+    }
+    if ("error" in encoded) {
+      if (this._getView(key) === busy) {
+        this._setView(key, { kind: view.kind, message: encoded.error })
+      } else {
+        this._alert = { type: "error", message: encoded.error }
+      }
+      return
+    }
+
+    const url = record
+      ? this._recordUrl(record, endpoint.path)
+      : collectionUrl(resource, endpoint.path)
+    const result = await this._request(url, { method: endpoint.method, body: encoded.body })
 
     if (setupId !== this._setupId) {
       return
@@ -2373,16 +2409,38 @@ export class DataPanel extends LitElement {
       this._setView(key, { kind: "show", editing: field.name, errors })
       return
     }
-    if (inputs[field.name] === toInput(field, record[field.name])) {
+    const input = inputs[field.name]
+    const same =
+      field.type === "file"
+        ? !input.files.length && !input.removed.length
+        : input === toInput(field, record[field.name])
+    if (same) {
       this._stopInline(key, field)
       return
     }
 
     const busy = { ...view, busy: true }
     this._setView(key, busy)
+    const encoded = await this._encode(body, fields, record)
+    if (setupId !== this._setupId) {
+      return
+    }
+    if ("error" in encoded) {
+      if (this._getView(key) === busy) {
+        this._setView(key, {
+          kind: "show",
+          editing: field.name,
+          errors: { [field.name]: [encoded.error] },
+        })
+      } else {
+        this._alert = { type: "error", message: encoded.error }
+      }
+      return
+    }
+
     const result = await this._request(this._recordUrl(record, endpoint.path), {
       method: endpoint.method,
-      body,
+      body: encoded.body,
     })
 
     if (setupId !== this._setupId) {
@@ -3223,7 +3281,9 @@ export class DataPanel extends LitElement {
         item.name !== foreignKey &&
         item.association?.param !== foreignKey &&
         // One level of subforms keeps the form readable.
-        item.association?.input !== "form",
+        item.association?.input !== "form" &&
+        // A write of the owner has no common form for the file of a record inside it.
+        item.type !== "file",
     )
   }
 

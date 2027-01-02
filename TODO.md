@@ -30,9 +30,21 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
+- [ ] The Columns menu: a handle of three lines at the left of each box, and a drag of the
+      row to move the column.
+- [ ] Keep the toolbar (the search box and the buttons) just above the table when the panel
+      has a description.
+- [ ] The arrows of a sorted column: at the right of the heading, with some room before the
+      next column, and a little wider.
+- [ ] Edit a value in place with a click on it, in the table, in the detail view and in a
+      singular resource: the value shows that it can change when the pointer is over it. No
+      pencil by default (`inlinePencil` brings it back, dim until the pointer is over it). A
+      drag that selects text, and a long press on a phone, must not start the edit.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
-- [ ] File inputs (attachments), and an editor for rich text.
+- [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
+      the panel must clean it before it shows it.
+- [ ] A file input in a subform, and a preview of an image.
 - [ ] A subform inside a subform. Today a subform has one level.
 - [ ] Pair a key that the API only takes with the record that it only gives: a write-only
       `team_id` beside a read-only `team`, as a serializer of Django REST Framework often has.

@@ -165,7 +165,8 @@ The panel warns in the console about an option that it does not know.
 | Option                            | Purpose                                                                                                                                                                                                   |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                                                                      |
-| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, or `virtual` (not in the API).                                                        |
+| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, `file`, or `virtual` (not in the API).                                                |
+| `upload`                          | For a file: the form that the API takes it in (see Files, below).                                                                                                                                         |
 | `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.                                                     |
 | `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                                                                            |
 | `readonly`, `sortable`, `default` |                                                                                                                                                                                                           |
@@ -396,6 +397,56 @@ place in the write: `emails[1].email`, or a list with the errors of each record,
 Framework gives. Rails names only the field (`emails.email`), unless the association has
 `index_errors: :nested_attributes_order`. Without a place, the error is of the record that the
 user made or changed, when that is one record. With more, it shows above the records.
+
+### Files
+
+A field of the type `file` shows the file of a record as a link, and gets a file input in the
+form. With `multiple`, the field holds a list of files. The panel knows such a field from the
+attachments that Rails REST Framework describes, from a `binary` format in an OpenAPI document,
+and from a file or image field in the metadata of Django REST Framework. For another API, set the
+type:
+
+```js
+panel.config = {
+  fieldConfig: {
+    avatar: { type: "file", inputOptions: { accept: "image/*" } },
+    scans: { type: "file", multiple: true, upload: "base64" },
+  },
+}
+```
+
+A record gives a file as its address (`"/media/a.png"`), or as an object with a name and an
+address: `{ filename, url }` or `{ name, url }`. The object can also have the key that the API
+knows the file by (`signed_id` or `id`). The link opens only an `http` or `https` address.
+
+`upload` says how a write carries a file that the user chose:
+
+| `upload`      | The write                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| `"multipart"` | The default. The write goes as the parts of a form (`multipart/form-data`), as Django REST Framework takes it. |
+| `"base64"`    | JSON, with the file as a `data:` URL.                                                                          |
+| `"rrf"`       | JSON, with the file as `{ io, content_type, filename }`: Rails REST Framework gives it to Active Storage.      |
+| a function    | `(file, { field, record }) => value`, or a promise of the value. JSON, with that value for the file.           |
+
+A function can send the file to a store first, and give the key that the store answered:
+
+```js
+panel.config = {
+  fieldConfig: {
+    avatar: { type: "file", upload: async (file) => (await sendToStore(file)).key },
+  },
+}
+```
+
+A write leaves a file alone when the user did not change it. The form has a Remove box beside a
+file of the record, and the write then sends `null` for the field. In a list of files, the write
+names the files that stay by their keys, then gives the new ones. So a list can lose one file
+only when the API gives a key for each file. A write that replaces the record (`PUT`) also names
+the files that stay by their keys.
+
+A subform has no file input. drf-spectacular describes a file as a URL, unless its
+`COMPONENT_SPLIT_REQUEST` setting is on: set the type in `fieldConfig`, or let the panel read the
+`OPTIONS` metadata.
 
 ### Live updates
 

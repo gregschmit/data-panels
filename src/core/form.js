@@ -1,6 +1,6 @@
 // Move values between records and form inputs, and read the errors of a rejected write.
 
-import { isBlank, optionIndex } from "./format.js"
+import { fileRefs, isBlank, optionIndex } from "./format.js"
 import { phrase } from "./words.js"
 
 /** @typedef {import("./resource.js").Field} Field */
@@ -68,7 +68,8 @@ export function toInput(field, value) {
     return Boolean(value)
   }
 
-  if (value === null || value === undefined) {
+  // The input of a file has no text (see `FileInput`).
+  if (value === null || value === undefined || field.type === "file") {
     return ""
   }
 
@@ -170,12 +171,57 @@ export function fromInput(field, raw, words) {
 }
 
 /**
+ * What the input of a file holds.
+ *
+ * @typedef {object} FileInput
+ * @property {File[]} files  The files that the user chose.
+ * @property {string[]} removed  The files of the record that the user removed, by their place
+ *   in the list of the record.
+ */
+
+/**
+ * The value of a write for the files of a field, or undefined when the write leaves them as
+ * they are. A file that the user chose stays a `File`: `encodeUploads` gives it the form that
+ * the API takes.
+ *
+ * @param {Field} field
+ * @param {FileInput} input
+ * @param {*} before  The value in the record.
+ * @param {boolean} all  The write replaces the record.
+ */
+function fileValue(field, input, before, all) {
+  const { files = [], removed = [] } = input || {}
+  const old = fileRefs(before)
+  // An API that replaces the record takes a file again by what it knows the file by.
+  const known = old.length > 0 && old.every((file) => file.id !== null)
+
+  if (!field.multiple) {
+    if (files.length) {
+      return files[0]
+    }
+    if (old.length && removed.length) {
+      return null
+    }
+
+    return all && known ? old[0].id : undefined
+  }
+
+  const kept = old.filter((file, i) => !removed.includes(String(i)))
+  if (!files.length && kept.length === old.length && !(all && known)) {
+    return undefined
+  }
+
+  return [...kept.filter((file) => file.id !== null).map((file) => file.id), ...files]
+}
+
+/**
  * Build the body of a write from a form. Only the inputs that the user changed are sent, so that
  * the server keeps its defaults on create, and so that an update does not undo the changes of
  * other users.
  *
  * @param {Field[]} fields  The editable fields of the form.
- * @param {Record<string, string|boolean>} inputs  The current input values, by field name.
+ * @param {Record<string, string|boolean|FileInput>} inputs  The current input values, by
+ *   field name.
  * @param {object|null} record  The record under edit, or null for a new one.
  * @param {boolean} [all]  Send the unchanged values too, for an API that replaces the record.
  * @param {import("./words.js").Words} [words]  The `words` of the panel, for the errors.
@@ -195,6 +241,14 @@ export function readForm(fields, inputs, record, all = false, words = undefined)
     // A new record starts from what the server does by itself, which can differ from what the
     // form shows first.
     const before = record ? record[field.name] : field.serverDefault
+    if (field.type === "file") {
+      const value = fileValue(field, /** @type {FileInput} */ (raw), before, Boolean(record) && all)
+      if (value !== undefined) {
+        body[key] = value
+      }
+      continue
+    }
+
     const changed = raw !== toInput(field, before)
 
     // An input can hold less than the value (a time with no seconds, a list with no order), so
@@ -215,7 +269,7 @@ export function readForm(fields, inputs, record, all = false, words = undefined)
       continue
     }
 
-    const result = fromInput(field, raw, words)
+    const result = fromInput(field, /** @type {string|boolean} */ (raw), words)
     if ("error" in result) {
       errors[field.name] = [result.error]
     } else {

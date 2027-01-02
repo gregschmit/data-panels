@@ -15,9 +15,11 @@ import {
   calls,
   cells,
   change,
+  choose,
   click,
   column,
   count,
+  download,
   fill,
   header,
   last,
@@ -481,6 +483,71 @@ test("writes the records of a subform with a serializer that takes the whole lis
     ["first@example.com", "third@example.com"],
   )
   assert.deepEqual(await emails(), ["first@example.com", "third@example.com"])
+})
+
+test("sends a file as a part of a form, and takes it away with a null", async () => {
+  const file = (content, name) => new File([content], name, { type: "text/plain" })
+  const row = (panel, title) => rows(panel).findIndex((item) => cells(item).includes(title))
+  const shown = (panel, title) => value(panel, row(panel, title), "File")
+  const panel = await mount("/api/documents/")
+
+  // The metadata names the kind of the input. The API gives the address of the file.
+  const field = panel.resource.fields.file
+  assert.deepEqual([field.type, field.multiple, field.upload], ["file", false, "multipart"])
+  assert.equal(shown(panel, "Manual"), "manual.txt")
+  assert.equal(shown(panel, "Empty"), "")
+  const link = rows(panel)[row(panel, "Manual")].querySelector("a.dp-file")
+  assert.deepEqual(await download(link.href), { status: 200, text: "The manual.\n" })
+
+  // The API refuses the write, and says so beside the input of the title.
+  await click(panel, header(panel), "New")
+  let form = panel.querySelector(".dp-new form")
+  choose(form, "file", file("The report.", "report.txt"))
+  await submit(panel, form)
+  assert.equal(last("POST").status, 400)
+  assert.equal(text(form.querySelector(".dp-invalid-text")), "This field is required.")
+
+  fill(form, "title", "Report")
+  await submit(panel, form)
+  assert.equal(last("POST").status, 201)
+  assert.equal(last("POST").body, null, "not JSON")
+  assert.deepEqual(last("POST").form, [
+    ["title", "Report"],
+    ["file", { name: "report.txt", type: "text/plain", text: "The report." }],
+  ])
+  assert.equal(shown(panel, "Report"), "report.txt")
+  const { id } = JSON.parse(last("POST").answer)
+  let made = await api(`/api/documents/${id}/`)
+  assert.deepEqual(await download(made.file), { status: 200, text: "The report." })
+
+  // A write with no change of the file is JSON, and the file stays.
+  await click(panel, rows(panel)[row(panel, "Report")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  fill(form, "title", "Report 2")
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { title: "Report 2" })
+  assert.equal(shown(panel, "Report 2"), "report.txt")
+
+  // Another file takes its place.
+  await click(panel, rows(panel)[row(panel, "Report 2")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  choose(form, "file", file("Again.", "again.txt"))
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 200)
+  assert.deepEqual(last("PATCH").form, [
+    ["file", { name: "again.txt", type: "text/plain", text: "Again." }],
+  ])
+  assert.equal(shown(panel, "Report 2"), "again.txt")
+
+  // The file goes.
+  await click(panel, rows(panel)[row(panel, "Report 2")], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  form.querySelector('[data-dp-files="file"] [data-dp-remove="0"]').checked = true
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { file: null })
+  assert.equal(shown(panel, "Report 2"), "")
+  made = await api(`/api/documents/${id}/`)
+  assert.equal(made.file, null)
 })
 
 test("shows and edits a resource that is one record", async () => {
