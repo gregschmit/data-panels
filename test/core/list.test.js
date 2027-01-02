@@ -503,14 +503,14 @@ test("writes a choice to the address by its value, and reads it again", () => {
   assert.equal(filterFromUrl(twin, "#0", true), "0")
   assert.equal(filterFromUrl(twin, "Unknown", true), "1")
   assert.equal(filterToUrl(twin, "2"), "#2", "a choice with no label")
-  assert.equal(filterFromUrl(twin, "#2", true), "2")
+  assert.equal(filterFromUrl(twin, "#2", true), "", "the filter does not offer such a choice")
   assert.equal(filterFromUrl(twin, "#1", true), "", "only for a choice with a blank value")
   assert.equal(filterFromUrl(twin, "#9", true), "")
 
   // No two choices get the same text, so each choice comes back as itself.
   const clash = {
     options: [
-      { value: null, label: "" },
+      { value: null, label: "#0" },
       { value: "#0", label: "Real" },
       { value: "", label: "None" },
       { value: undefined, label: "None" },
@@ -541,12 +541,31 @@ test("finds the records with no value by the choice that has none", () => {
       },
     }),
   )
-  const all = [{ id: 1, state: null }, { id: 2, state: "a" }, { id: 3 }]
-  const found = (raw) =>
-    localList(all, states, { sort: [], filters: { state: raw } }).records.map((item) => item.id)
+  const all = [{ id: 1, state: null }, { id: 2, state: "a" }, { id: 3 }, { id: 4, state: "" }]
+  const found = (raw, resource = states) =>
+    localList(all, resource, { sort: [], filters: { state: raw } }).records.map((item) => item.id)
 
-  assert.deepEqual(found("0"), [1, 3])
+  assert.deepEqual(found("0"), [1, 3, 4])
   assert.deepEqual(found("1"), [2])
+
+  // "None" has more than one form: an API can give an empty text for it.
+  for (const value of ["", undefined]) {
+    const options = [
+      { value, label: "None" },
+      { value: "a", label: "A" },
+    ]
+    const other = buildResource(
+      mergeConfig({
+        src: "/a",
+        clientSide: true,
+        fields: ["id", "state"],
+        filterFields: ["state"],
+        fieldConfig: { state: { options } },
+      }),
+    )
+    assert.deepEqual(found("0", other), [1, 3, 4])
+    assert.deepEqual(found("1", other), [2])
+  }
 })
 
 test("takes `false` for the end of the pages", () => {

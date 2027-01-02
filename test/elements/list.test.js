@@ -1488,7 +1488,7 @@ test("starts from the columns on screen when the width would leave none", async 
   localStorage.setItem("data-panels:columns:/api/users", JSON.stringify(stored))
   const { panel } = await sized(t, 300, {
     fields: ["id", "login"],
-    hideBelow: { id: 500, login: 500 },
+    hideBelow: { id: 500, login: 500, age: 500 },
   })
   assert.deepEqual(headings(panel), ["ID", "Login"])
 
@@ -1510,7 +1510,9 @@ test("gives the focus to a box that is on after Reset, and names a button by tex
   const { panel } = await sized(t, 300, {
     fields: ["id", "login"],
     hideBelow: { login: 500 },
-    fieldConfig: { login: { label: html`<b>Account</b> name` } },
+    fieldConfig: {
+      login: { label: html`<b title=${"not text"}>${"Account"}</b> ${html`<i>name</i>`}` },
+    },
   })
   assert.equal(headings(panel).length, 1)
 
@@ -1550,6 +1552,44 @@ test("leaves the columns of a new configuration alone when an old resize comes l
   frames.forEach((frame) => frame())
   await settle(panel)
 
+  assert.deepEqual(headings(panel), ["ID", "Login"])
+})
+
+test("takes the last width when two resizes come before the next frame", async (t) => {
+  const frames = []
+  t.mock.method(globalThis, "requestAnimationFrame", (callback) => frames.push(callback))
+  const { panel, observers } = await sized(t, 1200, {
+    fields: ["id", "login"],
+    hideBelow: { login: 500 },
+    compact: false,
+  })
+
+  // Narrow, and wide again: the second width is the one that the panel shows now.
+  observers.at(-1)([{ contentRect: { width: 300 } }])
+  observers.at(-1)([{ contentRect: { width: 1200 } }])
+  assert.equal(frames.length, 1)
+  frames.splice(0).forEach((frame) => frame())
+  await settle(panel)
+  assert.deepEqual(headings(panel), ["ID", "Login"])
+
+  observers.at(-1)([{ contentRect: { width: 300 } }])
+  frames.splice(0).forEach((frame) => frame())
+  await settle(panel)
+  assert.deepEqual(headings(panel), ["ID"])
+})
+
+test("does not fail when the Columns view closes right after Reset", async () => {
+  const panel = await mount("/api/users", { fields: ["id", "login"] })
+  await click(panel, header(panel), "Columns")
+  const view = panel.querySelector(".dp-columns")
+  await change(panel, columnItem(panel, "Login").querySelector("input"), false)
+
+  // A rejection that nothing handles fails the test.
+  button(view, "Reset").click()
+  button(view, "Close").click()
+  await settle(panel)
+  await wait(20)
+  assert.equal(panel.querySelector(".dp-columns"), null)
   assert.deepEqual(headings(panel), ["ID", "Login"])
 })
 

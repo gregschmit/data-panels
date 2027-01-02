@@ -135,10 +135,14 @@ export function filterFromUrl(field, text, blank = false) {
   }
 
   const options = field.options
-  let index = options.findIndex((option) => !isBlank(option.value) && String(option.value) === text)
+  // A choice with no name is not in the list of the filter (see `renderFilter`).
+  const offered = (option) => option.label !== ""
+  let index = options.findIndex(
+    (option) => offered(option) && !isBlank(option.value) && String(option.value) === text,
+  )
   if (index < 0 && blank) {
     index = options.findIndex(
-      (option, i) => isBlank(option.value) && blankText(options, i) === text,
+      (option, i) => offered(option) && isBlank(option.value) && blankText(options, i) === text,
     )
   }
 
@@ -506,10 +510,12 @@ function matchesFilter(field, value, raw, resource) {
     }
   }
   if (field.options) {
-    // A record with no value is of the choice that has none.
-    const items = Array.isArray(value) ? value : [value ?? null]
+    const index = Number(raw)
+    // A record with no value is of the choice that has none, in each form that "none" has.
+    const blank = isBlank(field.options[index]?.value)
+    const items = Array.isArray(value) ? value : [value]
 
-    return items.some((item) => optionIndex(field, item) === Number(raw))
+    return items.some((item) => (blank && isBlank(item)) || optionIndex(field, item) === index)
   }
   if (field.type === "boolean") {
     return String(Boolean(value)) === raw

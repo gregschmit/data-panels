@@ -604,4 +604,17 @@ test("gives a subform to an association that the API takes only as nested record
   ]
   assert.equal(input({}).input, "form")
   assert.equal(input({ foreignKey: "user_id" }).input, "list")
+  // The fields that the page lists take the place of those of the API.
+  assert.equal(input({ form: { fields: ["id"] } }).input, "list")
+  assert.equal(input({ form: { pkField: "user_id", fields: ["id", "user_id"] } }).input, "form")
+
+  // The page can name the fields of the forms, or an API that describes the records.
+  delete doc.components.schemas["Api.Demo.Users"].properties.phone_number[
+    "x-rrf-association_fields"
+  ]
+  assert.equal(input({}).input, "list")
+  assert.equal(input({ form: { createFields: ["number"] } }).input, "form")
+  assert.equal(input({ form: { updateFields: [{ Phone: ["number"] }] } }).input, "form")
+  assert.equal(input({ src: "/api/demo/phone_numbers" }).input, "form")
+  assert.equal(input({ form: { schema: { fields: {} } } }).input, "form")
 })

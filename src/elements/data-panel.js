@@ -1,13 +1,4 @@
-import {
-  LitElement,
-  guard,
-  html,
-  keyed,
-  live,
-  nothing,
-  render,
-  repeat,
-} from "../vendor/lit-all.min.js"
+import { LitElement, guard, html, keyed, live, nothing, repeat } from "../vendor/lit-all.min.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
@@ -174,8 +165,36 @@ function describe(data) {
 // For each open menu: what stops its watch of the page's scroll.
 const menuWatches = new WeakMap()
 
-// The text of each label that is a template, so that one label renders once.
-const labelTexts = new WeakMap()
+// The text of a label. A label can be a template of the page, with values and other templates
+// in it. A render would move the nodes that the template holds and start its directives, so
+// the text comes from the parts of the template.
+function labelText(label) {
+  if (typeof label === "string" || typeof label === "number") {
+    return String(label)
+  }
+  if (!label || typeof label !== "object") {
+    return ""
+  }
+  if (label instanceof Node) {
+    return label.textContent
+  }
+  if (Array.isArray(label)) {
+    return label.map(labelText).join(" ")
+  }
+  if (!Array.isArray(label.strings) || !Array.isArray(label.values)) {
+    return ""
+  }
+
+  // Each value gets a mark. A mark in a tag or in an attribute is no text, so it drops out.
+  const box = document.createElement("template")
+  box.innerHTML = label.strings
+    .map((part, i) => (i < label.values.length ? `${part}\uE000${i}\uE001` : part))
+    .join("")
+
+  return box.content.textContent.replace(/\uE000(\d+)\uE001/g, (mark, i) =>
+    labelText(label.values[Number(i)]),
+  )
+}
 
 function onMenuToggle(event) {
   const menu = event.currentTarget
@@ -1507,17 +1526,27 @@ export class DataPanel extends LitElement {
     }
 
     apply(at(this.getBoundingClientRect().width))
+    // What the next frame applies: the last width counts, also when it is the width that the
+    // panel shows now.
+    let next = null
     const observer = new ResizeObserver(([entry]) => {
       const state = at(entry.contentRect.width)
+      if (next) {
+        next = state
+        return
+      }
       if (same(state)) {
         return
       }
       // The change moves the content, so it waits for the next frame. In the same frame, the
       // browser would report a loop of resizes as an error. The panel can have another
       // configuration by then, with an observer of its own, or with none.
+      next = state
       requestAnimationFrame(() => {
+        const last = next
+        next = null
         if (this._observer === observer) {
-          apply(state)
+          apply(last)
         }
       })
     })
@@ -1869,27 +1898,11 @@ export class DataPanel extends LitElement {
     return Object.assign(list, { all: none })
   }
 
-  // The label of a field as text. A label can be a template of the page: then the text is
-  // that of the template, so that a name agrees with what the user sees.
+  // The label of a field as text, for a name that must agree with what the user sees.
   _labelText(field) {
-    const { label } = field
-    if (typeof label === "string") {
-      return label
-    }
+    const text = labelText(field.label).trim().replace(/\s+/g, " ")
 
-    let text = ""
-    if (label instanceof Node) {
-      text = label.textContent
-    } else if (label && typeof label === "object") {
-      if (!labelTexts.has(label)) {
-        const box = document.createElement("span")
-        render(label, box)
-        labelTexts.set(label, box.textContent)
-      }
-      text = labelTexts.get(label)
-    }
-
-    return text.trim().replace(/\s+/g, " ") || humanize(field.name, this._resource.inflections)
+    return text || humanize(field.name, this._resource.inflections)
   }
 
   /**
@@ -3803,7 +3816,12 @@ export class DataPanel extends LitElement {
         ? {
             // A field that the panel does not have now keeps what the user chose for it.
             hidden: this._columns.hidden.filter((item) => !names.includes(item)),
-            shown: [...new Set([...this._columns.shown, ...this._narrow])],
+            shown: [
+              ...new Set([
+                ...this._columns.shown,
+                ...this._narrow.filter((item) => names.includes(item)),
+              ]),
+            ],
           }
         : this._columns
       const hidden = without(before.hidden)
@@ -3834,6 +3852,9 @@ export class DataPanel extends LitElement {
       // The button is gone. The box of the only column that shows is off.
       await this.updateComplete
       const view = this.querySelector(":scope > .dp-body > .dp-columns")
+      if (!view) {
+        return
+      }
       const box = [...view.querySelectorAll("li input")].find((input) => !input.disabled)
       ;(box ?? view.querySelector("[data-action=close]"))?.focus()
     }
