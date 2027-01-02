@@ -122,6 +122,12 @@ test("writes the words that it knows in their own form", () => {
   assert.equal(humanize("userIDs"), "User IDs")
   assert.equal(humanize("ipv4_address"), "IPv4 Address")
   assert.equal(humanize("oauth_token"), "OAuth Token")
+  assert.equal(humanize("OAuthToken"), "OAuth Token")
+  assert.equal(humanize("IPv4Address"), "IPv4 Address")
+  assert.equal(humanize("2FA_enabled"), "2FA Enabled")
+  assert.equal(humanize("apiURLValue"), "API URL Value")
+  assert.equal(humanize("XMLHttpRequest"), "XML HTTP Request")
+  assert.equal(humanize("userIDsList"), "User IDs List")
   // A name that every object has is a word like any other.
   assert.equal(humanize("constructor"), "Constructor")
   assert.equal(humanize("to_string"), "To String")

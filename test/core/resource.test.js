@@ -510,13 +510,16 @@ test("uses only the words of the page when it asks for that", () => {
 })
 
 test("gives the words of a resource to the resources of its fields", () => {
-  const config = mergeConfig({ src: "/a", inflections: { sku: "SKU", id: null } })
+  // The page has a word for every panel. This resource takes it away, and one more.
+  const page = { inflections: { qty: "Quantity" } }
+  const config = mergeConfig(page, { src: "/a", inflections: { sku: "SKU", id: null, qty: null } })
   const inherited = inheritedConfig(buildResource(config, null, { id: 1 }), "/b")
-  const other = buildResource(mergeConfig(inherited, { src: "/b", fields: ["sku_id", "url"] }))
+  const fields = ["sku_id", "url", "qty"]
+  const other = buildResource(mergeConfig(page, inherited, { src: "/b", fields }))
 
   assert.deepEqual(
     Object.values(other.fields).map((field) => field.label),
-    ["SKU Id", "URL"],
+    ["SKU Id", "URL", "Qty"],
   )
 })
 

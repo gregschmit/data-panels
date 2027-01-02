@@ -219,22 +219,36 @@ export const INFLECTIONS = {
  * @param {Record<string, string>} [inflections]  The words with a form of their own.
  */
 export function humanize(name, inflections = INFLECTIONS) {
+  // A name such as `constructor` is also a part of every object.
+  const known = (word) =>
+    Object.hasOwn(inflections, word.toLowerCase()) &&
+    typeof inflections[word.toLowerCase()] === "string"
+  // A capital starts a word: `lastReviewedOn`. A word that the table knows stays whole (`2FA`,
+  // `OAuth`), and so does a row of capitals, up to the start of the next word: `apiURLValue`.
+  const split = (part) =>
+    known(part)
+      ? [part]
+      : part
+          .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+          .split(" ")
+          .flatMap((word) =>
+            known(word)
+              ? [word]
+              : word.replace(/([A-Z])([A-Z](?:[a-z]{2}|[a-rt-z]))/g, "$1 $2").split(" "),
+          )
+
   const words = String(name)
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .split(/[\s_.-]+/)
     .filter(Boolean)
+    .flatMap(split)
   if (!words.length) {
     return String(name)
   }
 
   return words
-    .map((word) => {
-      const key = word.toLowerCase()
-      // A name such as `constructor` is also a part of every object.
-      const own = Object.hasOwn(inflections, key) && typeof inflections[key] === "string"
-
-      return own ? inflections[key] : word[0].toUpperCase() + word.slice(1)
-    })
+    .map((word) =>
+      known(word) ? inflections[word.toLowerCase()] : word[0].toUpperCase() + word.slice(1),
+    )
     .join(" ")
 }
 

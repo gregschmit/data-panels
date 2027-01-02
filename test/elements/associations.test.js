@@ -950,6 +950,55 @@ test("keeps the focus when the filter of an association becomes a box that searc
   assert.ok(document.activeElement === box, document.activeElement?.tagName)
 })
 
+test("moves through the results of a filter with the keys, also in a shadow tree", async () => {
+  const host = document.createElement("div")
+  const root = host.attachShadow({ mode: "open" })
+  document.body.append(host)
+  const panel = await mount("/api/users", {
+    filterFields: ["manager"],
+    pinnedFilters: ["manager"],
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+  root.append(panel)
+  await settle(panel)
+
+  const manager = panel.querySelector("[data-filter=manager]")
+  const search = manager.querySelector(".dp-picker-search")
+  const press = async (target, key) => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+    await settle(panel)
+  }
+  search.focus()
+  await press(search, "ArrowDown")
+  assert.ok(root.activeElement === results(manager)[0], "the first result")
+  await press(root.activeElement, "ArrowDown")
+  assert.ok(root.activeElement === results(manager)[1], "the second result")
+  await press(root.activeElement, "ArrowUp")
+  await press(root.activeElement, "ArrowUp")
+  assert.ok(root.activeElement === search, "back in the box")
+})
+
+test("forgets the search of a filter when the user clears the filters", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["manager"],
+    pinnedFilters: ["manager"],
+    fieldConfig: { manager: { association: { src: "/api/users" } } },
+  })
+  const manager = () => panel.querySelector("[data-filter=manager]")
+  const search = manager().querySelector(".dp-picker-search")
+  search.value = "alice"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await wait(350)
+  await settle(panel)
+  results(manager())[0].click()
+  await settle(panel)
+  assert.deepEqual(tags(manager()), ["alice1"])
+
+  await click(panel, panel.querySelector(".dp-filters"), "Clear")
+  assert.deepEqual(tags(manager()), [])
+  assert.equal(manager().querySelector(".dp-picker-search").value, "")
+})
+
 test("keeps a filter by key apart from a key that holds it, in the browser", async () => {
   const records = [
     { id: 1, teams: [3] },

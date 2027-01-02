@@ -462,7 +462,7 @@ function mergeActions(configured, discovered) {
  *   title: string,
  *   recordTitle: string,
  *   description: *,
- *   inflections: Record<string, string>,
+ *   inflections: Record<string, string|null>,
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -729,17 +729,14 @@ function pageParams(params, schema) {
  * the panel, then those of the page. A word with no text has no form of its own.
  *
  * @param {{inflections?: object, defaultInflections?: boolean}} config
- * @returns {Record<string, string>}
+ * @returns {Record<string, string|null>}
  */
 export function inflectionsOf(config) {
   const table = config.defaultInflections === false ? {} : { ...INFLECTIONS }
   for (const [word, text] of Object.entries(config.inflections || {})) {
-    const key = word.toLowerCase()
-    if (typeof text === "string" && text) {
-      table[key] = text
-    } else {
-      delete table[key]
-    }
+    // A null stays in the table: a resource of a field gets the table, and must not take
+    // the word from the defaults of the page again.
+    table[word.toLowerCase()] = typeof text === "string" && text ? text : null
   }
 
   return table

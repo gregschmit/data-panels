@@ -32,6 +32,7 @@ import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase } from "../core/words.js"
 import { icon } from "./icons.js"
 import {
+  focused,
   renderFields,
   renderFilter,
   renderInput,
@@ -201,7 +202,7 @@ function onMenuKey(event) {
   }
 
   const items = [...event.currentTarget.querySelectorAll("[role=menuitem]")]
-  const index = items.indexOf(document.activeElement)
+  const index = items.indexOf(focused(event.currentTarget))
   const moves = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }
   if (!(event.key in moves) || !items.length) {
     return
@@ -517,7 +518,7 @@ export class DataPanel extends LitElement {
 
       // A dialog opens before this form is there, so the dialog itself has the focus.
       await this.updateComplete
-      if (this.closest("dialog")?.open && !this.contains(document.activeElement)) {
+      if (this.closest("dialog")?.open && !this.contains(focused(this))) {
         this.querySelector(`form :is(${CONTROLS}):not([disabled])`)?.focus()
       }
       return
@@ -658,7 +659,13 @@ export class DataPanel extends LitElement {
     this._loading = true
 
     const state = this._listState()
-    let list = await this._loadList(resource, state, stale)
+    let list
+    try {
+      list = await this._loadList(resource, state, stale)
+    } catch (error) {
+      // The load must end, whatever went wrong: the spinner and the export wait for it.
+      list = { error: error?.message || String(error) }
+    }
     if (stale()) {
       return
     }
@@ -690,9 +697,9 @@ export class DataPanel extends LitElement {
       this._allState = { changed: Boolean(list.changed), partial: Boolean(list.partial) }
       if (list.partial) {
         const message = this._t("tooMany", { count: list.records.length })
-        this._alert = { type: "warning", message }
+        this._alert = { type: "warning", message, load: true }
       } else if (list.changed) {
-        this._alert = { type: "warning", message: this._t("listMoved") }
+        this._alert = { type: "warning", message: this._t("listMoved"), load: true }
       }
       // The sort order can name a field that only the records make known.
       this._sample(list.records)
@@ -887,6 +894,7 @@ export class DataPanel extends LitElement {
     let count = null
     let received = 0
     let changed = false
+    let before = null
     for (let number = 1; number <= MAX_PAGES; number++) {
       let query
       try {
@@ -933,18 +941,25 @@ export class DataPanel extends LitElement {
         keys.add(key)
         return true
       })
-      // An API that gives the same records again does not page by a number.
-      if (number > 1 && !fresh.length) {
+      // An API that gives the same records again does not page in the way that the panel
+      // asks. Records with no key show this only as a page that is the same as the last.
+      const text = JSON.stringify(list.records)
+      if (number > 1 && (!fresh.length || text === before)) {
         return { records, changed, partial: true }
       }
+      before = text
       // A record that a write moved to a later page comes a second time.
       changed ||= fresh.length < list.records.length
-      records.push(...fresh)
+      for (const record of fresh) {
+        records.push(record)
+      }
       size ??= list.records.length
       received += list.records.length
-      const more = page && (page.count === null ? page.hasNext : received < page.count)
+      // The last page can come with no count of its own.
+      const total = page?.count ?? count
+      const more = page && (total === null ? page.hasNext : received < total)
       if (!more) {
-        return { records, changed }
+        return { records, changed: changed || (total !== null && received < total) }
       }
     }
 
@@ -991,7 +1006,7 @@ export class DataPanel extends LitElement {
         await new Promise((resolve) => this._loadWaiters.push(resolve))
       }
       // The load that failed told the user so. Its records are not those of the list.
-      if (stale() || (waited && this._alert?.load)) {
+      if (stale() || (waited && this._alert?.load && this._alert.type === "error")) {
         return
       }
 
@@ -1386,10 +1401,10 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     this._setView(key, null)
     await this.updateComplete
-    if (inside && !this.contains(document.activeElement)) {
+    if (inside && !this.contains(focused(this))) {
       this._focusAction(key, view.kind)
     }
   }
@@ -1433,7 +1448,7 @@ export class DataPanel extends LitElement {
   // The element that had the focus can go away with a change. Then the focus stays in the panel.
   async _keepFocus(inside) {
     await this.updateComplete
-    if (!inside || this.contains(document.activeElement)) {
+    if (!inside || this.contains(focused(this))) {
       return
     }
 
@@ -1488,12 +1503,12 @@ export class DataPanel extends LitElement {
   }
 
   async _setPage(page) {
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     this._wantPage = page
     await this._listChanged({ keepPage: true })
     await this.updateComplete
     // The button of the new page is now the mark of the current page.
-    if (inside && !this.contains(document.activeElement)) {
+    if (inside && !this.contains(focused(this))) {
       this.querySelector(":scope > .dp-body > .dp-footer [aria-current=page]")?.focus()
     }
   }
@@ -1623,7 +1638,7 @@ export class DataPanel extends LitElement {
     const { [name]: gone, ...filters } = this._filters
     this._filters = filters
     this._addedFilters = this._addedFilters.filter((item) => item !== name)
-    this._pickers.delete(`${this._uid}-filter-${name}`)
+    this._dropFilterPickers(name)
     // The user does not want a filter here that showed by itself: the count starts again.
     if (this._frequentFilters.includes(name)) {
       this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
@@ -1641,10 +1656,22 @@ export class DataPanel extends LitElement {
     return this.querySelector(":scope > .dp-header [data-action=filter]")
   }
 
+  // Forget what the user typed in the box that searches the records of a filter.
+  _dropFilterPickers(name = null) {
+    const start = `${this._uid}-filter-`
+    for (const [id, picker] of [...this._pickers]) {
+      if (name === null ? id.startsWith(start) : id === start + name) {
+        clearTimeout(picker.timer)
+        this._pickers.delete(id)
+      }
+    }
+  }
+
   async _clearFilters() {
     this._filters = {}
     this._heldFilters = {}
     this._addedFilters = []
+    this._dropFilterPickers()
     await this.updateComplete
     ;(this._filterNode() || this._filterToggle())?.focus()
     this._listChanged()
@@ -1753,7 +1780,7 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     const endpoint = resource.endpoints.update
     const inputs = readInputs(event.target)
     let fields = [field]
@@ -1817,7 +1844,7 @@ export class DataPanel extends LitElement {
     this._emit("dp-change", { action: "update", record: result.data })
     await this.refresh()
     await this.updateComplete
-    if (open && inside && !this.contains(document.activeElement)) {
+    if (open && inside && !this.contains(focused(this))) {
       this._focusPencil(key, field)
     }
   }
@@ -1861,7 +1888,7 @@ export class DataPanel extends LitElement {
         }
       }
     } else {
-      const inside = this.contains(document.activeElement)
+      const inside = this.contains(focused(this))
       yes = await new Promise((resolve) => {
         this._question = { message, label, danger, inside, resolve }
       })
@@ -1910,7 +1937,7 @@ export class DataPanel extends LitElement {
   }
 
   async _delete(record, key) {
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     const sure = await this._ask(this._t("deleteQuestion"), {
       label: this._t("delete"),
       danger: true,
@@ -1959,7 +1986,7 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     const question = this._t("deleteManyQuestion", { count: selected.length })
     const records = await this._ask(question, {
       label: this._t("delete"),
@@ -2019,7 +2046,7 @@ export class DataPanel extends LitElement {
     if (records && !this._permitsAll(records, action.name, reach)) {
       return
     }
-    const inside = this.contains(document.activeElement)
+    const inside = this.contains(focused(this))
     if (action.confirm) {
       const sure = await this._ask(action.confirm, {
         label: action.label ?? humanize(action.name, this._resource.inflections),
@@ -2152,7 +2179,7 @@ export class DataPanel extends LitElement {
   // The records of an association decide the control of its filter: a list, or a box that
   // searches. The new control takes the focus of the one that it replaces.
   async _keepFilterFocus() {
-    const active = this.getRootNode().activeElement
+    const active = focused(this)
     const filter = active?.closest?.(".dp-filter")
     if (!filter || filter.closest("data-panel") !== this) {
       return
@@ -2167,7 +2194,7 @@ export class DataPanel extends LitElement {
   // New results can take away the result that has the focus. The search box takes the focus
   // then, with its results open.
   async _keepPickerFocus() {
-    const option = document.activeElement
+    const option = focused(this)
     if (!option?.matches?.(".dp-options [role=option]") || option.closest("data-panel") !== this) {
       return
     }
@@ -3517,7 +3544,7 @@ export class DataPanel extends LitElement {
     const onListKey = (event) => {
       const input = boxOf(event).querySelector("input")
       const options = [...event.currentTarget.querySelectorAll("[role=option]")]
-      const index = options.indexOf(document.activeElement)
+      const index = options.indexOf(focused(event.currentTarget))
       if (event.key === "Escape") {
         event.stopPropagation()
         close()

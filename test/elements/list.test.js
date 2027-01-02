@@ -818,7 +818,7 @@ test("warns when the pages of the export end before the count of the first one",
   const files = downloads(t)
   const { api } = paged({
     1: { count: 4, next: "more", results: [{ id: 1 }, { id: 2 }] },
-    2: { count: 2, next: null, results: [] },
+    2: { count: 4, next: null, results: [] },
   })
   const panel = await mount("/things", { schema: false, canExport: true, fetch: api })
   await click(panel, header(panel), "Export")
@@ -971,4 +971,58 @@ test("pages by an offset with the size of the pages that the API chose", async (
     ["", 10, 20, 30, 40, 50].map((place) => `/api/drf/users/${place && `?offset=${place}`}`),
   )
   assert.equal(count(local), "57 Total")
+})
+
+test("warns when the last page of the export comes before the count is reached", async (t) => {
+  const files = downloads(t)
+  const { api } = paged({
+    1: { count: 5, next: "more", results: [{ id: 1 }, { id: 2 }] },
+    2: { next: null, results: [{ id: 3 }] },
+    3: { next: null, results: [] },
+  })
+  const panel = await mount("/things", { schema: false, canExport: true, fetch: api })
+  await click(panel, header(panel), "Export")
+
+  assert.deepEqual(await exported(files[0]), ["1", "2", "3"])
+  assert.ok(text(panel.querySelector(".dp-alert-warning span")).startsWith("The list changed"))
+})
+
+test("stops the export when records with no key come again", async (t) => {
+  const files = downloads(t)
+  const { api, calls } = paged(() => ({ next: "more", results: [{ name: "a" }] }))
+  const config = { schema: false, canExport: true, fields: ["name"], fetch: api }
+  const panel = await mount("/things", config)
+  calls.length = 0
+  await click(panel, header(panel), "Export")
+
+  assert.equal(calls.length, 2)
+  assert.deepEqual(await exported(files[0]), ["a"])
+  assert.ok(text(panel.querySelector(".dp-alert-warning span")).startsWith("Too many records"))
+})
+
+test("takes the warning of a load away when the next load has the whole list", async () => {
+  let moved = true
+  const { api } = paged((page) =>
+    page === 1
+      ? { count: moved ? 4 : 3, next: "more", results: [{ id: 1 }, { id: 2 }] }
+      : { count: moved ? 4 : 3, next: null, results: moved ? [{ id: 2 }, { id: 3 }] : [{ id: 3 }] },
+  )
+  const panel = await mount("/things", { schema: false, clientSide: true, fetch: api })
+  assert.ok(panel.querySelector(".dp-alert-warning"))
+
+  moved = false
+  await click(panel, header(panel), "Refresh")
+  assert.equal(panel.querySelector(".dp-alert-warning"), null)
+  assert.equal(rows(panel).length, 3)
+})
+
+test("ends a load that fails inside the panel", async () => {
+  const panel = await mount("/api/users")
+  panel._loadList = async () => {
+    throw new Error("Broken")
+  }
+  await click(panel, header(panel), "Refresh")
+
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "Broken")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
 })

@@ -133,6 +133,16 @@ function applyAttributes(element, attributes) {
   }
 }
 
+/**
+ * The element with the focus. In a shadow tree, the document knows only the host of the tree.
+ *
+ * @param {Node} node  A node of the tree to look in.
+ * @returns {Element|null}
+ */
+export function focused(node) {
+  return node.getRootNode().activeElement ?? null
+}
+
 // The Enter key in a search box must not send the form around it.
 function keepEnter(event) {
   if (event.key === "Enter") {
@@ -167,7 +177,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
   const onListKey = (event) => {
     const search = boxOf(event).querySelector(".dp-picker-search")
     const options = [...event.currentTarget.querySelectorAll("[role=option]")]
-    const index = options.indexOf(document.activeElement)
+    const index = options.indexOf(focused(event.currentTarget))
     if (event.key === "Escape") {
       event.stopPropagation()
       panel._openPicker(id, false)
