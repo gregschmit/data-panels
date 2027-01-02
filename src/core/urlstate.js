@@ -1,5 +1,6 @@
 // Keep the page, the order, the search, the filters and the scopes of a panel in the address of
-// the page, so that a reload, or a link, shows the same records.
+// the page, so that a reload, or a link, shows the same records. The address can also name
+// the one record that the panel shows in its dialog.
 
 const FILTER = "filter."
 // The first group of scopes with no name is `scope`. Another group is `scope.<key>`.
@@ -16,6 +17,7 @@ const SCOPE = "scope"
  * @property {Record<string, string>} filters  By field name.
  * @property {Record<string, string[]|null>} [scopes]  The names of the scopes, by the key of
  *   their group. An empty list says that the user took the scopes of the group off.
+ * @property {string|null} [show]  The key of the record in the show dialog.
  */
 
 /**
@@ -54,6 +56,7 @@ export function readUrlState(search, prefix) {
     search: params.get(`${prefix}search`),
     filters,
     scopes,
+    show: params.get(`${prefix}show`) || null,
   }
 }
 
@@ -70,7 +73,7 @@ export function writeUrlState(search, prefix, state) {
     key ? `${SCOPE}.${key}` : SCOPE,
     names ? names.join(",") : null,
   ])
-  const own = ["page", "size", "sort", "search", ...scopes.map(([name]) => name)].map(
+  const own = ["page", "size", "sort", "search", "show", ...scopes.map(([name]) => name)].map(
     (name) => prefix + name,
   )
   for (const name of [...params.keys()]) {
@@ -88,6 +91,7 @@ export function writeUrlState(search, prefix, state) {
     set(FILTER + name, value)
   }
   scopes.forEach(([name, value]) => set(name, value))
+  set("show", state.show ?? null)
 
   const string = params.toString()
 

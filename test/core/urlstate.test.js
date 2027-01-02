@@ -15,6 +15,7 @@ test("reads the list of a panel from the address of the page", () => {
     search: "bob j",
     filters: { status: "busy" },
     scopes: {},
+    show: null,
   })
   assert.deepEqual(readUrlState(search, "teams."), {
     page: 9,
@@ -23,6 +24,7 @@ test("reads the list of a panel from the address of the page", () => {
     search: null,
     filters: {},
     scopes: {},
+    show: null,
   })
 })
 
@@ -109,4 +111,21 @@ test("leaves the parameters of a panel with a longer name where they are", () =>
   )
   // A state with no scopes, as a page wrote it before the panel had them.
   assert.equal(writeUrlState(before, "users.", none), before)
+})
+
+test("reads and writes the record of the show dialog", () => {
+  assert.equal(readUrlState("?users.show=7&teams.show=a%2Fb", "users.").show, "7")
+  assert.equal(readUrlState("?users.show=7&teams.show=a%2Fb", "teams.").show, "a/b")
+  assert.equal(readUrlState("?users.show=", "users.").show, null)
+  assert.equal(readUrlState("?show=7", "users.").show, null)
+
+  const state = { page: null, pageSize: null, sort: null, search: null, filters: {} }
+  assert.equal(writeUrlState("?tab=2", "users.", { ...state, show: "7" }), "?tab=2&users.show=7")
+  assert.equal(
+    writeUrlState("?users.show=7&teams.show=9", "users.", { ...state, show: "a/b" }),
+    "?teams.show=9&users.show=a%2Fb",
+  )
+  // A state with no record takes the record out of the address.
+  assert.equal(writeUrlState("?users.show=7&teams.show=9", "users.", state), "?teams.show=9")
+  assert.equal(writeUrlState("?users.show=7", "users.", { ...state, show: null }), "")
 })

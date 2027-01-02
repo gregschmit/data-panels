@@ -416,6 +416,61 @@ test("gives a nested panel the parser of Markdown of its panel", () => {
   assert.equal(DEFAULTS.markdown, null)
 })
 
+test("makes the sections, the side panel and the tabs of the detail view", () => {
+  const build = (config) =>
+    buildResource(
+      mergeConfig(DEFAULTS, {
+        src: "/api/users",
+        fields: ["id", "login", "email", "phone", "secret", "made", "emails", "notes"],
+        fieldConfig: {
+          secret: { writeOnly: true },
+          emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+        },
+        ...config,
+      }),
+    )
+
+  // With no list: each field that the API gives, in one section with no title.
+  const plain = build({})
+  assert.deepEqual(plain.showSections, [
+    { title: null, fields: ["id", "login", "email", "phone", "made", "emails", "notes"] },
+  ])
+  assert.deepEqual(plain.showFields, ["id", "login", "email", "phone", "made", "emails", "notes"])
+  assert.deepEqual(plain.showSide, [])
+  assert.deepEqual(plain.showTabs, [])
+  assert.equal(plain.showModal, null)
+
+  const resource = build({
+    showFields: ["id", "login", { Contact: ["email", { More: ["phone"] }] }, "notes", "login"],
+    showSide: ["made", { Keys: ["id", "secret"] }],
+    showTabs: ["emails", "notes", "emails"],
+    showModal: true,
+  })
+  // A field is in one part: a tab, then the side panel, then the sections.
+  assert.deepEqual(resource.showTabs, ["emails"], "only a field with a nested panel has a tab")
+  assert.deepEqual(resource.showSide, [
+    { title: null, fields: ["made"] },
+    { title: "Keys", fields: ["id"] },
+  ])
+  assert.deepEqual(resource.showSections, [
+    { title: null, fields: ["login"] },
+    { title: "Contact", fields: ["email", "phone"] },
+    { title: null, fields: ["notes"] },
+  ])
+  assert.deepEqual(resource.showFields, ["login", "email", "phone", "notes"])
+  assert.deepEqual(resource.showModal, { width: null })
+
+  // With no list of its own, the main part has the fields that the other parts do not.
+  const rest = build({ showSide: ["made"], showTabs: ["emails"] })
+  assert.deepEqual(rest.showSections, [
+    { title: null, fields: ["id", "login", "email", "phone", "notes"] },
+  ])
+
+  assert.deepEqual(build({ showModal: { width: " 90em " } }).showModal, { width: "90em" })
+  assert.deepEqual(build({ showModal: { width: 90 } }).showModal, { width: null })
+  assert.equal(build({ showModal: false }).showModal, null)
+})
+
 test("gives the headers only to a panel for the same origin", () => {
   const resource = buildResource(
     mergeConfig(DEFAULTS, { src: "/api/users", headers: { Authorization: "x" } }),

@@ -134,9 +134,18 @@ import { phrase } from "./words.js"
  */
 
 /**
- * A list of field names for a form. An object makes a named group: `{ Contact: ["email"] }`.
+ * A list of field names for a form, or for the detail view. An object makes a named group:
+ * `{ Contact: ["email"] }`.
  *
  * @typedef {Array<string|Record<string, FieldList>>} FieldList
+ */
+
+/**
+ * A part of the detail view: fields below a title.
+ *
+ * @typedef {object} ShowSection
+ * @property {string|null} title  Null for the fields outside a group.
+ * @property {string[]} fields
  */
 
 /**
@@ -391,11 +400,34 @@ export const DEFAULTS = {
    */
   listFields: null,
   /**
-   * The fields of the detail view. Default: `fields`.
+   * The fields of the detail view. Default: `fields`. An object makes a section with a title:
+   * `{ Contact: ["email"] }`.
+   *
+   * @type {FieldList|null}
+   */
+  showFields: null,
+  /**
+   * The fields of the side panel of the detail view, which is beside the other fields on a
+   * wide screen: `["created_at", "updated_at"]`. An object makes a section with a title.
+   *
+   * @type {FieldList|null}
+   */
+  showSide: null,
+  /**
+   * The fields that have a tab in the detail view, after the tab of the other fields. Each
+   * must have a nested panel (see `panel` of an association).
    *
    * @type {string[]|null}
    */
-  showFields: null,
+  showTabs: null,
+  /**
+   * Show a record in a large dialog, one record at a time, in place of the view below its
+   * row. With `urlState`, the address of the page keeps the record, so that a link opens it.
+   * True, or `{ width }`: the greatest width of the dialog, as a length of CSS.
+   *
+   * @type {boolean|{width?: string}}
+   */
+  showModal: false,
   /**
    * The fields of the form of a new record. Default: those that the API takes.
    *
@@ -980,6 +1012,47 @@ function flatten(list) {
   return list.flatMap((item) => (isObject(item) ? Object.values(item).flatMap(flatten) : [item]))
 }
 
+/**
+ * The sections of a list for the detail view. Each group is a section, and so are the names
+ * between two groups.
+ *
+ * @param {FieldList} list
+ * @param {(name: string) => boolean} keeps  False for a name that is not for this part.
+ * @returns {ShowSection[]}  No section is empty, and no name is there two times.
+ */
+function showSections(list, keeps) {
+  const seen = new Set()
+  const take = (names) =>
+    names.filter((name) => keeps(name) && !seen.has(name) && Boolean(seen.add(name)))
+  /** @type {ShowSection[]} */
+  const sections = []
+  /** @type {ShowSection|null} */
+  let loose = null
+  for (const item of list) {
+    if (isObject(item)) {
+      loose = null
+      for (const [title, names] of Object.entries(item)) {
+        sections.push({ title, fields: take(flatten(names)) })
+      }
+      continue
+    }
+    if (!loose) {
+      loose = { title: null, fields: [] }
+      sections.push(loose)
+    }
+    loose.fields.push(...take([item]))
+  }
+
+  return sections.filter((section) => section.fields.length > 0)
+}
+
+// The greatest width of the show dialog, or null for the width of the panel's styles.
+function showWidth(given) {
+  const width = isObject(given) ? given.width : null
+
+  return typeof width === "string" && width.trim() ? width.trim() : null
+}
+
 const KINDS = ["belongsTo", "hasOne", "hasMany", "habtm"]
 const ALERTS = ["info", "success", "warning", "error"]
 
@@ -1198,8 +1271,8 @@ function buildScopeCounts(given) {
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
- *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"scopeCounts"|"summary"|"sortable"
- *   |"searchable"|"live"|"locale"|"endpoints"> & {
+ *   |"showSide"|"showTabs"|"showModal"|"createFields"|"updateFields"|"filterFields"|"scopes"
+ *   |"scopeCounts"|"summary"|"sortable"|"searchable"|"live"|"locale"|"endpoints"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -1212,6 +1285,10 @@ function buildScopeCounts(given) {
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
+ *   showSections: ShowSection[],
+ *   showSide: ShowSection[],
+ *   showTabs: string[],
+ *   showModal: {width: string|null}|null,
  *   createFields: FieldList,
  *   updateFields: FieldList,
  *   filterFields: string[],
@@ -1255,6 +1332,8 @@ export function buildResource(config, schema = null, sample = null) {
   const lists = {
     listFields: config.listFields,
     showFields: config.showFields,
+    showSide: config.showSide,
+    showTabs: config.showTabs,
     createFields: config.createFields,
     updateFields: config.updateFields,
     exportFields: config.exportFields,
@@ -1438,6 +1517,18 @@ export function buildResource(config, schema = null, sample = null) {
     const field = fields[name]
     return !(field.type === "virtual" && field.association?.panel && !field.render)
   })
+  // The detail view: the tabs, the side panel, then the sections of the other fields. A field
+  // is in one of them.
+  const shows = (name) => Boolean(fields[name]) && !fields[name].writeOnly
+  const tabs = [...new Set(lists.showTabs || [])].filter(
+    (name) => shows(name) && Boolean(fields[name].association?.panel),
+  )
+  const side = showSections(lists.showSide || [], (name) => shows(name) && !tabs.includes(name))
+  const aside = new Set([...tabs, ...side.flatMap((section) => section.fields)])
+  const sections = showSections(
+    lists.showFields || readable,
+    (name) => shows(name) && !aside.has(name),
+  )
   const can = schema?.can
   const discovered = config.discoverActions ? schema?.extraActions || [] : []
   const params = schema?.queryParams || []
@@ -1474,7 +1565,11 @@ export function buildResource(config, schema = null, sample = null) {
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
-    showFields: lists.showFields || readable,
+    showFields: sections.flatMap((section) => section.fields),
+    showSections: sections,
+    showSide: side,
+    showTabs: tabs,
+    showModal: config.showModal ? { width: showWidth(config.showModal) } : null,
     createFields: lists.createFields || takenBy(endpoints.create.method),
     updateFields: lists.updateFields || takenBy(endpoints.update.method),
     filterFields: filterFields.filter((name) => name in fields && !scoped.has(name)),
