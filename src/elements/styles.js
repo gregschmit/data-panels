@@ -911,13 +911,16 @@ const CSS = `
     position: sticky;
     inset-inline-end: 0;
   }
+  /* A table wider than its values gives the room to the values, not to the buttons. */
   data-panel td.dp-row-actions {
+    width: 1%;
     background-color: inherit;
     text-align: end;
     white-space: nowrap;
   }
   /* The heading of that column has the Columns button, and the buttons for the refresh. */
   data-panel th.dp-actions-head {
+    width: 1%;
     padding-block: 0;
     text-align: end;
     white-space: nowrap;
@@ -1124,6 +1127,9 @@ const CSS = `
     }
     data-panel .dp-footer select {
       height: 36px;
+    }
+    data-panel .dp-menu-item {
+      min-height: 44px;
     }
     data-panel input:is([type="checkbox"], [type="radio"]) {
       width: 20px;
@@ -1379,7 +1385,10 @@ const CSS = `
     font-size: 0.9em;
     font-weight: 600;
     pointer-events: none;
-    white-space: nowrap;
+    /* The width does not depend on the last place of the tip. A long text wraps in a narrow
+       window. */
+    width: max-content;
+    max-width: calc(100vw - 24px);
   }
   data-panel .dp-dialog {
     box-sizing: border-box;
@@ -1723,7 +1732,8 @@ const CSS = `
     :scope .dp-btn.dp-iconic .dp-icon.dp-chevron {
       display: none;
     }
-    :scope .dp-scope {
+    :scope .dp-scope,
+    :scope .dp-menu-item {
       min-height: 44px;
     }
     :scope .dp-scope-bar,
@@ -1774,8 +1784,9 @@ const CSS = `
     :scope td.dp-editing {
       min-width: 18em;
     }
-    /* The last column stays in sight. It has one button: the Columns button in its heading,
-       and the menu of the actions in a row. A line shows where the other columns go under it. */
+    /* The last column stays in sight. It is two buttons wide: Columns and the state of the
+       server in its heading, and Show and the menu of the other actions in a row. A line shows
+       where the other columns go under it. */
     :scope td.dp-row-actions,
     :scope th.dp-actions-head {
       padding-inline: 0.15em;

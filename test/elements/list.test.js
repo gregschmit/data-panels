@@ -1543,7 +1543,7 @@ test("keeps the page that the user wants when the lookup of the page size fails"
 })
 
 // A panel with a width, and a way to change it as the browser does.
-async function sized(t, width, config) {
+async function sized(t, width, config, src = "/api/users") {
   const observers = []
   const given = globalThis.ResizeObserver
   t.after(() => (globalThis.ResizeObserver = given))
@@ -1556,7 +1556,7 @@ async function sized(t, width, config) {
 
     disconnect() {}
   }
-  const panel = await mount("/api/users", config, (node) => {
+  const panel = await mount(src, config, (node) => {
     node.getBoundingClientRect = () => ({ width })
   })
   const resize = async (now) => {
@@ -1591,6 +1591,32 @@ test("keeps the search box before the buttons at every width, with what the user
   await resize(1200)
   assert.deepEqual(order(), ["dp-search", "dp-buttons"])
   assert.ok(header(panel).querySelector(".dp-search") === search)
+})
+
+test("keeps the focus on the same action of a row when the panel gets narrow or wide", async (t) => {
+  const { panel, resize } = await sized(t, 1200, {})
+  const cell = () => rows(panel)[0].querySelector("td.dp-row-actions")
+  const more = () => cell().querySelector(":scope > .dp-menu-wrap > button[data-action=menu]")
+  button(cell(), "Edit").focus()
+
+  // Edit goes in the menu, which is closed: its button takes the focus.
+  await resize(300)
+  assert.ok(panel.classList.contains("dp-compact"))
+  assert.ok(document.activeElement === more())
+
+  // Show is a button at both widths.
+  button(cell(), "Show").focus()
+  await resize(1200)
+  assert.ok(!panel.classList.contains("dp-compact"))
+  assert.ok(document.activeElement === button(cell(), "Show"))
+
+  // A wide row with no menu: the first button of the row.
+  const { panel: plain, resize: again } = await sized(t, 300, {}, "/api/teams")
+  const first = () => rows(plain)[0].querySelector("td.dp-row-actions button")
+  rows(plain)[0].querySelector("td.dp-row-actions button[data-action=menu]").focus()
+  await again(1200)
+  assert.ok(rows(plain)[0].querySelector("button[data-action=menu]") === null)
+  assert.ok(document.activeElement === first())
 })
 
 test("puts the search box at the start of a header that has no title and no description", async () => {

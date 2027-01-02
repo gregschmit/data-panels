@@ -205,6 +205,7 @@ test("says that the connection is lost, and loads the records when it is back", 
   const before = loads()
 
   newest().onclose()
+  await pause()
   await settle(panel)
   assert.equal(text(status), "Reconnecting…")
   // The server can be gone with the connection. The answer says that it is not.
@@ -227,6 +228,7 @@ test("finds out that the server is gone when the connection for updates goes", a
 
   mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
   newest().onclose()
+  await pause()
   await settle(panel)
   mock.gate = null
   assert.ok(status(panel).classList.contains("dp-status-down"))
@@ -248,8 +250,75 @@ test("does not ask for the records when the connection goes during a pause", asy
   const before = loads()
 
   newest().onclose()
+  await pause()
   await settle(panel)
   assert.equal(loads(), before)
+})
+
+test("asks for the records once for a connection that fails again and again", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  const before = loads()
+
+  newest().onclose()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+  // The next try to connect fails too.
+  await wait(850)
+  assert.equal(FakeSocket.all.length, 2)
+  newest().onclose()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+})
+
+test("asks for the records when the page shows again after a connection went", async (t) => {
+  let hidden = false
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden })
+  t.after(() => delete document.hidden)
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  const before = loads()
+
+  hidden = true
+  mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
+  newest().onclose()
+  await pause()
+  assert.equal(loads(), before)
+
+  hidden = false
+  document.dispatchEvent(new Event("visibilitychange"))
+  await pause()
+  await settle(panel)
+  mock.gate = null
+  assert.equal(loads(), before + 1)
+  assert.ok(status(panel).classList.contains("dp-status-down"))
+})
+
+test("waits for an action in progress before it asks for the records of a lost connection", async () => {
+  const panel = await mount("/api/users", {
+    live: "/cable",
+    memberActions: [{ name: "promote", label: "Promote" }],
+  })
+  await open(panel)
+  const before = loads()
+  const release = hold((call) => call.method === "POST")
+  try {
+    // No wait for the end of the request: the test holds it.
+    button(rows(panel)[0].querySelector(".dp-menu"), "Promote").click()
+    await tick(panel)
+    newest().onclose()
+    await pause()
+    await tick(panel)
+    assert.equal(loads(), before, "the action is still on its way")
+  } finally {
+    release()
+  }
+  await pause()
+  await pause()
+  await settle(panel)
+  assert.ok(loads() > before)
 })
 
 test("loads the records when the connection opens after the first load", async () => {

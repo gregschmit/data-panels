@@ -796,38 +796,14 @@ test("does not take a request to another site for the state of its server", asyn
   assert.equal(stateOf(panel), "up")
 })
 
-test("has the buttons for the refresh first in the header of a narrow panel", async () => {
+test("has the buttons for the refresh in the head of the last column of a narrow panel", async () => {
   const buttons = (panel) => actions(panel.querySelector(":scope > .dp-header .dp-buttons"))
-  const filters = { filterFields: ["status"] }
-  const panel = await mount("/api/users", { ...filters, compact: true })
-  assert.deepEqual(buttons(panel).slice(0, 2), ["refresh", "filter"])
-  // The head of the last column has one button.
-  assert.deepEqual(actions(head(panel)), ["columns"])
+  const panel = await mount("/api/users", { compact: true })
+  // Two buttons, as in each row.
+  assert.deepEqual(actions(head(panel)), ["columns", "refresh"])
+  assert.ok(!buttons(panel).includes("refresh"))
 
-  const auto = await mount("/api/users", { ...SLOW, ...filters, compact: true, canRefresh: true })
-  assert.deepEqual(buttons(auto).slice(0, 3), ["refresh", "status", "filter"])
-  assert.deepEqual(actions(head(auto)), ["columns"])
-
-  // Once only, also with no table.
-  cut()
-  const failed = await mount("/api/users", { ...SLOW, compact: true })
-  assert.equal(buttons(failed).filter((name) => name === "status").length, 1)
-  assert.equal(buttons(failed)[0], "status")
-  join()
-  const one = await mount("/api/account", { ...SLOW, compact: true })
-  assert.equal(buttons(one)[0], "status")
-  assert.equal(buttons(one).filter((name) => name === "status").length, 1)
-})
-
-test("keeps the focus on the state button of a narrow panel with the first records", async () => {
-  cut()
-  const panel = await mount("/api/users", { ...SLOW, compact: true })
-  status(panel).focus()
-
-  join()
-  status(panel).click()
-  await settle(panel)
-  assert.equal(rows(panel).length > 0, true)
-  assert.ok(header(panel).contains(status(panel)))
-  assert.ok(document.activeElement === status(panel))
+  const auto = await mount("/api/users", { ...SLOW, compact: true })
+  assert.deepEqual(actions(head(auto)), ["columns", "status"])
+  assert.ok(!buttons(auto).includes("status"))
 })

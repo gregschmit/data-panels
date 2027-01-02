@@ -401,6 +401,17 @@ function labelText(label) {
 /** @type {WeakMap<object, string>} */
 const labelTexts = new WeakMap()
 
+/**
+ * An item of a menu that is not open cannot take the focus. The button of its menu takes it.
+ *
+ * @param {HTMLElement|null} button
+ */
+function outside(button) {
+  const trigger = button?.closest(".dp-menu-wrap")?.querySelector(":scope > button")
+
+  return /** @type {HTMLElement|null} */ (trigger ?? button)
+}
+
 /** @param {ToggleEvent} event */
 function onMenuToggle(event) {
   const menu = /** @type {HTMLElement} */ (event.currentTarget)
@@ -1312,9 +1323,7 @@ export class DataPanel extends LitElement {
 
     const place = find(
       this,
-      this._isSingular || this._compact
-        ? ":scope > .dp-header"
-        : ":scope > .dp-body > .dp-table-wrapper thead",
+      this._isSingular ? ":scope > .dp-header" : ":scope > .dp-body > .dp-table-wrapper thead",
     )
     ;(find(place, `[data-action=${action}]`) ?? find(place, "[data-action=status]"))?.focus()
   }
@@ -2506,9 +2515,10 @@ export class DataPanel extends LitElement {
         this._liveState = state
         this._emit("dp-live", { state })
         // The connection can go away with its server, and a panel with no other automatic
-        // load would not learn of that. The list also misses the changes from now on.
-        if (lost && current() && this._ready && !this._paused && !document.hidden) {
-          this.refresh({ quiet: true })
+        // load would not learn of that. The list also misses the changes from now on. The load
+        // waits, as for a change: for a hidden page, a pause, and a write in progress.
+        if (lost && current() && this._ready) {
+          this._liveChange()
         }
         if (state !== "open" || !current()) {
           return
@@ -2845,7 +2855,12 @@ export class DataPanel extends LitElement {
     /** @param {ReturnType<typeof at>} state */
     const apply = (state) => {
       this.classList.toggle("dp-compact", state.compact)
+      const changed = state.compact !== this._compact
       this._compact = state.compact
+      // After the change, so that it waits for the update that the change starts.
+      if (changed) {
+        this._keepFocusAcross()
+      }
       this.classList.toggle("dp-wide", state.wide)
       if (state.narrow.join() !== this._narrow.join()) {
         this._narrow = state.narrow
@@ -3245,7 +3260,33 @@ export class DataPanel extends LitElement {
         ? find(this, `:scope > .dp-header ${selector}`) ||
           find(this, `:scope > .dp-body > .dp-table-wrapper > table > thead ${selector}`)
         : find(this._rowOf(key), selector)
-    ;(button || find(this, ":scope > .dp-header button"))?.focus()
+    ;(outside(button) || find(this, ":scope > .dp-header button"))?.focus()
+  }
+
+  /**
+   * A narrow row has some of its actions in a menu. When the width changes, the button that
+   * has the focus can go, and the focus goes to the button that does the same thing.
+   */
+  async _keepFocusAcross() {
+    const now = focused(this)
+    const row = now?.closest("tr.dp-record")
+    const action = now?.closest("[data-action]")?.getAttribute("data-action")
+    if (!row || !action || row.closest("data-panel") !== this) {
+      return
+    }
+
+    const index = Number(row.getAttribute("data-row"))
+    const key = this._keyOf(this.records[index], index)
+    await this.updateComplete
+    if (this.contains(focused(this))) {
+      return
+    }
+
+    const place = this._rowOf(key)
+    ;(
+      outside(find(place, `[data-action="${action}"]`)) ||
+      find(place, ":scope > td.dp-row-actions button")
+    )?.focus()
   }
 
   /**
@@ -5878,9 +5919,13 @@ export class DataPanel extends LitElement {
      * @param {{onClick: Function}} item
      */
     const choose = (event, item) => {
-      ;/** @type {HTMLElement|null} */ (
+      const menu = /** @type {HTMLElement|null} */ (
         /** @type {HTMLElement} */ (event.currentTarget).closest(".dp-menu")
-      )?.hidePopover?.()
+      )
+      menu?.hidePopover?.()
+      // A tap does not focus a button in Safari, so the closed menu gives the focus to the page.
+      // The action starts from the button of the menu, as it does after a click elsewhere.
+      ;/** @type {HTMLElement|null} */ (menu?.previousElementSibling)?.focus()
       item.onClick()
     }
 
@@ -5977,24 +6022,22 @@ export class DataPanel extends LitElement {
       [record],
       fold,
     )
+    const showing = show && resource.can.show && permits("show")
+    const edit = resource.can.update && reachable && permits("update")
+    const remove = resource.can.delete && reachable && permits("delete")
+    const showButton = showing
+      ? this._button({
+          label: this._t("Show"),
+          icon: "eye",
+          action: "show",
+          onClick: () =>
+            resource.showModal ? this._openRecord(key) : this._toggleView(key, "show"),
+        })
+      : nothing
     if (fold) {
-      // The actions of a row in a narrow table: all in one menu, so that the column that stays
-      // in sight is one button wide. Delete is last, away from the others.
-      const showing = show && resource.can.show && permits("show")
-      const edit = resource.can.update && reachable && permits("update")
-      const remove = resource.can.delete && reachable && permits("delete")
+      // The last column of a narrow table stays in sight, so it is two buttons wide: Show, and
+      // a menu with the other actions. Delete is last, away from the others.
       const items = [
-        ...(showing
-          ? [
-              {
-                name: "show",
-                label: this._t("Show"),
-                icon: "eye",
-                onClick: () =>
-                  resource.showModal ? this._openRecord(key) : this._toggleView(key, "show"),
-              },
-            ]
-          : []),
         ...(edit
           ? [
               {
@@ -6019,23 +6062,15 @@ export class DataPanel extends LitElement {
           : []),
       ]
 
-      return this._menu(`${this._idOf(key)}${place}-menu`, this._t("More"), items)
+      const menu = this._menu(`${this._idOf(key)}${place}-menu`, this._t("More"), items)
+
+      return html`${showButton}${menu}`
     }
 
     return html`
+      ${showButton}
       ${
-        show && resource.can.show && permits("show")
-          ? this._button({
-              label: this._t("Show"),
-              icon: "eye",
-              action: "show",
-              onClick: () =>
-                resource.showModal ? this._openRecord(key) : this._toggleView(key, "show"),
-            })
-          : nothing
-      }
-      ${
-        resource.can.update && reachable && permits("update")
+        edit
           ? this._button({
               label: this._t("Edit"),
               icon: "pencil",
@@ -6046,7 +6081,7 @@ export class DataPanel extends LitElement {
       }
       ${extra.inline}
       ${
-        resource.can.delete && reachable && permits("delete")
+        remove
           ? this._button({
               label: this._t("Delete"),
               icon: "trash",
@@ -6135,11 +6170,6 @@ export class DataPanel extends LitElement {
         }
         <span class="dp-buttons">
           ${
-            // A narrow table has room for one button in the head of its last column, the
-            // Columns button. So these are the first buttons of the header.
-            this._compact ? this._renderRefresh(resource) : nothing
-          }
-          ${
             loaded && resource.filterFields.length && !this._isSingular
               ? this._button({
                   label: this._t(filtered ? "Filters (on)" : "Filters"),
@@ -6177,9 +6207,7 @@ export class DataPanel extends LitElement {
           ${
             // The head of the table has these buttons. With no table, the header has them:
             // after a load that failed, the user can try again.
-            !this._compact && (this._isSingular || this._records === null)
-              ? this._renderRefresh(resource)
-              : nothing
+            this._isSingular || this._records === null ? this._renderRefresh(resource) : nothing
           }
         </span>
       </span>
@@ -7217,7 +7245,7 @@ export class DataPanel extends LitElement {
                           })
                         : nothing
                     }
-                    ${this._compact ? nothing : this._renderRefresh(resource)}
+                    ${this._renderRefresh(resource)}
                   </span>
                 </th>
               </tr>

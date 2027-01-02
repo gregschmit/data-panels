@@ -17,9 +17,14 @@
   it loads the records, until the server answers. In 0.1.0 such a panel went on with no
   schema until the page loaded again.
 - A tooltip, and a menu, stays clear of the scroll bar of the page.
-- A narrow panel has all the actions of a row in its More menu, in a last column that stays in
-  sight and is one button wide. Refresh and the state of the server go first in the buttons of
-  its header, and the head of its last column has the Columns button only.
+- A narrow panel has Show and a menu with the other actions in each row, in a last column that
+  stays in sight and is two buttons wide. The head of that column has the Columns button and
+  the button for the refresh. The column takes only the width of its buttons, also in a table
+  that is wider than its values.
+- A menu item is large enough for a finger in a narrow panel and on a touch screen. A long
+  tooltip wraps in a narrow window.
+- When the width of a panel changes, the focus stays on the action of the row that had it. It
+  goes to the button of the menu of the row when the action goes in that menu.
 - A panel with `live` loads its records once when the connection is lost, so it learns when
   its server is down.
 - The detail view of a record has a row for each value, with a line between two rows, and a

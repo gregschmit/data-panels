@@ -40,7 +40,8 @@ import "data-panels"
 - **Your page's styles apply.** The panel renders into the page, not into a shadow root, and its
   own styles are in a cascade layer, so any rule of yours wins.
 - **Small screens.** A narrow panel shows its buttons as icons, and its table scrolls sideways. A
-  row has its actions in one menu, in a last column that stays in sight and is one button wide.
+  row has Show and a menu with its other actions, in a last column that stays in sight and is
+  two buttons wide.
   A long press on an icon shows its name. The page can name the columns that a narrow panel
   leaves out. On a touch screen the text of an input is 16 pixels at least, so that Safari on a phone
   does not zoom in on it, and the inputs, the checkboxes and the page numbers are larger, for a
@@ -221,7 +222,7 @@ panel and for the panels that it makes.
 | `urlState`                                                 | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
 | `autoRefreshSeconds`                                       |                                 | Load the records again at this interval. The user can pause it (see below).                                                                                                                |
 | `live`                                                     |                                 | Load the records again when the server says that they changed (see below).                                                                                                                 |
-| `compact`, `compactWidth`                                  | `"auto"`, `640`                 | Icons in place of words, and one menu for the actions of a row, for a narrow panel: by the width of the panel, or `true` or `false`.                                                       |
+| `compact`, `compactWidth`                                  | `"auto"`, `640`                 | Icons in place of words, and a menu for the actions of a row, for a narrow panel: by the width of the panel, or `true` or `false`.                                                         |
 | `hideBelow`                                                |                                 | The columns that a narrow panel leaves out: `{ created_at: 900 }` takes the column away when the panel is narrower than 900 pixels. The user can show it again.                            |
 | `chooseColumns`                                            | `true`                          | The user can hide, show and move the columns, with the Columns button. The browser keeps the choice.                                                                                       |
 | `words`, `locale`                                          | English, the browser's          | Other words for the panel, and the locale of numbers and dates (see below).                                                                                                                |
@@ -517,9 +518,10 @@ The Columns button is in the heading of the last column of the table, above the 
 rows. It is an icon at every width, and it stays in sight when the table scrolls sideways. A
 table whose rows have no action keeps that column for the button.
 
-In a narrow panel, each row has all its actions in its More menu: Show, Edit, the extra
-actions, and Delete last. So the last column, which stays in sight, is one button wide, and the
-values have the rest of the width.
+In a narrow panel, each row has Show and its More menu, which has the other actions: Edit, the
+extra actions, and Delete last. The head of the column has the Columns button and the button
+for the refresh. So the last column, which stays in sight, is two buttons wide, and the values
+have the rest of the width.
 
 The button opens a list of the columns, where the user hides, shows and moves them. To move a
 column, the user drags its row by the handle of three lines, with a mouse or a finger. Escape
@@ -1169,8 +1171,7 @@ the same status button.
 
 One place has the refresh of the records: the head of the last column of the table, after the
 Columns button. A panel with no table (a resource that is one record, or a list that did not
-load) has it at the end of its header. A narrow panel has it at the start of the buttons of its
-header, before Filters: the head of its last column has room for the Columns button only.
+load) has it at the end of its header.
 
 - With no automatic updates, the place has a Refresh button.
 - With `autoRefreshSeconds` or `live`, the records load by themselves, so the place has a
