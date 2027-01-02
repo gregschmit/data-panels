@@ -48,6 +48,7 @@ a {
 }
 .demo-tools {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-inline-start: auto;
 }
@@ -92,7 +93,8 @@ a {
   box-sizing: border-box;
   width: max-content;
   min-width: 100%;
-  max-width: calc(100vw - 1.5rem);
+  /* The list starts after the name of the project, and stays in a narrow window. */
+  max-width: calc(100vw - 8.2rem);
   margin: 0;
   padding: 0.3rem;
   border: 1px solid var(--demo-border);
