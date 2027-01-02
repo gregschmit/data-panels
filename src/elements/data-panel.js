@@ -1693,7 +1693,8 @@ export class DataPanel extends LitElement {
     // The record of the show dialog, when it has a key that a link can name.
     const opened = this._opened === undefined ? null : this._recordOf(this._opened)
     const pk = /** @type {Resource} */ (this._resource).pkField
-    const show = opened ? opened[pk] : this._opened
+    // The record that the address names stays there until the list comes, and the dialog opens.
+    const show = this._wantRecord ?? (opened ? opened[pk] : this._opened)
     // A list with cursors has no page that an address can name.
     const search = writeUrlState(location.search, prefix, {
       show: isBlank(show) || (opened && !this._reachable(opened)) ? null : String(show),

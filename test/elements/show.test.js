@@ -11,6 +11,7 @@ import {
   hold,
   mock,
   mount,
+  place,
   rows,
   sent,
   settle,
@@ -470,6 +471,23 @@ test("opens the record that the address of the page names", async () => {
   // The list can load again: the record stays.
   await panel.refresh()
   await settle(panel)
+  assert.equal(valueOf(dialog(panel), "Login"), "carol3")
+  assert.equal(location.search, "?users.show=3")
+})
+
+test("keeps the record of the address while the list loads", async () => {
+  history.replaceState(null, "", "/people?users.show=3")
+  const release = hold((call) => call.method === "GET")
+  const panel = place("/api/users", { showModal: true, urlState: true, clientSide: true }, named)
+  await tick(panel, 10)
+  // The search box writes the address before the list is there.
+  panel._saveUrl()
+  const early = location.search
+  release()
+  await settle(panel)
+
+  assert.equal(early, "?users.show=3")
+  assert.ok(dialog(panel).open)
   assert.equal(valueOf(dialog(panel), "Login"), "carol3")
   assert.equal(location.search, "?users.show=3")
 })
