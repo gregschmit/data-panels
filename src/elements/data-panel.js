@@ -1,4 +1,4 @@
-import { LitElement, guard, html, keyed, nothing, repeat } from "../vendor/lit-all.min.js"
+import { LitElement, guard, html, keyed, live, nothing, repeat } from "../vendor/lit-all.min.js"
 import { request } from "../core/http.js"
 import { describeOpenAPI, isOpenAPI } from "../core/openapi.js"
 import { describeDRF } from "../core/drf.js"
@@ -855,6 +855,7 @@ export class DataPanel extends LitElement {
     const filters = Object.entries(state.filters)
     const now = this._cleanFilters(
       filters.filter(([name]) => resource.filterFields.includes(name) && !this._untyped(name)),
+      true,
     )
     if (now.length) {
       this._filters = Object.fromEntries(now)
@@ -875,13 +876,21 @@ export class DataPanel extends LitElement {
     return !field || (field.filter === "range" && !typed && !this._described() && !this._sampled)
   }
 
-  // The filters of the address with values that their inputs can show.
-  _cleanFilters(filters) {
+  /**
+   * Filters with values that their inputs can show.
+   *
+   * @param {Array<[string, string]>} filters
+   * @param {boolean} [fromUrl]  The values are as the address has them (see `filterFromUrl`),
+   *   not as the panel keeps them.
+   */
+  _cleanFilters(filters, fromUrl = false) {
+    const local = this._resource.clientSide
+
     return filters
       .map(([name, raw]) => {
         const field = this._resource.fields[name]
 
-        return [name, cleanFilter(field, filterFromUrl(field, raw))]
+        return [name, cleanFilter(field, fromUrl ? filterFromUrl(field, raw, local) : raw)]
       })
       .filter(([, raw]) => !isBlank(raw))
   }
@@ -892,6 +901,7 @@ export class DataPanel extends LitElement {
       Object.entries(this._heldFilters).filter(([name]) =>
         this._resource.filterFields.includes(name),
       ),
+      true,
     )
     this._heldFilters = {}
     if (!held.length) {
@@ -1485,16 +1495,22 @@ export class DataPanel extends LitElement {
     }
 
     apply(at(this.getBoundingClientRect().width))
-    this._observer = new ResizeObserver(([entry]) => {
+    const observer = new ResizeObserver(([entry]) => {
       const state = at(entry.contentRect.width)
       if (same(state)) {
         return
       }
       // The change moves the content, so it waits for the next frame. In the same frame, the
-      // browser would report a loop of resizes as an error.
-      requestAnimationFrame(() => apply(state))
+      // browser would report a loop of resizes as an error. The panel can have another
+      // configuration by then, with an observer of its own, or with none.
+      requestAnimationFrame(() => {
+        if (this._observer === observer) {
+          apply(state)
+        }
+      })
     })
-    this._observer.observe(this)
+    this._observer = observer
+    observer.observe(this)
   }
 
   _getView(key) {
@@ -1823,7 +1839,8 @@ export class DataPanel extends LitElement {
    * The fields of the list in the order of the user, each with its state. A column is out when
    * the user hid it, or when the panel is too narrow for it and the user did not ask for it.
    *
-   * @returns {Array<{field: import("../core/resource.js").Field, hidden: boolean}>}
+   * @returns {Array<{field: import("../core/resource.js").Field, hidden: boolean}> &
+   *   {all?: boolean}}  `all`: every column was out, so the panel shows them all.
    */
   _columnList(resource) {
     const all = resource.listFields
@@ -1835,8 +1852,16 @@ export class DataPanel extends LitElement {
       hidden.includes(name) || (this._narrow.includes(name) && !shown.includes(name))
     // A list with no column shows nothing: then every column shows.
     const none = names.every(out)
+    const list = names.map((name) => ({ field: resource.fields[name], hidden: !none && out(name) }))
 
-    return names.map((name) => ({ field: resource.fields[name], hidden: !none && out(name) }))
+    return Object.assign(list, { all: none })
+  }
+
+  // The label of a field as text. A label can be a template of the page.
+  _labelText(field) {
+    return typeof field.label === "string"
+      ? field.label
+      : humanize(field.name, this._resource.inflections)
   }
 
   /**
@@ -2827,6 +2852,9 @@ export class DataPanel extends LitElement {
       { recordTitle: field.label },
       // With no URL of its own, only the API of this record says what an associated record has.
       !association.src && association.fields ? { fields: association.fields } : {},
+      // The key tells the records apart: the form does not ask for it. The API at a URL of
+      // the association can name the key itself.
+      association.src && association.pk === "id" ? {} : { pkField: association.pk },
       association.form || {},
       { src },
     )
@@ -3740,8 +3768,13 @@ export class DataPanel extends LitElement {
       // A column that the width of the panel takes away shows only when the user asks for it.
       // Any other column shows until the user hides it.
       const narrow = this._narrow.includes(name)
-      const hidden = without(this._columns.hidden)
-      const shown = without(this._columns.shown)
+      // The panel shows every column when all of them were out. The first change of the user
+      // starts from what the user sees.
+      const before = list.all
+        ? { hidden: [], shown: [...new Set([...this._columns.shown, ...this._narrow])] }
+        : this._columns
+      const hidden = without(before.hidden)
+      const shown = without(before.shown)
       this._writeColumns({
         order: this._columns.order,
         hidden: show || narrow ? hidden : [...hidden, name],
@@ -3765,8 +3798,11 @@ export class DataPanel extends LitElement {
     }
     const reset = async () => {
       this._writeColumns({ order: [], hidden: [], shown: [] })
+      // The button is gone. The box of the only column that shows is off.
       await this.updateComplete
-      row(resource.listFields[0])?.querySelector("input")?.focus()
+      const view = this.querySelector(":scope > .dp-body > .dp-columns")
+      const box = [...view.querySelectorAll("li input")].find((input) => !input.disabled)
+      ;(box ?? view.querySelector("[data-action=close]"))?.focus()
     }
 
     return html`<div class="dp-view dp-columns">
@@ -3780,14 +3816,17 @@ export class DataPanel extends LitElement {
               <label>
                 <input
                   type="checkbox"
-                  .checked=${!hidden}
+                  .checked=${
+                    // The box follows the column, also when a change of the user has no effect.
+                    live(!hidden)
+                  }
                   ?disabled=${!hidden && shown === 1}
                   @change=${(event) => toggle(field.name, event.target.checked)}
                 />
                 <span>${field.label}</span>
               </label>
               ${this._button({
-                label: this._t("moveUp", { field: field.label }),
+                label: this._t("moveUp", { field: this._labelText(field) }),
                 icon: "up",
                 action: "up",
                 iconOnly: true,
@@ -3795,7 +3834,7 @@ export class DataPanel extends LitElement {
                 onClick: () => move(i, -1),
               })}
               ${this._button({
-                label: this._t("moveDown", { field: field.label }),
+                label: this._t("moveDown", { field: this._labelText(field) }),
                 icon: "down",
                 action: "down",
                 iconOnly: true,
@@ -3942,11 +3981,7 @@ export class DataPanel extends LitElement {
     const matches = names
       .map((name) => resource.fields[name])
       // A label can be a template of the page: then the name of the field is what matches.
-      .filter((field) =>
-        (typeof field.label === "string" ? field.label : humanize(field.name, resource.inflections))
-          .toLowerCase()
-          .includes(text),
-      )
+      .filter((field) => this._labelText(field).toLowerCase().includes(text))
     const open = (text = state.text) => (this._filterAdd = { text, open: true })
     const close = () => (this._filterAdd = { ...this._filterAdd, open: false })
     const boxOf = (event) => event.currentTarget.closest(".dp-filter-add")

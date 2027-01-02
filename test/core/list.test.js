@@ -477,10 +477,62 @@ test("writes a choice to the address by its value, and reads it again", () => {
 
   assert.equal(filterFromUrl(field, "online"), "1")
   assert.equal(filterFromUrl(field, "3"), "2")
-  assert.equal(filterFromUrl(field, "Unknown"), "0")
   assert.equal(filterFromUrl(field, "gone"), "")
   assert.equal(filterFromUrl({}, "bob"), "bob")
   assert.equal(filterFromUrl({ ...field, filter: "range" }, "1..2"), "1..2")
+  // Only a list in the browser filters by a choice with a blank value.
+  assert.equal(filterFromUrl(field, "Unknown"), "")
+  assert.equal(filterFromUrl(field, "Unknown", true), "0")
+
+  // The label of the blank choice is the value of another choice: its place goes in its stead.
+  const twin = {
+    options: [
+      { value: "", label: "Unknown" },
+      { value: "Unknown", label: "Known" },
+      { value: null, label: "" },
+    ],
+  }
+  assert.equal(filterToUrl(twin, "0"), "#0")
+  assert.equal(filterFromUrl(twin, "#0", true), "0")
+  assert.equal(filterFromUrl(twin, "Unknown", true), "1")
+  assert.equal(filterToUrl(twin, "2"), "#2", "a choice with no label")
+  assert.equal(filterFromUrl(twin, "#2", true), "2")
+  assert.equal(filterFromUrl(twin, "#1", true), "", "only for a choice with a blank value")
+  assert.equal(filterFromUrl(twin, "#9", true), "")
+})
+
+test("finds the records with no value by the choice that has none", () => {
+  const states = buildResource(
+    mergeConfig({
+      src: "/a",
+      clientSide: true,
+      fields: ["id", "state"],
+      filterFields: ["state"],
+      fieldConfig: {
+        state: {
+          options: [
+            { value: null, label: "None" },
+            { value: "a", label: "A" },
+          ],
+        },
+      },
+    }),
+  )
+  const all = [{ id: 1, state: null }, { id: 2, state: "a" }, { id: 3 }]
+  const found = (raw) =>
+    localList(all, states, { sort: [], filters: { state: raw } }).records.map((item) => item.id)
+
+  assert.deepEqual(found("0"), [1, 3])
+  assert.deepEqual(found("1"), [2])
+})
+
+test("takes `false` for the end of the pages", () => {
+  const list = (next) => parseList({ results: [{ id: 1 }], next }, resource, { page: 1 })
+
+  assert.equal(list(false).page.hasNext, false)
+  assert.equal(list(null).page.hasNext, false)
+  assert.equal(list("?page=2").page.hasNext, true)
+  assert.equal(list(0).page.hasNext, true, "a cursor that is a number")
 })
 
 test("tells from the key of the page if a page has a next one", () => {

@@ -417,8 +417,11 @@ function buildAssociation(name, type, found, given, sample) {
     panel = nestedSrc || (src && foreignKey) ? {} : null
   }
 
-  // An API that takes the association only as nested records gets a subform.
-  const onlyNested = Boolean(found?.nested) && !param
+  // An API that takes the association only as nested records gets a subform, when the fields
+  // of those records are known: a subform with no input would write empty records.
+  const pk = given.pk ?? found?.pk ?? "id"
+  const described = isObject(given.form) || Boolean(found?.fields?.some((name) => name !== pk))
+  const onlyNested = Boolean(found?.nested) && !param && described
   let input = many ? "search" : "list"
   if (["list", "search", "form"].includes(given.input)) {
     input = given.input
@@ -440,7 +443,7 @@ function buildAssociation(name, type, found, given, sample) {
   return {
     kind,
     many,
-    pk: given.pk ?? found?.pk ?? "id",
+    pk,
     param,
     src,
     // The records of a `hasOne` or `hasMany` belong to this record, so the user makes them here.

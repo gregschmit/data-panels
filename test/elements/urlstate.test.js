@@ -330,3 +330,32 @@ test("keeps no page in the address for a list with cursors", async () => {
   assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
   assert.equal(location.search, "")
 })
+
+test("keeps a choice of the address when the first record makes the fields known", async () => {
+  history.replaceState(null, "", "/?p.filter.status=offline")
+  const options = [
+    { value: null, label: "None" },
+    { value: "online", label: "Online" },
+    { value: "offline", label: "Offline" },
+  ]
+  const config = {
+    schema: false,
+    urlState: "p",
+    fields: ["id", "login", "status"],
+    filterFields: ["status"],
+    fieldConfig: { status: { options } },
+  }
+  const panel = await mount("/api/users", config)
+
+  assert.equal(sent(), "GET /api/users?status=offline")
+  assert.equal(location.search, "?p.filter.status=offline")
+  assert.equal(panel.querySelector(".dp-filters select").value, "2")
+
+  // A request takes no blank value: the address cannot ask for the choice that has one.
+  panel.remove()
+  history.replaceState(null, "", "/?p.filter.status=None")
+  const none = await mount("/api/users", config)
+  assert.equal(sent(), "GET /api/users")
+  assert.equal(location.search, "")
+  assert.equal(none.querySelector(".dp-filters"), null)
+})

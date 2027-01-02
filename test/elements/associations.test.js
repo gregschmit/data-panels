@@ -1103,22 +1103,29 @@ test("gives a subform with no configuration when the API takes only nested recor
       },
     },
   }
-  const people = [
-    { id: 1, name: "Ann", profile: null },
-    { id: 2, name: "Bo", profile: { id: 9, bio: "Hi" } },
-  ]
   const writes = []
-  const api = async (url, options = {}) => {
-    if (options.method && options.method !== "GET") {
-      writes.push([options.method, new URL(url, location.href).pathname, JSON.parse(options.body)])
+  // An API with these people. The answer to a write is the first of them.
+  const serve =
+    (people) =>
+    async (url, options = {}) => {
+      if (options.method && options.method !== "GET") {
+        writes.push([
+          options.method,
+          new URL(url, location.href).pathname,
+          JSON.parse(options.body),
+        ])
+      }
+      const body = options.method === "PATCH" ? people[0] : people
+      return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
     }
-    const body = options.method === "PATCH" ? people[0] : people
-    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
-  }
-  const panel = await mount("/people", { schema: doc, fetch: api })
   const items = (form) => [...form.querySelectorAll("[data-dp-sub=profile] > [data-dp-item]")]
 
   // No record of the list has a profile to look at: the API named the fields.
+  const none = [
+    { id: 1, name: "Ann", profile: null },
+    { id: 2, name: "Bo", profile: null },
+  ]
+  const panel = await mount("/people", { schema: doc, fetch: serve(none) })
   await click(panel, rows(panel)[0], "Edit")
   let form = panel.querySelector(".dp-edit form")
   assert.equal(items(form).length, 0)
@@ -1128,7 +1135,36 @@ test("gives a subform with no configuration when the API takes only nested recor
   await submit(panel, form)
   assert.deepEqual(writes, [["PATCH", "/people/1", { profile_attributes: { bio: "New here" } }]])
 
-  await click(panel, rows(panel)[1], "Edit")
-  form = panel.querySelector(".dp-edit form")
+  // A profile that is there shows in the subform.
+  panel.remove()
+  const some = [{ id: 2, name: "Bo", profile: { id: 9, bio: "Hi" } }]
+  const other = await mount("/people", { schema: doc, fetch: serve(some) })
+  await click(other, rows(other)[0], "Edit")
+  form = other.querySelector(".dp-edit form")
   assert.equal(items(form)[0].querySelector("[name=bio]").value, "Hi")
+
+  // The key of a profile can have another name. The form does not ask for it, and a write
+  // names the profile by it.
+  other.remove()
+  writes.length = 0
+  const profile = doc.components.schemas.Person.properties.profile
+  profile["x-rrf-association_pk"] = "code"
+  profile["x-rrf-association_fields"] = ["code", "bio"]
+  const coded = [{ id: 3, name: "Cy", profile: { code: "abc", bio: "Hi" } }]
+  const third = await mount("/people", { schema: doc, fetch: serve(coded) })
+  await click(third, rows(third)[0], "Edit")
+  form = third.querySelector(".dp-edit form")
+  assert.equal(items(form)[0].querySelector("[name=code]"), null)
+  fill(items(form)[0], "bio", "Changed")
+  await submit(third, form)
+  assert.deepEqual(writes, [
+    ["PATCH", "/people/3", { profile_attributes: { code: "abc", bio: "Changed" } }],
+  ])
+
+  // With no field to ask for, a subform would write an empty profile: the field is not in the form.
+  third.remove()
+  delete profile["x-rrf-association_fields"]
+  const bare = await mount("/people", { schema: doc, fetch: serve(none) })
+  await click(bare, rows(bare)[0], "Edit")
+  assert.equal(bare.querySelector(".dp-edit [data-dp-sub=profile]"), null)
 })

@@ -582,4 +582,15 @@ test("gives a subform to an association that the API takes only as nested record
   // The page can say another input.
   const chosen = build({ phone_number: { association: { input: "list" } } }).phone_number
   assert.deepEqual([chosen.association.input, chosen.readonly], ["list", true])
+
+  // With no field to ask for, a subform would write empty records.
+  delete doc.components.schemas["Api.Demo.Users"].properties.phone_number[
+    "x-rrf-association_fields"
+  ]
+  assert.deepEqual(
+    [build().phone_number.association.input, build().phone_number.readonly],
+    ["list", true],
+  )
+  const given = build({ phone_number: { association: { form: { fields: ["number"] } } } })
+  assert.equal(given.phone_number.association.input, "form")
 })

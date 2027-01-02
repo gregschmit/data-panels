@@ -1423,7 +1423,7 @@ async function sized(t, width, config) {
     await settle(panel)
   }
 
-  return { panel, resize }
+  return { panel, resize, observers }
 }
 
 test("leaves out the columns that the page names when the panel is too narrow for them", async (t) => {
@@ -1466,11 +1466,67 @@ test("leaves out the columns that the page names when the panel is too narrow fo
   assert.deepEqual(headings(panel), ["ID", "Login", "Age"])
 })
 
-test("shows every column when the width would leave none", async (t) => {
+test("starts from the columns on screen when the width would leave none", async (t) => {
   const { panel } = await sized(t, 300, {
     fields: ["id", "login"],
     hideBelow: { id: 500, login: 500 },
   })
+  assert.deepEqual(headings(panel), ["ID", "Login"])
+
+  // The user hides one of the two: the other stays, and is the last.
+  await click(panel, header(panel), "Columns")
+  const box = (label) => columnItem(panel, label).querySelector("input")
+  assert.deepEqual([box("ID").checked, box("Login").checked], [true, true])
+  await change(panel, box("ID"), false)
+  assert.deepEqual(headings(panel), ["Login"])
+  assert.deepEqual([box("ID").checked, box("Login").disabled], [false, true])
+  assert.deepEqual(JSON.parse(localStorage.getItem("data-panels:columns:/api/users")), {
+    order: [],
+    hidden: [],
+    shown: ["login"],
+  })
+})
+
+test("gives the focus to a box that is on after Reset, and names a button by text", async (t) => {
+  const { panel } = await sized(t, 300, {
+    fields: ["id", "login"],
+    hideBelow: { login: 500 },
+    fieldConfig: { login: { label: { toString: () => "[template]" } } },
+  })
+  assert.equal(headings(panel).length, 1)
+
+  await click(panel, header(panel), "Columns")
+  const items = columnItems(panel)
+  assert.equal(items[1].querySelector("[data-action=up]").title, "Move Login up")
+  items[1].querySelector("[data-action=up]").click()
+  await settle(panel)
+  await click(panel, panel.querySelector(".dp-columns"), "Reset")
+
+  // The box of the only column on screen is off.
+  const boxes = columnItems(panel).map((item) => item.querySelector("input"))
+  assert.deepEqual(
+    boxes.map((input) => input.disabled),
+    [true, false],
+  )
+  assert.ok(document.activeElement === boxes[1])
+})
+
+test("leaves the columns of a new configuration alone when an old resize comes late", async (t) => {
+  const frames = []
+  t.mock.method(globalThis, "requestAnimationFrame", (callback) => frames.push(callback))
+  const { panel, observers } = await sized(t, 1200, {
+    fields: ["id", "login"],
+    hideBelow: { login: 500 },
+    compact: false,
+  })
+
+  // The browser reports a narrow panel, and the page gives another configuration before the
+  // next frame.
+  observers.at(-1)([{ contentRect: { width: 300 } }])
+  panel.config = { ...panel.config, hideBelow: {}, compact: false }
+  await settle(panel)
+  frames.forEach((frame) => frame())
+  await settle(panel)
 
   assert.deepEqual(headings(panel), ["ID", "Login"])
 })

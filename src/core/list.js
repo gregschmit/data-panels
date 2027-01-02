@@ -88,12 +88,22 @@ export function filterValue(field, raw) {
  * @returns {string}
  */
 export function filterToUrl(field, raw) {
-  const option = field.options && field.filter !== "range" ? field.options[Number(raw)] : null
+  const index = Number(raw)
+  const option = field.options && field.filter !== "range" ? field.options[index] : null
   if (!option) {
     return raw
   }
+  if (!isBlank(option.value)) {
+    return String(option.value)
+  }
 
-  return isBlank(option.value) ? String(option.label ?? "") : String(option.value)
+  // The label must not read as the value of another choice. Then the place of the choice goes.
+  const label = String(option.label ?? "")
+  const taken = field.options.some(
+    (other) => !isBlank(other.value) && String(other.value) === label,
+  )
+
+  return label && !taken ? label : `#${index}`
 }
 
 /**
@@ -102,18 +112,28 @@ export function filterToUrl(field, raw) {
  *
  * @param {Field} field
  * @param {string} text
+ * @param {boolean} [blank]  The list can filter by a choice with a blank value: only a list in
+ *   the browser can.
  * @returns {string}
  */
-export function filterFromUrl(field, text) {
+export function filterFromUrl(field, text, blank = false) {
   if (!field.options || field.filter === "range") {
     return text
   }
 
-  let index = field.options.findIndex(
-    (option) => !isBlank(option.value) && String(option.value) === text,
-  )
-  if (index < 0) {
-    index = field.options.findIndex((option) => option.label === text)
+  const options = field.options
+  let index = options.findIndex((option) => !isBlank(option.value) && String(option.value) === text)
+  if (index < 0 && blank) {
+    index = options.findIndex((option) => isBlank(option.value) && option.label === text)
+    const place = /^#(\d+)$/.exec(text)
+    if (
+      index < 0 &&
+      place &&
+      options[Number(place[1])] &&
+      isBlank(options[Number(place[1])].value)
+    ) {
+      index = Number(place[1])
+    }
   }
 
   return index < 0 ? "" : String(index)
@@ -385,7 +405,8 @@ export function parseList(payload, resource, state) {
 
   const count = toInt(dig(payload, keys.count))
   const page = toInt(dig(payload, keys.page)) ?? state.page ?? 1
-  const more = !isBlank(nextOf(payload, keys.next))
+  const next = nextOf(payload, keys.next)
+  const more = next !== false && !isBlank(next)
 
   // Django REST Framework gives only `next` and `previous`, so derive the rest where possible.
   // A page that has a next page is full, so its length is the page size. The server can use a
@@ -479,7 +500,10 @@ function matchesFilter(field, value, raw, resource) {
     }
   }
   if (field.options) {
-    return [].concat(value ?? []).some((item) => optionIndex(field, item) === Number(raw))
+    // A record with no value is of the choice that has none.
+    const items = Array.isArray(value) ? value : [value ?? null]
+
+    return items.some((item) => optionIndex(field, item) === Number(raw))
   }
   if (field.type === "boolean") {
     return String(Boolean(value)) === raw
