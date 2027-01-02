@@ -17,6 +17,11 @@
   it loads the records, until the server answers. In 0.1.0 such a panel went on with no
   schema until the page loaded again.
 - A tooltip, and a menu, stays clear of the scroll bar of the page.
+- A narrow panel has all the actions of a row in its More menu, in a last column that stays in
+  sight and is one button wide. Refresh and the state of the server go first in the buttons of
+  its header, and the head of its last column has the Columns button only.
+- A panel with `live` loads its records once when the connection is lost, so it learns when
+  its server is down.
 - The detail view of a record has a row for each value, with a line between two rows, and a
   dim word in the place of a value that is not there. An object in `showFields` makes a
   section with a title. `showSide` puts fields in a side panel, which is beside the sections

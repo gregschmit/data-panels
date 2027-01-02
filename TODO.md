@@ -28,12 +28,3 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Test by hand in Safari on a Mac and on an iPhone, also in Safari 17.5, the oldest that
       the README names. The demo was driven in Chrome, in Firefox and in WebKit (the engine of
       Safari) on a desktop, not in Safari itself.
-
-## Features
-
-- [ ] Give the kitchen sink automatic updates, so that the cut of the connection in the demo
-      shows there. A panel with only `live` must also find out that its server is down.
-- [ ] Narrow panel: Refresh and the state go first in the buttons of the header, before
-      Filters. The head of the last column has only the Columns button. The last column stays
-      in sight at the right, and each row has all its actions in the More menu, so that the
-      column is one button wide.

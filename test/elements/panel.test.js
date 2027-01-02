@@ -503,12 +503,67 @@ test("shows icons in place of words when it is compact", async () => {
   const compact = await mount("/api/users", { compact: true })
   assert.ok(compact.classList.contains("dp-compact"))
 
-  const show = button(rows(compact)[0], "Show")
-  assert.equal(show.dataset.tip, "Show", "a long press can say what the button does")
-  assert.ok(show.querySelector("svg.dp-icon"))
+  const create = button(header(compact), "New")
+  assert.equal(create.dataset.tip, "New", "a long press can say what the button does")
+  assert.ok(create.querySelector("svg.dp-icon"))
 
   const wide = await mount("/api/users", { compact: false })
   assert.equal(wide.classList.contains("dp-compact"), false)
+})
+
+test("puts all the actions of a row in one menu when it is compact", async () => {
+  const actions = (root) => [...root.querySelectorAll("button")].map((item) => item.dataset.action)
+  const wide = await mount("/api/users", { compact: false })
+  const buttons = actions(rows(wide)[0].querySelector("td.dp-row-actions"))
+  assert.deepEqual(buttons.slice(0, 3), ["show", "edit", "delete"])
+
+  const panel = await mount("/api/users", { compact: true })
+  const cell = rows(panel)[0].querySelector("td.dp-row-actions")
+  const more = cell.querySelector(":scope > .dp-menu-wrap > button[data-action=menu]")
+  assert.equal(more.dataset.tip, "More")
+  const items = [...cell.querySelectorAll(".dp-menu > [role=menuitem]")]
+  // Each button of a wide row is an item, and Delete is last.
+  assert.equal(cell.querySelectorAll("button:not([role=menuitem])").length, 1)
+  assert.deepEqual(
+    items.map((item) => item.dataset.action),
+    [...buttons.filter((name) => !["menu", "delete"].includes(name)), "delete"],
+  )
+  assert.ok(items.at(-1).classList.contains("dp-danger"))
+  assert.ok(items.every((item) => item.querySelector("svg.dp-icon")))
+
+  items[0].click()
+  await settle(panel)
+  assert.ok(panel.querySelector(".dp-view-row .dp-show"), "Show opens the record")
+  items[1].click()
+  await settle(panel)
+  assert.ok(panel.querySelector(".dp-view-row .dp-edit form"), "Edit opens the form")
+})
+
+test("keeps a button of its own for an action in a row that is not compact", async () => {
+  const config = { memberActions: [{ name: "ping", label: "Ping", inline: true }] }
+  const wide = await mount("/api/users", { ...config, compact: false })
+  assert.ok(rows(wide)[0].querySelector("td.dp-row-actions > button[data-action=ping]"))
+
+  // In one menu, with the others.
+  const panel = await mount("/api/users", { ...config, compact: true })
+  const cell = rows(panel)[0].querySelector("td.dp-row-actions")
+  assert.equal(cell.querySelectorAll("button:not([role=menuitem])").length, 1)
+  assert.ok(cell.querySelector(".dp-menu > [role=menuitem][data-action=ping]"))
+})
+
+test("leaves out of the menu of a row what the record refuses", async () => {
+  const panel = await mount("/api/plain/users?limit=3", {
+    schema: false,
+    pkField: "uuid",
+    compact: true,
+  })
+  // The records have no key, so nothing can change them.
+  const cell = rows(panel)[0].querySelector("td.dp-row-actions")
+  const items = [...cell.querySelectorAll(".dp-menu > [role=menuitem]")]
+  assert.deepEqual(
+    items.map((item) => item.dataset.action),
+    ["show"],
+  )
 })
 
 test("refreshes on a timer until it leaves the page", async () => {

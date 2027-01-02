@@ -405,19 +405,20 @@ test("shows what a button does after a long press, and does not do it", async (t
   })
 
   const panel = await mount("/api/users", { compact: true })
-  const show = button(rows(panel)[0], "Show")
+  const create = button(header(panel), "New")
   const touch = (type) =>
-    show.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
+    create.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
   const tip = panel.querySelector(":scope > .dp-tip")
+  const form = () => panel.querySelector(".dp-view.dp-new form")
 
   touch("pointerdown")
   await wait(550)
-  assert.equal(tip.textContent, "Show")
+  assert.equal(tip.textContent, "New")
   assert.ok("open" in tip.dataset)
   touch("pointerup")
-  show.click()
+  create.click()
   await settle(panel)
-  assert.equal(panel.querySelector(".dp-view-row"), null)
+  assert.equal(form(), null)
   assert.ok("open" in tip.dataset, "the tooltip stays for a moment")
   await wait(1600)
   assert.equal("open" in tip.dataset, false)
@@ -429,20 +430,19 @@ test("shows what a button does after a long press, and does not do it", async (t
   touch("pointerdown")
   assert.equal("open" in tip.dataset, false, "the next touch hides it")
   touch("pointerup")
-  show.click()
+  create.click()
   await settle(panel)
-  assert.ok(panel.querySelector(".dp-view-row .dp-show"), "a short press does the action")
-  assert.equal(cells(rows(panel)[0])[1], "alice1")
+  assert.ok(form(), "a short press does the action")
 })
 
 test("keeps the menu of the browser away only for a long press", async () => {
   const panel = await mount("/api/users", { compact: true })
-  const show = button(rows(panel)[0], "Show")
+  const create = button(header(panel), "New")
   const touch = (type) =>
-    show.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
+    create.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }))
   const menu = () => {
     const event = new Event("contextmenu", { bubbles: true, cancelable: true })
-    show.dispatchEvent(event)
+    create.dispatchEvent(event)
 
     return event.defaultPrevented
   }

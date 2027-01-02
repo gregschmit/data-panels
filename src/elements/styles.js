@@ -1774,23 +1774,16 @@ const CSS = `
     :scope td.dp-editing {
       min-width: 18em;
     }
-    /* A narrow table has no room for a column that stays in sight. Only the Columns button of
-       its heading stays: the heading lets the headings below it show, and takes no click of
-       theirs. */
-    :scope td.dp-row-actions {
-      position: static;
-    }
-    :scope thead tr {
-      background-color: var(--_dp-surface);
-    }
+    /* The last column stays in sight. It has one button: the Columns button in its heading,
+       and the menu of the actions in a row. A line shows where the other columns go under it. */
+    :scope td.dp-row-actions,
     :scope th.dp-actions-head {
-      background-color: transparent;
-      pointer-events: none;
+      padding-inline: 0.15em;
+      box-shadow: inset 1px 0 var(--_dp-border);
     }
-    /* One piece with no gap: a heading below must not show between two buttons. */
-    :scope .dp-head-buttons {
-      background-color: var(--_dp-surface);
-      pointer-events: auto;
+    :scope:dir(rtl) td.dp-row-actions,
+    :scope:dir(rtl) th.dp-actions-head {
+      box-shadow: inset -1px 0 var(--_dp-border);
     }
     :scope .dp-footer {
       justify-content: center;

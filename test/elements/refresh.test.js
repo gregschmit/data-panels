@@ -592,15 +592,15 @@ test("closes the message of a click when the page scrolls, and at a new press", 
   assert.equal(spoken(), "Automatic updates paused.")
 
   // Nor the tooltip of a long press.
-  const show = button(rows(panel)[0], "Show")
-  show.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }))
+  const create = button(header(panel), "New")
+  create.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }))
   assert.ok(!shows(), "a new press starts with no tooltip")
   await wait(550)
-  assert.equal(tip.textContent, "Show")
+  assert.equal(tip.textContent, "New")
   await wait(800)
   assert.ok(shows())
   assert.equal(spoken(), "", "the words for a screen reader go away after their time")
-  show.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", bubbles: true }))
+  create.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", bubbles: true }))
 
   // A message closes by itself, and not at the end of the time of the long press. The click
   // that ends a long press does nothing, so this one comes after a moment.
@@ -794,4 +794,40 @@ test("does not take a request to another site for the state of its server", asyn
   assert.equal(rows(panel).length > 0, true)
   assert.deepEqual(events, [])
   assert.equal(stateOf(panel), "up")
+})
+
+test("has the buttons for the refresh first in the header of a narrow panel", async () => {
+  const buttons = (panel) => actions(panel.querySelector(":scope > .dp-header .dp-buttons"))
+  const filters = { filterFields: ["status"] }
+  const panel = await mount("/api/users", { ...filters, compact: true })
+  assert.deepEqual(buttons(panel).slice(0, 2), ["refresh", "filter"])
+  // The head of the last column has one button.
+  assert.deepEqual(actions(head(panel)), ["columns"])
+
+  const auto = await mount("/api/users", { ...SLOW, ...filters, compact: true, canRefresh: true })
+  assert.deepEqual(buttons(auto).slice(0, 3), ["refresh", "status", "filter"])
+  assert.deepEqual(actions(head(auto)), ["columns"])
+
+  // Once only, also with no table.
+  cut()
+  const failed = await mount("/api/users", { ...SLOW, compact: true })
+  assert.equal(buttons(failed).filter((name) => name === "status").length, 1)
+  assert.equal(buttons(failed)[0], "status")
+  join()
+  const one = await mount("/api/account", { ...SLOW, compact: true })
+  assert.equal(buttons(one)[0], "status")
+  assert.equal(buttons(one).filter((name) => name === "status").length, 1)
+})
+
+test("keeps the focus on the state button of a narrow panel with the first records", async () => {
+  cut()
+  const panel = await mount("/api/users", { ...SLOW, compact: true })
+  status(panel).focus()
+
+  join()
+  status(panel).click()
+  await settle(panel)
+  assert.equal(rows(panel).length > 0, true)
+  assert.ok(header(panel).contains(status(panel)))
+  assert.ok(document.activeElement === status(panel))
 })

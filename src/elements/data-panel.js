@@ -492,6 +492,7 @@ export class DataPanel extends LitElement {
     _scopes: { state: true },
     _columns: { state: true },
     _narrow: { state: true },
+    _compact: { state: true },
     _dragged: { state: true },
     _inline: { state: true },
     _addedFilters: { state: true },
@@ -603,6 +604,8 @@ export class DataPanel extends LitElement {
     /** @type {string[]} The columns that the panel is too narrow for now (see the `hideBelow`
      * option). */
     this._narrow = []
+    /** The panel is narrow: icons in place of words, and one menu for the actions of a row. */
+    this._compact = false
     /** The box that adds a filter: its text, and if its list shows. */
     this._filterAdd = { text: "", open: false }
     /** @type {number|null} */
@@ -1309,7 +1312,9 @@ export class DataPanel extends LitElement {
 
     const place = find(
       this,
-      this._isSingular ? ":scope > .dp-header" : ":scope > .dp-body > .dp-table-wrapper thead",
+      this._isSingular || this._compact
+        ? ":scope > .dp-header"
+        : ":scope > .dp-body > .dp-table-wrapper thead",
     )
     ;(find(place, `[data-action=${action}]`) ?? find(place, "[data-action=status]"))?.focus()
   }
@@ -2823,7 +2828,8 @@ export class DataPanel extends LitElement {
     // room for (see the `hideBelow` option).
     /** @param {number} width */
     const at = (width) => {
-      const compact = mode === "auto" ? width < limit : Boolean(mode)
+      // A panel with no width is not in the layout (a parent hides it): it is not narrow.
+      const compact = mode === "auto" ? width > 0 && width < limit : Boolean(mode)
 
       return {
         compact,
@@ -2839,6 +2845,7 @@ export class DataPanel extends LitElement {
     /** @param {ReturnType<typeof at>} state */
     const apply = (state) => {
       this.classList.toggle("dp-compact", state.compact)
+      this._compact = state.compact
       this.classList.toggle("dp-wide", state.wide)
       if (state.narrow.join() !== this._narrow.join()) {
         this._narrow = state.narrow
@@ -5922,15 +5929,16 @@ export class DataPanel extends LitElement {
    *
    * @param {Action[]} actions
    * @param {Record<string, *>[]|null} records  Null for the actions of the collection.
+   * @param {boolean} [fold]  All go in the menu.
    */
-  _actionParts(actions, records) {
+  _actionParts(actions, records, fold = false) {
     const inline = []
     const items = []
     for (const action of actions) {
       const label =
         action.label ?? humanize(action.name, /** @type {Resource} */ (this._resource).inflections)
       const onClick = () => this._runAction(action, records)
-      if (action.inline) {
+      if (action.inline && !fold) {
         inline.push(
           this._button({
             label,
@@ -5955,10 +5963,11 @@ export class DataPanel extends LitElement {
    * @param {Resource} resource
    * @param {Record<string, *>} record
    * @param {*} key  The key of the row, or `PANEL`.
-   * @param {{show?: boolean, place?: string}} [options]  `place`: a part of the id of the
-   *   menu, when the page has the buttons of the record in two places.
+   * @param {{show?: boolean, place?: string, fold?: boolean}} [options]  `place`: a part of
+   *   the id of the menu, when the page has the buttons of the record in two places. `fold`:
+   *   all the actions go in the menu.
    */
-  _renderRecordActions(resource, record, key, { show = true, place = "" } = {}) {
+  _renderRecordActions(resource, record, key, { show = true, place = "", fold = false } = {}) {
     const reachable = this._reachable(record)
     /** @param {string} action */
     const permits = (action) => recordPermits(resource, record, action)
@@ -5966,7 +5975,53 @@ export class DataPanel extends LitElement {
       // An action with code of its own needs no URL.
       resource.memberActions.filter((action) => permits(action.name) && (reachable || action.run)),
       [record],
+      fold,
     )
+    if (fold) {
+      // The actions of a row in a narrow table: all in one menu, so that the column that stays
+      // in sight is one button wide. Delete is last, away from the others.
+      const showing = show && resource.can.show && permits("show")
+      const edit = resource.can.update && reachable && permits("update")
+      const remove = resource.can.delete && reachable && permits("delete")
+      const items = [
+        ...(showing
+          ? [
+              {
+                name: "show",
+                label: this._t("Show"),
+                icon: "eye",
+                onClick: () =>
+                  resource.showModal ? this._openRecord(key) : this._toggleView(key, "show"),
+              },
+            ]
+          : []),
+        ...(edit
+          ? [
+              {
+                name: "edit",
+                label: this._t("Edit"),
+                icon: "pencil",
+                onClick: () => this._toggleView(key, "edit"),
+              },
+            ]
+          : []),
+        ...extra.items,
+        ...(remove
+          ? [
+              {
+                name: "delete",
+                label: this._t("Delete"),
+                icon: "trash",
+                danger: true,
+                onClick: () => this._delete(record, key),
+              },
+            ]
+          : []),
+      ]
+
+      return this._menu(`${this._idOf(key)}${place}-menu`, this._t("More"), items)
+    }
+
     return html`
       ${
         show && resource.can.show && permits("show")
@@ -6080,6 +6135,11 @@ export class DataPanel extends LitElement {
         }
         <span class="dp-buttons">
           ${
+            // A narrow table has room for one button in the head of its last column, the
+            // Columns button. So these are the first buttons of the header.
+            this._compact ? this._renderRefresh(resource) : nothing
+          }
+          ${
             loaded && resource.filterFields.length && !this._isSingular
               ? this._button({
                   label: this._t(filtered ? "Filters (on)" : "Filters"),
@@ -6117,7 +6177,9 @@ export class DataPanel extends LitElement {
           ${
             // The head of the table has these buttons. With no table, the header has them:
             // after a load that failed, the user can try again.
-            this._isSingular || this._records === null ? this._renderRefresh(resource) : nothing
+            !this._compact && (this._isSingular || this._records === null)
+              ? this._renderRefresh(resource)
+              : nothing
           }
         </span>
       </span>
@@ -7155,7 +7217,7 @@ export class DataPanel extends LitElement {
                           })
                         : nothing
                     }
-                    ${this._renderRefresh(resource)}
+                    ${this._compact ? nothing : this._renderRefresh(resource)}
                   </span>
                 </th>
               </tr>
@@ -7443,7 +7505,9 @@ export class DataPanel extends LitElement {
             },
           )
         }
-        <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
+        <td class="dp-row-actions">
+          ${this._renderRecordActions(resource, record, key, { fold: this._compact })}
+        </td>
       </tr>
       ${
         view && key !== this._opened
