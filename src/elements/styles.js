@@ -1233,7 +1233,9 @@ const CSS = `
   data-panel .dp-rich li > :is(ul, ol) {
     margin-block-end: 0;
   }
-  data-panel .dp-rich li:has(> input[type="checkbox"]) {
+  /* The box of a task is in the place of the mark of its item. In a list with blank lines
+     between its items, the box is in a paragraph. */
+  data-panel .dp-rich li:has(> input[type="checkbox"], > p:first-child > input[type="checkbox"]) {
     list-style: none;
     margin-inline-start: -1.4em;
   }
@@ -1273,17 +1275,35 @@ const CSS = `
   }
   data-panel .dp-rich table {
     display: block;
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     border-collapse: collapse;
   }
-  data-panel .dp-rich :is(th, td) {
+  /* A table of the text is no table of records: its headings wrap, and none of them stays in
+     sight when the table scrolls. */
+  data-panel .dp-rich table :is(th, td) {
+    position: static;
     padding: 0.25em 0.6em;
     border: 1px solid var(--_dp-border);
+    white-space: normal;
+    /* A column is as wide as its longest word, and the table scrolls: a word does not break
+       into letters to make the table fit. */
+    overflow-wrap: break-word;
   }
-  data-panel .dp-rich th {
+  data-panel .dp-rich table th {
     background-color: var(--_dp-surface);
     font-weight: 600;
+  }
+  /* The side that the text gave to a column. */
+  data-panel .dp-rich table :is(th, td)[align="left" i] {
+    text-align: left;
+  }
+  data-panel .dp-rich table :is(th, td)[align="center" i] {
+    text-align: center;
+  }
+  data-panel .dp-rich table :is(th, td)[align="right" i] {
+    text-align: right;
   }
 
   /* The editor of rich text: a bar of buttons, then the text, or its preview. */
@@ -1355,12 +1375,22 @@ const CSS = `
   data-panel .dp-editor-host > [contenteditable].dp-control {
     min-height: 8em;
   }
+  /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
+  @media (pointer: coarse) {
+    data-panel .dp-editor > .dp-editor-input,
+    data-panel .dp-editor-host > [contenteditable].dp-control {
+      font-size: max(1em, 16px);
+    }
+  }
   /* The input of one field, with its message above it. */
   data-panel .dp-inline-modal {
     display: grid;
+    /* The column is as wide as the dialog, not as wide as a long line of a preview. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.7em;
   }
   data-panel .dp-inline-modal > .dp-field {
+    min-width: 0;
     margin: 0;
   }
   data-panel .dp-inline-modal > .dp-alert {
