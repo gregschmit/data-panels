@@ -953,6 +953,11 @@ const CSS = `
       clip-path: inset(50%);
       white-space: nowrap;
     }
+    /* The search box has a row as wide as the panel, below the title and the buttons. Without
+       this, a toolbar with few buttons stays beside the title, and the box is narrow. */
+    :scope .dp-toolbar:has(> .dp-search) {
+      flex: 1 1 100%;
+    }
     :scope .dp-search {
       flex: 1 1 100%;
       order: 1;
