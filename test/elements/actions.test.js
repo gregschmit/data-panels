@@ -183,7 +183,7 @@ test("selects records, and deletes them together", async () => {
   )
   assert.equal(alertText(panel, "success"), "Deleted 2 records.")
   assert.equal(panel.querySelector(".dp-batch"), null)
-  assert.equal(count(panel), "10 of 55 Total")
+  assert.equal(count(panel), "10 of 55 total")
 
   await change(panel, panel.querySelector("th.dp-select input"), true)
   assert.equal(panel.selected.length, 10)
@@ -215,7 +215,7 @@ test("deletes the selected records with one request when the API says that it ca
   ])
   assert.equal(alertText(panel, "success"), "Deleted 2 records.")
   assert.deepEqual(gone, [1, 3])
-  assert.equal(count(panel), "10 of 55 Total")
+  assert.equal(count(panel), "10 of 55 total")
   assert.equal(panel.selected.length, 0)
 
   // The API deletes all of the records or none. It says why, and the list shows what is true.
@@ -227,7 +227,7 @@ test("deletes the selected records with one request when the API says that it ca
   ])
   assert.match(alertText(panel, "error"), /Missing id: 4/)
   assert.deepEqual(gone, [1, 3])
-  assert.equal(count(panel), "10 of 54 Total")
+  assert.equal(count(panel), "10 of 54 total")
 })
 
 test("deletes each selected record by itself when the page says so", async () => {

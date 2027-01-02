@@ -75,7 +75,7 @@ test("searches on the server", async () => {
 
   await change(panel, panel.querySelector(".dp-search"), "bob")
   assert.equal(sent(), "GET /api/users?search=bob&page=1&page_size=5", "from the first page")
-  assert.equal(count(panel), "5 of 7 Total")
+  assert.equal(count(panel), "5 of 7 total")
   assert.ok(rows(panel).every((row) => cells(row)[1].startsWith("bob")))
 })
 
@@ -124,7 +124,7 @@ test("filters on the server with the filters that the user adds", async () => {
   )
   await change(panel, status, "1")
   assert.equal(sent(), "GET /api/users?status=online")
-  assert.equal(count(panel), "10 of 14 Total")
+  assert.equal(count(panel), "10 of 14 total")
 
   await addFilter(panel, "Is Admin")
   assert.deepEqual(labels(), ["Status", "Is Admin", "Add filter"])
@@ -143,7 +143,7 @@ test("filters on the server with the filters that the user adds", async () => {
 
   await click(panel, filters, "Clear")
   assert.equal(sent(), "GET /api/users")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
   assert.ok(button(header(panel), "Filters"))
   assert.deepEqual(labels(), ["Add filter"])
 })
@@ -285,7 +285,7 @@ test("sorts, searches, filters and pages in the browser", async () => {
   })
   const requests = mock.calls.length
   assert.equal(sent(), "GET /api/plain/users")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
 
   await click(panel, panel.querySelector("thead"), "Age")
   await click(panel, panel.querySelector("thead"), "Age")
@@ -296,7 +296,7 @@ test("sorts, searches, filters and pages in the browser", async () => {
   assert.equal(rows(panel).length, 10)
 
   await change(panel, panel.querySelector(".dp-search"), "bob")
-  assert.equal(count(panel), "7 of 7 Total")
+  assert.equal(count(panel), "7 of 7 total")
   assert.equal(panel.querySelector("[aria-current=page]"), null, "one page needs no links")
 
   await addFilter(panel, "Status")
@@ -528,7 +528,7 @@ test("loads every page of an API that pages its list, to work in the browser", a
     ],
   )
   assert.equal(rows(panel).length, 57)
-  assert.equal(count(panel), "57 Total")
+  assert.equal(count(panel), "57 total")
 
   await change(panel, panel.querySelector(".dp-search"), "ivan57")
   assert.equal(rows(panel).length, 0)
@@ -662,7 +662,7 @@ test("loads every page of the server again from a later page of the list in the 
       "/api/drf/users/?page=6",
     ],
   )
-  assert.equal(count(panel), "5 of 57 Total")
+  assert.equal(count(panel), "5 of 57 total")
   assert.equal(cells(rows(panel)[0])[0], "6", "the same page of the same list")
 })
 
@@ -762,7 +762,7 @@ test("gives every page of the list, with its filters, as a CSV file", async (t) 
     pagination: { pageSize: [5, 10] },
   })
   await change(panel, panel.querySelector(".dp-filters select"), "1")
-  assert.equal(count(panel), "5 of 14 Total")
+  assert.equal(count(panel), "5 of 14 total")
 
   let exported = null
   panel.addEventListener("dp-export", (event) => (exported = event.detail.records))
@@ -1131,7 +1131,7 @@ test("pages by an offset for an API that takes one", async (t) => {
   assert.equal(sent(), "GET /api/drf/users/?offset=10&limit=10")
   assert.equal(cells(rows(panel)[0])[0], "11")
   assert.equal(text(panel.querySelector("[aria-current=page]")), "2")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
 
   await change(panel, panel.querySelector(".dp-page-size select"), "20")
   assert.equal(sent(), "GET /api/drf/users/?limit=20")
@@ -1165,7 +1165,7 @@ test("pages by an offset with the size of the pages that the API chose", async (
     mock.calls.map((call) => call.path),
     ["", 10, 20, 30, 40, 50].map((place) => `/api/drf/users/${place && `?offset=${place}`}`),
   )
-  assert.equal(count(local), "57 Total")
+  assert.equal(count(local), "57 total")
 })
 
 test("warns when the last page of the export comes before the count is reached", async (t) => {
@@ -1302,7 +1302,7 @@ test("pages by a cursor for an API that gives one", async (t) => {
     pagination: { params: { cursor: "cursor" } },
   })
   const page = () => text(panel.querySelector("[aria-current=page]"))
-  assert.equal(count(panel), "10 Total")
+  assert.equal(count(panel), "10 total")
   assert.equal(button(footer(panel), "Previous"), undefined)
 
   await click(panel, footer(panel), "Next")
@@ -1344,7 +1344,7 @@ test("goes to the first page when the address names a page that no cursor leads 
   panel.remove()
   const local = await mount("/api/drf/users/?paging=cursor", { ...config, clientSide: true })
   assert.equal(mock.calls.length, 6)
-  assert.equal(count(local), "57 Total")
+  assert.equal(count(local), "57 total")
 })
 
 test("finds the size of the pages of an API that gives fewer records than the panel asks for", async () => {
@@ -1756,7 +1756,7 @@ test("filters by a choice with a blank value in the browser only", async () => {
     ["Any", "Unknown", "Online", "Offline", "Busy"],
   )
   await change(panel, status, "0")
-  assert.equal(count(panel), "15 Total")
+  assert.equal(count(panel), "15 total")
 })
 
 test("filters by a field that no other list names", async () => {
@@ -1819,7 +1819,7 @@ test("shows no pager for the only page of a list with cursors", async () => {
     fetch: api,
   })
 
-  assert.equal(count(panel), "1 Total")
+  assert.equal(count(panel), "1 total")
   assert.equal(panel.querySelector("[aria-current=page]"), null)
 })
 

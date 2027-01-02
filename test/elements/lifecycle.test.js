@@ -284,7 +284,7 @@ test("loads the list when the panel returns, after a save that ended while it wa
   document.body.append(panel)
   await settle(panel)
   assert.deepEqual(paths("GET"), ["/api/users"])
-  assert.equal(text(panel.querySelector(".dp-count")), "10 of 58 Total")
+  assert.equal(text(panel.querySelector(".dp-count")), "10 of 58 total")
 })
 
 test("loads again, with the new search, when both waited for the panel to return", async () => {

@@ -63,10 +63,10 @@ export const WORDS = {
   moveDown: "Move {field} down",
   resetColumns: "Reset",
   any: "Any",
-  page: "Page",
+  page: "page",
   pageNumber: "Page {number}",
   goToPage: "Go to page",
-  perPage: "per Page",
+  perPage: "per page",
   recordsPerPage: "Records per page",
 
   // What the panel says of its state.
@@ -74,8 +74,8 @@ export const WORDS = {
   loadingList: "Loading…",
   noRecords: "No records.",
   nothingLoaded: "Nothing loaded.",
-  count: "{shown} Total",
-  countOf: "{shown} of {count} Total",
+  count: "{shown} total",
+  countOf: "{shown} of {count} total",
   selected: "{count} selected",
   andMore: "+{count} more",
   toBeRemoved: "To be removed when you save.",

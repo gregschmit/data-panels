@@ -15,6 +15,7 @@
   at the start of the header, and the buttons stay at its end.
 - In a narrow panel, the search box is above the buttons, and the buttons are just above the
   records.
+- The words below the list are in lower case: "12 total", "page", "per page".
 - The button that opens the filters is named "Filters". The tables of words for the other
   languages name it with their word for the filters too.
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the

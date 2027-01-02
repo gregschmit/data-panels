@@ -55,7 +55,7 @@ test("builds a panel from the API's description", async () => {
     ["OPTIONS /api/users", "GET /api/users"],
   )
   assert.equal(text(panel.querySelector(".dp-title")), "Users")
-  assert.equal(count(panel), "20 of 57 Total")
+  assert.equal(count(panel), "20 of 57 total")
   assert.equal(value(panel, 1, "Login"), "bob2")
   assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
   assert.equal(value(panel, 1, "Manager"), "alice1")
@@ -84,7 +84,7 @@ test("pages, sorts, searches and filters on the server", async () => {
 
   await type(panel, header(panel).querySelector(".dp-search"), "bob")
   assert.match(sent(), /search=bob/)
-  assert.equal(count(panel), "7 of 7 Total")
+  assert.equal(count(panel), "7 of 7 total")
 
   await type(panel, header(panel).querySelector(".dp-search"), "")
   await addFilter(panel, "Status")
@@ -132,7 +132,7 @@ test("filters a number, a date and a time by a range", async () => {
   await addFilter(panel, "Created At")
   await change(panel, ends("created_at")[0], "2000-01-01")
   assert.match(sent(), /created_at_gte=2000-01-01T/)
-  assert.ok(count(panel).endsWith(` of ${all.count} Total`), count(panel))
+  assert.ok(count(panel).endsWith(` of ${all.count} total`), count(panel))
   await change(panel, ends("created_at")[1], "2000-01-02")
   assert.match(sent(), /created_at_lte=2000-01-0[23]T/)
   assert.equal(rows(panel).length, 0)

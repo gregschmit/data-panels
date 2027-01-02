@@ -57,7 +57,7 @@ test("builds a panel from the metadata that `OPTIONS` gives", async () => {
   assert.deepEqual(requests(), ["OPTIONS /api/users/", "GET /api/users/"])
   assert.equal(text(panel.querySelector(".dp-title")), "Users")
   assert.equal(panel.resource.recordTitle, "User")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
   assert.equal(value(panel, 1, "Login"), "bob2")
   assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
   assert.equal(value(panel, 1, "Balance"), "137.31")
@@ -78,7 +78,7 @@ test("builds a panel from the document of drf-spectacular", async () => {
   // The teams are keys, so their names come from the list of the teams.
   assert.deepEqual(requests(), [`GET ${SCHEMA}`, "GET /api/users/", "GET /api/teams/"])
   assert.equal(text(panel.querySelector(".dp-title")), "Users")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
   assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
   assert.equal(value(panel, 1, "Last Reviewed On"), "2/15/2026")
   assert.deepEqual(panel.resource.filterFields, ["is_admin", "age", "status", "manager", "teams"])
@@ -111,7 +111,7 @@ test("pages, sorts, searches and filters on the server", async () => {
 
   await type(panel, header(panel).querySelector(".dp-search"), "bob")
   assert.match(sent(), /search=bob/)
-  assert.equal(count(panel), "7 of 7 Total")
+  assert.equal(count(panel), "7 of 7 total")
 
   await type(panel, header(panel).querySelector(".dp-search"), "")
   const [status, admin] = panel.querySelectorAll(".dp-filters select")
@@ -123,7 +123,7 @@ test("pages, sorts, searches and filters on the server", async () => {
 
   await change(panel, admin, "true")
   assert.match(sent(), /is_admin=true/)
-  assert.equal(count(panel), "3 of 3 Total")
+  assert.equal(count(panel), "3 of 3 total")
 
   // The range of the age goes under the parameters of django-filter.
   await click(panel, panel.querySelector(".dp-filters"), "Clear")
@@ -149,7 +149,7 @@ test("pages by an offset when the document of the API lists one", async () => {
     cursor: null,
   })
   assert.equal(requests()[1], "GET /api/offset-users/?limit=10")
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
 
   await click(panel, panel, "2")
   assert.equal(sent(), "GET /api/offset-users/?offset=10&limit=10")
@@ -165,7 +165,7 @@ test("pages by a cursor when the document of the API lists one", async () => {
   const page = () => text(panel.querySelector("[aria-current=page]"))
 
   assert.equal(panel.resource.pagination.params.cursor, "cursor")
-  assert.equal(count(panel), "10 Total")
+  assert.equal(count(panel), "10 total")
 
   await click(panel, panel, "Next")
   assert.match(sent(), /^GET \/api\/cursor-users\/\?cursor=[\w%]+$/)
@@ -200,7 +200,7 @@ test("works from the configuration only, without a question to the API", async (
 
   assert.deepEqual(requests(), ["GET /api/users/?page_size=5"])
   assert.equal(text(panel.querySelector(".dp-title")), "People")
-  assert.equal(count(panel), "5 of 57 Total")
+  assert.equal(count(panel), "5 of 57 total")
   assert.equal(value(panel, 1, "Status"), "On")
 
   await click(panel, panel, "Login")
@@ -209,7 +209,7 @@ test("works from the configuration only, without a question to the API", async (
 
   await type(panel, header(panel).querySelector(".dp-search"), "heidi")
   assert.match(sent(), /search=heidi/)
-  assert.equal(count(panel), "5 of 6 Total")
+  assert.equal(count(panel), "5 of 6 total")
 })
 
 test("creates a record, and shows the validation errors of the server", async () => {

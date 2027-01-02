@@ -38,7 +38,7 @@ test("builds a panel from the API's own description", async () => {
     "Is Admin",
   ])
   assert.equal(rows(panel).length, 10)
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
 
   const first = cells(rows(panel)[0])
   assert.equal(first[1], "alice1")
@@ -107,7 +107,7 @@ test("creates a record, and shows the server's validation errors", async () => {
   assert.equal(mock.calls.at(-2).method, "POST")
   assert.equal(panel.querySelector(".dp-new"), null, "the form closes")
   assert.equal(mock.api.users.at(-1).login, "zed")
-  assert.equal(count(panel), "10 of 58 Total")
+  assert.equal(count(panel), "10 of 58 total")
 })
 
 test("refuses a value that the field's type cannot hold", async () => {
@@ -177,7 +177,7 @@ test("deletes a record after a confirmation", async (t) => {
   await click(panel, rows(panel)[0], "Delete")
   assert.equal(sent(-2), "DELETE /api/users/1")
   assert.equal(cells(rows(panel)[0])[1], "bob2")
-  assert.equal(count(panel), "10 of 56 Total")
+  assert.equal(count(panel), "10 of 56 total")
 })
 
 test("steps back when the last record of the last page is gone", async () => {
@@ -489,7 +489,7 @@ test("loads the new source when it changes during a load", async () => {
   release()
   await settle(panel)
 
-  assert.equal(count(panel), "4 of 4 Total")
+  assert.equal(count(panel), "4 of 4 total")
   assert.equal(cells(rows(panel)[0])[1], "Support")
 })
 

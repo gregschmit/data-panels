@@ -238,7 +238,7 @@ test("shows the records of a has-many association in a nested panel", async () =
   const nested = view.querySelector(".dp-nested > data-panel")
   assert.equal(text(nested.querySelector(".dp-title")), "Emails")
   assert.equal(sent(), "GET /api/emails?user_id=2")
-  assert.equal(count(nested), "2 of 2 Total")
+  assert.equal(count(nested), "2 of 2 total")
   assert.equal(rows(panel).length, 10, "the rows of the nested panel are its own")
 
   // A new record points at its parent by itself.
@@ -252,7 +252,7 @@ test("shows the records of a has-many association in a nested panel", async () =
   const post = mock.calls.findLast((call) => call.method === "POST")
   assert.equal(post.path, "/api/emails")
   assert.deepEqual(post.body, { email: "bob@new.example", is_primary: false, user_id: 2 })
-  assert.equal(count(nested), "3 of 3 Total")
+  assert.equal(count(nested), "3 of 3 total")
   assert.match(cells(rows(panel)[1])[11], /bob@new\.example$/, "the parent loads again")
   assert.equal(
     panel.querySelector(".dp-nested > data-panel"),
@@ -290,7 +290,7 @@ test("shows a nested resource in a nested panel", async () => {
     mock.calls.findLast((call) => call.method === "DELETE").path,
     "/api/users/3/emails/6",
   )
-  assert.equal(count(nested), "1 of 1 Total")
+  assert.equal(count(nested), "1 of 1 total")
 })
 
 test("opens a nested panel from a field that the records do not have", async () => {
@@ -315,7 +315,7 @@ test("opens a nested panel from a field that the records do not have", async () 
   await click(panel, rows(panel)[0], "Show")
   const nested = panel.querySelector(".dp-nested > data-panel")
   assert.equal(sent(), "GET /api/users?manager_id=1")
-  assert.equal(count(nested), "10 of 56 Total")
+  assert.equal(count(nested), "10 of 56 total")
   assert.equal(button(header(nested), "New"), undefined)
 })
 
@@ -1103,7 +1103,7 @@ test("filters by an associated record in the browser, and with keys only", async
   await addFilter(panel, "Teams")
   await change(panel, panel.querySelector("[data-filter=teams] select"), "3")
   assert.equal(requests(), before, "no request for the list")
-  assert.equal(count(panel), "28 Total")
+  assert.equal(count(panel), "28 total")
 
   // Django REST Framework takes the name of the field.
   panel.remove()
@@ -1114,7 +1114,7 @@ test("filters by an associated record in the browser, and with keys only", async
   await addFilter(drf, "Teams")
   await change(drf, drf.querySelector("[data-filter=teams] select"), "3")
   assert.equal(sent(), "GET /api/drf/users/?teams=3")
-  assert.equal(count(drf), "10 of 28 Total")
+  assert.equal(count(drf), "10 of 28 total")
 })
 
 test("gives a subform with no configuration when the API takes only nested records", async () => {

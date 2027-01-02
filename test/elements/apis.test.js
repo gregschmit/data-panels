@@ -39,7 +39,7 @@ test("reads what Django REST Framework says about itself", async () => {
     "Is admin",
   ])
   assert.equal(rows(panel).length, 10)
-  assert.equal(count(panel), "10 of 57 Total")
+  assert.equal(count(panel), "10 of 57 total")
   assert.equal(cells(rows(panel)[1])[6], "Online", "a choice shows its name")
   assert.equal(panel.querySelector("thead button"), null, "it does not say that it can sort")
 
@@ -114,7 +114,7 @@ test("shows a plain array with the configured fields", async () => {
   assert.deepEqual(methods(), ["GET"])
   assert.equal(rows(panel).length, 8)
   assert.deepEqual(cells(rows(panel)[0]).slice(0, 2), ["1", "alice1"])
-  assert.equal(count(panel), "8 Total")
+  assert.equal(count(panel), "8 total")
 })
 
 test("takes the types from the first record when there is no schema", async () => {
@@ -280,7 +280,7 @@ test("works with an API that has other names for everything", async () => {
 
   assert.deepEqual(methods(), ["GET"])
   assert.equal(sent(), "GET /api/generic/users?per_page=5")
-  assert.equal(count(panel), "5 of 57 Total")
+  assert.equal(count(panel), "5 of 57 total")
   assert.equal(text(panel.querySelector("[aria-current=page]")), "1")
 
   await click(panel, panel.querySelector("thead"), "Age")
@@ -293,7 +293,7 @@ test("works with an API that has other names for everything", async () => {
 
   await change(panel, panel.querySelector(".dp-search"), "carol")
   assert.equal(sent(), "GET /api/generic/users?sort=age&dir=desc&q=carol&page=1&per_page=5")
-  assert.equal(count(panel), "5 of 7 Total")
+  assert.equal(count(panel), "5 of 7 total")
 })
 
 test("replaces a record with PUT, and deletes with the configured request", async () => {
@@ -318,7 +318,7 @@ test("replaces a record with PUT, and deletes with the configured request", asyn
   await click(panel, rows(panel)[0], "Delete")
   assert.equal(sent(-2), "POST /api/generic/users/1/remove")
   assert.equal(mock.calls.at(-2).body, null)
-  assert.equal(count(panel), "5 of 56 Total")
+  assert.equal(count(panel), "5 of 56 total")
 })
 
 test("shows only the form of a new record when asked", async () => {
