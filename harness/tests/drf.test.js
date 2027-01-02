@@ -28,6 +28,8 @@ import {
   submit,
   text,
   type,
+  until,
+  wait,
 } from "../support.js"
 
 // The document that drf-spectacular makes for the whole API.
@@ -468,4 +470,75 @@ test("shows and edits a resource that is one record", async () => {
   assert.equal(`${last("PATCH").method} ${last("PATCH").path}`, "PATCH /api/account/")
   assert.deepEqual(last("PATCH").body, { name: "Alice Live" })
   assert.equal((await api("/api/account/")).name, "Alice Live")
+})
+
+test("hears over Django Channels which user changed, and comes back after a loss", async (t) => {
+  const heard = []
+  const states = []
+  const count = (name) => heard.filter((item) => item === name).length
+  // The connection can open before the panel is in the hands of the test.
+  const listen = (event) => states.push(event.detail.state)
+  document.addEventListener("dp-live", listen)
+  t.after(() => document.removeEventListener("dp-live", listen))
+
+  const { user, panel } = await userPanel("channel1", {
+    live: {
+      url: "/ws/users/",
+      // The consumer of the harness says `{ action, id }`.
+      changed: ({ action, id }) => {
+        heard.push(action)
+
+        return action === "update" ? { id } : true
+      },
+    },
+  })
+  // Longer than the wait that collects a burst of messages.
+  const quiet = async () => {
+    await wait(400)
+    await settle(panel)
+  }
+  const since = (from) => calls.slice(from).map((call) => `${call.method} ${call.path}`)
+  const list = "GET /api/users/?search=channel1"
+  await until(() => states.includes("open"))
+  await quiet()
+
+  // Another client changes the user: only that record loads.
+  let before = calls.length
+  await api(`/api/users/${user.id}/`, { method: "PATCH", body: { name: "Over the socket" } })
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(since(before), [`GET /api/users/${user.id}/`])
+  assert.equal(value(panel, 0, "Name"), "Over the socket")
+
+  // The panel changes the user itself. Its own load of the list shows that.
+  before = calls.length
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(form, "name", "By the panel")
+  await submit(panel, form)
+  await until(() => count("update") === 2)
+  await quiet()
+  assert.equal(since(before).filter((call) => call === list).length, 1)
+  assert.equal(value(panel, 0, "Name"), "By the panel")
+
+  // The server closes the socket. The panel says so, connects again, and loads the records
+  // that it can have missed.
+  before = calls.length
+  await api("/harness/hangup/", { method: "POST" })
+  await until(() => states.includes("lost"))
+  await panel.updateComplete
+  assert.equal(text(panel.querySelector(".dp-live-lost")), "Reconnecting…")
+  await until(() => states.at(-1) === "open")
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(states, ["open", "lost", "open"])
+  assert.deepEqual(since(before), [list])
+
+  // The new socket hears the changes too. The user is gone, and the list tells.
+  before = calls.length
+  await api(`/api/users/${user.id}/`, { method: "DELETE" })
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(since(before), [list])
+  assert.equal(rows(panel).length, 0)
 })

@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Live updates: test against Action Cable and Django Channels in the harnesses. The fast
-      tests use a fake socket, and the demo uses server-sent events.
 - [ ] Ship tables of words for some languages. The page can give its own with `words`.
 - [ ] Text that reads from right to left: the layout was checked with `dir="rtl"` and the
       English words, and it mirrors. Check it with the words of such a language.

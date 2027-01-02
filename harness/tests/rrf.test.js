@@ -28,6 +28,8 @@ import {
   submit,
   text,
   type,
+  until,
+  wait,
 } from "../support.js"
 
 const value = (panel, row, label) => cells(rows(panel)[row])[column(panel, label)]
@@ -425,4 +427,79 @@ test("shows and edits a resource that is one record", async () => {
   assert.equal(`${last("PATCH").method} ${last("PATCH").path}`, "PATCH /api/account")
   assert.deepEqual(last("PATCH").body, { name: "Alice Live" })
   assert.equal((await api("/api/account")).name, "Alice Live")
+})
+
+test("hears over Action Cable which user changed, and comes back after a loss", async () => {
+  const heard = []
+  const states = []
+  const count = (name) => heard.filter((item) => item === name).length
+  const { user, panel } = await userPanel("cable1", {
+    live: {
+      url: "/cable",
+      subscribe: { command: "subscribe", identifier: JSON.stringify({ channel: "UsersChannel" }) },
+      // A broadcast is `{ identifier, message }` with no type. The channel of the harness says
+      // `{ action, id }`.
+      changed: ({ type, message }) => {
+        heard.push(type ?? message.action)
+        if (type) {
+          return false
+        }
+
+        return message.action === "update" ? { id: message.id } : true
+      },
+    },
+  })
+  panel.addEventListener("dp-live", (event) => states.push(event.detail.state))
+  // Longer than the wait that collects a burst of messages.
+  const quiet = async () => {
+    await wait(400)
+    await settle(panel)
+  }
+  const requests = (from) => calls.slice(from).map((call) => `${call.method} ${call.path}`)
+  await until(() => count("confirm_subscription") === 1)
+  await quiet()
+
+  // Another client changes the user: only that record loads.
+  let before = calls.length
+  await api(`/api/users/${user.id}`, { method: "PATCH", body: { name: "Over the cable" } })
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(requests(before), [`GET /api/users/${user.id}`])
+  assert.equal(value(panel, 0, "Name"), "Over the cable")
+
+  // The panel does not show this user, so it asks nothing.
+  await api("/api/users/2", { method: "PATCH", body: { age: 41 } })
+  await until(() => count("update") === 2)
+  await quiet()
+  assert.equal(calls.length, before + 1)
+
+  // A new user can belong in the list, so the list loads.
+  before = calls.length
+  const other = await api("/api/users", { method: "POST", body: { login: "cable2" } })
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(requests(before), ["GET /api/users?login=cable1"])
+
+  // The server closes the connection. The panel says so, connects again, and loads the records
+  // that it can have missed.
+  before = calls.length
+  await api("/harness/hangup", { method: "POST" })
+  await until(() => states.includes("lost"))
+  await panel.updateComplete
+  assert.equal(text(panel.querySelector(".dp-live-lost")), "Reconnecting…")
+  await until(() => count("confirm_subscription") === 2)
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(states, ["lost", "open"])
+  assert.deepEqual(requests(before), ["GET /api/users?login=cable1"])
+
+  // The new connection hears the channel too.
+  before = calls.length
+  await api(`/api/users/${user.id}`, { method: "PATCH", body: { name: "After the loss" } })
+  await until(() => calls.length > before)
+  await quiet()
+  assert.deepEqual(requests(before), [`GET /api/users/${user.id}`])
+  assert.equal(value(panel, 0, "Name"), "After the loss")
+
+  await api(`/api/users/${other.id}`, { method: "DELETE" })
 })

@@ -84,6 +84,16 @@ export async function settle(panel) {
 
 export const { click, change, submit, addFilter } = userActions(settle)
 
+/** Wait until the condition holds: a message of the server comes in its own time. */
+export async function until(condition, ms = 5000) {
+  for (let spent = 0; !condition(); spent += 20) {
+    if (spent >= ms) {
+      throw new Error("The wait ended before the condition held.")
+    }
+    await wait(20)
+  }
+}
+
 /** Put a panel in the page, and wait for its first load. */
 export async function mount(src, config = {}) {
   calls.length = 0

@@ -409,6 +409,17 @@ panel.config = {
     changed: (data) => (data.action === "update" ? { id: data.id } : true),
   },
 }
+
+// The same with Action Cable. What the channel says is in `message`. A message with a type is
+// not from the channel, and a ping has a number as its `message`.
+panel.config = {
+  live: {
+    url: "/cable",
+    subscribe: { command: "subscribe", identifier: JSON.stringify({ channel: "UsersChannel" }) },
+    changed: ({ type, message }) =>
+      !type && (message.action === "update" ? { id: message.id } : true),
+  },
+}
 ```
 
 - The panel changes only a record that it has: one of the page, or with `clientSide` one of the

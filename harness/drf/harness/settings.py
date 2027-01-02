@@ -49,6 +49,9 @@ REST_FRAMEWORK = {
     ],
 }
 
+# The live updates stay in this one process.
+CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "data-panels harness",
 }

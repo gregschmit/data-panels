@@ -28,17 +28,26 @@ place of the released gem.
 
 - **Rails REST Framework.** The panel reads the `OPTIONS` response (OpenAPI with the `x-rrf-*`
   extensions). Pages, order, search and filters; create, update and delete with validation
-  errors; the delete of many records in one request; extra actions; associations by a dropdown and by a search; nested panels by a filter
-  and by a nested resource; subforms with nested attributes; a singular resource.
+  errors; the delete of many records in one request; extra actions; associations by a dropdown
+  and by a search; nested panels by a filter and by a nested resource; subforms with nested
+  attributes; a singular resource; live updates over Action Cable.
 - **Django REST Framework.** The panel reads the `OPTIONS` metadata of DRF, then the OpenAPI
   document of drf-spectacular, then a configuration with no schema at all. Pages, order, search
   and filters; create, update and delete with validation errors; extra actions; associations by
-  primary key; a nested panel by a filter; a singular resource.
+  primary key; a nested panel by a filter; a singular resource; live updates over Django
+  Channels.
+
+Each application tells over a socket which user changed: Action Cable at `/cable` (the channel
+`UsersChannel`), and Django Channels at `/ws/users/`. The tests change a user from outside the
+panel, and then look at what the panel loads. A `POST` to `/harness/hangup` (`/harness/hangup/`
+in Django) closes the open sockets, so that a test sees the panel lose the connection and get it
+back.
 
 ## How the tests work
 
 `support.js` puts the page of the DOM emulator at the origin of the application, and gives the
-panel the network of Node. The tests drive a real `<data-panel>` element, as the tests in
+panel the network of Node. A socket is that of the emulator, which sends the `Origin` of the page
+as a browser does. The tests drive a real `<data-panel>` element, as the tests in
 `test/elements` do.
 
 The application keeps its records through a run. Each test makes the records that it changes.

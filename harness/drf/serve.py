@@ -6,15 +6,13 @@
 #   uv run python serve.py [PORT]
 
 import os
-import signal
 import sys
 from pathlib import Path
 
 import django
+import uvicorn
 from django.conf import settings
 from django.core.management import call_command
-from django.core.servers.basehttp import run
-from django.core.wsgi import get_wsgi_application
 
 os.environ["DJANGO_SETTINGS_MODULE"] = "harness.settings"
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 8102
@@ -30,19 +28,16 @@ call_command("migrate", run_syncdb=True, verbosity=0)
 
 # The models cannot be imported before `django.setup()`.
 from api.seed import seed  # noqa: E402
+from harness.asgi import application  # noqa: E402
 
 seed()
 
-# Stop without a traceback.
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-
-# One process with no reloader, so that one signal stops it. `on_bind` runs when the socket
-# listens.
-run(
-    "127.0.0.1",
-    port,
-    get_wsgi_application(),
-    threading=True,
-    on_bind=lambda _port: print("ready", flush=True),
+# One process with no reloader, so that one signal stops it. An ASGI server, because the live
+# updates go over a socket (see `api/live.py`). It does not wait for open sockets when it stops.
+uvicorn.run(
+    application,
+    host="127.0.0.1",
+    port=port,
+    log_level=os.environ.get("LOG_LEVEL", "error").lower(),
+    timeout_graceful_shutdown=1,
 )

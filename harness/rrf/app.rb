@@ -12,6 +12,7 @@ require "active_record/railtie"
 require "action_controller/railtie"
 # Rails REST Framework 2.0 asks each model for its attachments.
 require "active_storage/engine"
+require "action_cable/engine"
 require "rest_framework"
 
 DATABASE = File.expand_path("tmp/harness.sqlite3", __dir__)
@@ -31,6 +32,8 @@ class HarnessApp < Rails::Application
   config.log_level = ENV.fetch("LOG_LEVEL", "warn").to_sym
   # Answer an error as the API does in production, not with a page for the developer.
   config.consider_all_requests_local = false
+  # Action Cable answers at `/cable`, and needs no other service.
+  config.action_cable.cable = { "adapter" => "async" }
 end
 
 # The classes below need the application's routes and settings, so it starts first.
@@ -75,6 +78,30 @@ class User < ApplicationRecord
   validates :login, presence: true, uniqueness: true
   validates :age, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :status, inclusion: { in: STATUS_OPTS.keys }
+
+  # Tell the panels that listen (see `UsersChannel`).
+  after_create_commit { tell("create") }
+  after_update_commit { tell("update") }
+  after_destroy_commit { tell("destroy") }
+
+  def tell(action)
+    ActionCable.server.broadcast("users", { action: action, id: id })
+  end
+end
+
+module ApplicationCable
+  class Connection < ActionCable::Connection::Base
+  end
+
+  class Channel < ActionCable::Channel::Base
+  end
+end
+
+# Says which user changed, and how: `{ action, id }`.
+class UsersChannel < ApplicationCable::Channel
+  def subscribed
+    stream_from "users"
+  end
 end
 
 class ApiController < ActionController::Base
@@ -138,6 +165,13 @@ module Api
 end
 
 Rails.application.routes.draw do
+  # Close the connections of Action Cable, as a server does when it starts again.
+  hangup = lambda do |_env|
+    ActionCable.server.connections.each(&:close)
+    [ 204, {}, [] ]
+  end
+  post "harness/hangup", to: hangup
+
   rest_resource :api
 
   namespace :api do
