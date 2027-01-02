@@ -35,8 +35,8 @@ import {
 } from "../core/list.js"
 import { toCsv } from "../core/csv.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
-import { humanize, isBlank, summarize } from "../core/format.js"
-import { summaryText, summaryValue } from "../core/summary.js"
+import { formatNumber, humanize, isBlank, summarize } from "../core/format.js"
+import { readKey, summaryText, summaryValue } from "../core/summary.js"
 import { encodeUploads } from "../core/upload.js"
 import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
@@ -365,6 +365,8 @@ export class DataPanel extends LitElement {
     _view: { state: true },
     _rowViews: { state: true },
     _summaryData: { state: true },
+    _scopeCounts: { state: true },
+    _scopeCountData: { state: true },
     _paused: { state: true },
     _liveState: { state: true },
     _liveBack: { state: true },
@@ -420,6 +422,14 @@ export class DataPanel extends LitElement {
     this._summaryId = 0
     /** A request for those answers is on its way. */
     this._summaryBusy = false
+    /** @type {Map<string, number|null>} With `scopeCounts: true`: the count of the records of
+     * a list, by the query that says which records are in it (see `_scopeKey`). */
+    this._scopeCounts = new Map()
+    /** With an endpoint for the counts of the scopes: its answer, and the query of it. */
+    this._scopeCountData = null
+    this._scopeCountQuery = null
+    /** The number of the last request for the counts of the scopes. */
+    this._scopeCountId = 0
     /** @type {import("../core/list.js").SortKey[]} */
     this._sort = []
     this._search = ""
@@ -602,8 +612,9 @@ export class DataPanel extends LitElement {
         }
         this.refresh()
       } else {
-        // An answer for a summary row that was on its way is lost.
+        // An answer for a summary row, or for the count of a scope, that was on its way is lost.
         this._loadSummary(false)
+        this._loadScopeCounts(false)
       }
     }
     this.updateComplete.then(back, back)
@@ -631,6 +642,8 @@ export class DataPanel extends LitElement {
       this._summaryId++
       this._summaryQuery = null
     }
+    this._scopeCountId++
+    this._scopeCountQuery = null
     this._endLoad()
     // An export stops with the leave (see `_export`).
     this._exporting = false
@@ -726,6 +739,9 @@ export class DataPanel extends LitElement {
     this._listRecords = null
     this._summaryData = new Map()
     this._summaryQuery = null
+    this._scopeCounts = new Map()
+    this._scopeCountData = null
+    this._scopeCountQuery = null
     this._alert = null
     this._view = null
     this._rowViews = new Map()
@@ -1056,6 +1072,7 @@ export class DataPanel extends LitElement {
     this._reloadFull()
     this._saveUrl()
     this._loadSummary()
+    this._loadScopeCounts()
     this._emit("dp-load", { records: this._records, page: this._page })
   }
 
@@ -1113,8 +1130,165 @@ export class DataPanel extends LitElement {
   _readsList() {
     const reads = (cell) =>
       cell.key !== null || cell.content || cell.render || typeof cell.calc === "function"
+    const counts = this._resource.scopeCounts
 
-    return this._resource.summary.some((row) => !row.src && Object.values(row.cells).some(reads))
+    return (
+      Boolean(counts && !counts.each && !counts.src) ||
+      this._resource.summary.some((row) => !row.src && Object.values(row.cells).some(reads))
+    )
+  }
+
+  // The scopes of the list as they are when one scope is on. Null: the choice that takes the
+  // scopes of the group off.
+  _scopesWith(group, name) {
+    const on = scopeNames(group, this._scopes[group.key])
+    let names = []
+    if (name !== null) {
+      names = group.multiple ? [...new Set([...on, name])] : [name]
+    }
+
+    return { ...this._scopes, [group.key]: names }
+  }
+
+  // What says which records a list has: its search, its filters and its scopes. A count is of
+  // one such list.
+  _scopeKey(resource, state) {
+    return JSON.stringify(summaryQuery(resource, state))
+  }
+
+  /**
+   * Learn the count of the records of each scope (see the `scopeCounts` option). The list
+   * does not wait for the counts.
+   *
+   * @param {boolean} [again]  The records can be others now: ask also for a list that has a
+   *   count.
+   */
+  async _loadScopeCounts(again = true) {
+    const resource = this._resource
+    const counts = resource?.scopeCounts
+    if (!counts || (!counts.each && !counts.src) || this._isSingular || this._records === null) {
+      return
+    }
+
+    const state = this._listState()
+    const setupId = this._setupId
+    if (counts.src) {
+      const query = summaryQuery(resource, state)
+      const text = JSON.stringify(query)
+      if (!again && text === this._scopeCountQuery) {
+        return
+      }
+      // The counts of another query are of other records.
+      if (text !== this._scopeCountQuery) {
+        this._scopeCountData = null
+      }
+      this._scopeCountQuery = text
+
+      const id = ++this._scopeCountId
+      const result = await this._request(counts.src, { query })
+      if (id === this._scopeCountId && setupId === this._setupId) {
+        this._scopeCountData = result.ok ? result.data : null
+      }
+      return
+    }
+
+    // The scopes that are off: each has the count of the list that a press on it shows. A
+    // scope that is on has the count of the list that shows now.
+    const lists = resource.scopes.flatMap((group) => {
+      const on = scopeNames(group, this._scopes[group.key])
+      const all = group.all !== null && on.length ? [null] : []
+      const off = group.scopes.map((scope) => scope.name).filter((name) => !on.includes(name))
+
+      return [...all, ...off].map((name) => {
+        const scopes = this._scopesWith(group, name)
+        return { scopes, key: this._scopeKey(resource, { ...state, scopes }) }
+      })
+    })
+    const known = this._scopeCounts
+    const wanted = lists.filter((list) => again || !known.has(list.key))
+    const id = ++this._scopeCountId
+    const found = await Promise.all(
+      wanted.map((list) => this._countOf(resource, state, list.scopes)),
+    )
+    if (id !== this._scopeCountId || setupId !== this._setupId) {
+      return
+    }
+
+    // Only the counts of the lists that a press can show now stay.
+    const next = new Map()
+    for (const list of lists.filter((item) => known.has(item.key))) {
+      next.set(list.key, known.get(list.key))
+    }
+    wanted.forEach((list, i) => next.set(list.key, found[i]))
+    this._scopeCounts = next
+  }
+
+  /**
+   * The count of the records of the list that has the given scopes on.
+   *
+   * @returns {Promise<number|null>}  Null: the API does not tell.
+   */
+  async _countOf(resource, state, scopes) {
+    const list = { ...state, scopes, page: 1 }
+    if (resource.clientSide) {
+      // The panel counts the records that it has. A scope that the API must read is of
+      // another list, which the panel does not have.
+      return this._scopeQuery(resource, list) === this._allScopes
+        ? localList(this._all, resource, { ...list, pageSize: null }).records.length
+        : null
+    }
+
+    let query
+    try {
+      // The smallest page: only its count is of use.
+      query = listQuery(resource, { ...list, pageSize: 1, seenPageSize: null })
+    } catch {
+      // The `sortParam` option can be a function of the page.
+      return null
+    }
+    const result = await this._request(collectionUrl(resource), { query })
+    const asked = { sort: [], page: 1, pageSize: 1 }
+    const page = result.ok ? parseList(result.data, resource, asked) : null
+    if (!page || !("records" in page)) {
+      return null
+    }
+
+    // An API that does not page gives all the records.
+    return page.page ? page.page.count : page.records.length
+  }
+
+  /**
+   * The count that shows after the label of a scope.
+   *
+   * @param {import("../core/resource.js").ScopeGroup} group
+   * @param {string|null} name  Null: the choice that takes the scopes of the group off.
+   * @param {boolean} pressed
+   * @returns {number|null}
+   */
+  _scopeCount(resource, group, name, pressed) {
+    const counts = resource.scopeCounts
+    if (!counts) {
+      return null
+    }
+
+    if (counts.each) {
+      if (pressed) {
+        return this._page ? this._page.count : this._records.length
+      }
+
+      const scopes = this._scopesWith(group, name)
+      return (
+        this._scopeCounts.get(this._scopeKey(resource, { ...this._listState(), scopes })) ?? null
+      )
+    }
+
+    // The counts by the name of the scope, from an endpoint or from the response of the list.
+    const data = counts.src ? this._scopeCountData : this._payload
+    const table = counts.key ? readKey(data, counts.key) : data
+    const value = readKey(table, name ?? "all")
+    const count = isBlank(value) || typeof value === "boolean" ? NaN : Number(value)
+
+    return Number.isFinite(count) ? count : null
   }
 
   // The prefix of this panel's parameters in the address of the page. Null: not in the address.
@@ -1927,6 +2101,7 @@ export class DataPanel extends LitElement {
     }
     this._reloadFull(next[index][pk])
     this._loadSummary()
+    this._loadScopeCounts()
     this._emit("dp-load", { records: this._records, page: this._page })
   }
 
@@ -2259,6 +2434,7 @@ export class DataPanel extends LitElement {
       // The search and the filters are of the browser here, but the endpoint of a summary row
       // can read them too.
       this._loadSummary(false)
+      this._loadScopeCounts(false)
       return Promise.resolve()
     }
 
@@ -4657,8 +4833,10 @@ export class DataPanel extends LitElement {
       return nothing
     }
 
-    const pill = (group, name, label, pressed) =>
-      html`<button
+    const pill = (group, name, label, pressed) => {
+      const count = this._scopeCount(resource, group, name, pressed)
+
+      return html`<button
         type="button"
         class="dp-scope"
         data-action=${name === null ? "all-scopes" : "scope"}
@@ -4667,7 +4845,15 @@ export class DataPanel extends LitElement {
         @click=${() => this._chooseScope(group, name)}
       >
         ${label}
+        ${
+          count === null
+            ? nothing
+            : html`<span class="dp-scope-count"
+                >(${formatNumber(count, null, resource.locale)})</span
+              >`
+        }
       </button>`
+    }
 
     return html`<div class="dp-scopes">
       ${resource.scopes.map((group) => {

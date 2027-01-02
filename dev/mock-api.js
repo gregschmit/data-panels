@@ -300,6 +300,20 @@ function userTotals(list) {
   }
 }
 
+// The count of the users of each scope, with the search and the filters of a request. The
+// scopes of the request do not count here: each scope is counted by itself.
+function scopeCounts(rows, params, options) {
+  const rest = new URLSearchParams(params)
+  rest.delete("scope")
+  const list = query(rows, rest, options)
+  const counts = Object.entries(SCOPES).map(([name, inScope]) => [
+    name,
+    list.filter(inScope).length,
+  ])
+
+  return { all: list.length, ...Object.fromEntries(counts) }
+}
+
 // A page in the format of Rails REST Framework.
 function rrfPage(list, params) {
   const pageSize = Math.min(Number(params.get("page_size")) || 10, 100)
@@ -688,17 +702,27 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     const invalid = style === "drf" ? drfInvalid : rrfInvalid
     const [id, action] = rest
 
+    const searchFields = ["login", "name"]
     // The values of the list that a request gives with its search, its filters and its scopes.
     if (id === "summary" && !action && method === "GET") {
-      return json(userTotals(query(users, url.searchParams, { searchFields: ["login", "name"] })))
+      return json(userTotals(query(users, url.searchParams, { searchFields })))
+    }
+    if (id === "scope_counts" && !action && method === "GET") {
+      return json(scopeCounts(users, url.searchParams, { searchFields }))
     }
 
     if (!id) {
       if (method === "GET") {
-        const list = query(users, url.searchParams, { searchFields: ["login", "name"] })
+        const list = query(users, url.searchParams, { searchFields })
         const page = style === "drf" ? drfPage(list, url) : rrfPage(list, url.searchParams)
-        // The page can have the values of its whole list, at the top level.
-        const totals = url.searchParams.has("totals") ? { totals: userTotals(list) } : {}
+        // The page can have the values of its whole list, and the counts of the scopes, at
+        // the top level.
+        const totals = url.searchParams.has("totals")
+          ? {
+              totals: userTotals(list),
+              scope_counts: scopeCounts(users, url.searchParams, { searchFields }),
+            }
+          : {}
         return json({ ...page, ...totals, results: page.results.map(serialize) })
       }
       if (method === "POST") {

@@ -38,6 +38,25 @@
         }
       </script>
 
+      <h2>The count of each scope</h2>
+      <p>
+        With <code>scopeCounts: true</code>, each scope shows the count of its records. The panel
+        asks the API for the smallest page of the list of each scope, and reads its count. The count
+        is of the list that a press on the scope shows: search for "alice", and the counts follow.
+        <code>scopeCounts</code> can also name a key of the response of the list that has the
+        counts, or an endpoint: <code>{ src: "/api/users/scope_counts" }</code>.
+      </p>
+      <data-panel id="counts"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#counts").config = {
+          src: "/api/users",
+          scopes: ["admins", "online", { name: "seniors", label: "50 and over" }],
+          scopeCounts: true,
+          listFields: ["login", "name", "age", "status", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
       <h2>Scopes that set filters</h2>
       <p>
         A scope with <code>filters</code> sets them, and sends no name. The user gets no filter of

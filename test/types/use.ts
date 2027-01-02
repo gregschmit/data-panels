@@ -87,6 +87,7 @@ const config: Config = {
   filterPlace: "side",
   scopes: ["staff", { name: "adults", label: "Adults", filters: { age: [18, null] } }, state],
   scopeParam: "only",
+  scopeCounts: { src: "/api/users/scope_counts", key: "counts" },
   summary: [{ fields: { balance: "sum", age: median, is_admin: "count" } }, totals],
   compact: "auto",
   hideBelow: { created_at: 900 },
@@ -116,6 +117,10 @@ panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 panel.config = { words: { Nwe: "Neu" } }
 // @ts-expect-error  A scope has a name.
 panel.config = { scopes: [{ label: "Staff" }] }
+panel.config = { scopes: ["staff"], scopeCounts: true }
+panel.config = { scopes: ["staff"], scopeCounts: "scope_counts" }
+// @ts-expect-error  The counts of the scopes come from a key, from an endpoint, or from the list.
+panel.config = { scopes: ["staff"], scopeCounts: 5 }
 // @ts-expect-error  A calculation that the panel does not have.
 panel.config = { summary: { fields: { age: "median" } } }
 // @ts-expect-error  A summary row has cells.

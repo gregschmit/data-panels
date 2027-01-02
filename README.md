@@ -208,6 +208,7 @@ panel and for the panels that it makes.
 | `filterPlace`                                                  | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
 | `frequentFilters`                                              | `3`                             | A filter that the user added this many times shows from the start, in this browser. `false` keeps no count.                                                                                |
 | `scopes`                                                       | none                            | Parts of the records that the user chooses with one press each (see below). `scopeParam` (`"scope"`) goes with it.                                                                         |
+| `scopeCounts`                                                  | `false`                         | Show the count of the records of each scope: `true`, a key of the response of the list, or `{ src, key }` for an endpoint (see below).                                                     |
 | `summary`                                                      | none                            | Rows at the foot of the table, with a value below a column, such as a sum: one row, or a list of rows (see below).                                                                         |
 | `pagination`                                                   |                                 | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page.           |
 | `urlState`                                                     | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
@@ -371,6 +372,29 @@ panel.config = {
 
 A group for one scope with `all: false` always has a scope on: the one of `default`, else the
 first. A second press on a scope takes it off, where the group permits that.
+
+With `scopeCounts`, each scope shows the count of its records after its label, as "Staff (12)":
+
+```js
+panel.config = { scopes: ["staff", "enabled"], scopeCounts: true }
+```
+
+| `scopeCounts`                        | Where the counts come from                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `true`                               | The panel asks the API for the list of each scope, and reads the count of its page.             |
+| `"scope_counts"`                     | A key of the response of the list: `{ "scope_counts": { "all": 57, "staff": 12 }, … }`.         |
+| `{ src: "/api/users/scope_counts" }` | An endpoint that answers with the counts. `key` says where, when they are not at the top level. |
+
+`true` needs no work in the API, and takes one small request for each scope that is off (a page
+of one record), after each load of the list. The count is of the list that a press on the scope
+shows, with the search, the filters and the scopes of the other groups as they are. An API that
+does not count its records, such as one that pages by a cursor, gives no counts. With
+`clientSide`, the panel counts in the browser: a scope that only the API knows has no count
+until it is on.
+
+A key, or an endpoint, gives the counts by the name of the scope, with `all` for the button
+"All". The endpoint gets the search, the filters and the scopes of the list, as the endpoint of a
+summary row does. A scope with no count in the answer shows none.
 
 With `clientSide`, the filters of a scope work in the browser, as the filter of the field does
 with that value (a text field finds the records that contain the text). A scope that only the

@@ -30,8 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] A count of the records in each scope, as Active Admin shows: from a key of the
-      response, or from a request for each scope.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] Rich text (`x-rrf-rich_text` of Rails REST Framework, and Markdown). The panel brings

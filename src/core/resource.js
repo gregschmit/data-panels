@@ -584,6 +584,15 @@ export const DEFAULTS = {
   /** The parameter that takes the names of the scopes: `staff`, or `staff,enabled`. */
   scopeParam: "scope",
   /**
+   * Show the count of the records of each scope, after its label. True: the panel asks the
+   * API for the list of each scope, and reads the count of its smallest page. A text: the key
+   * of the response of the list that has the counts, by the name of the scope (and `all`).
+   * `{ src, key }`: an endpoint that answers with the counts (at `key`, when it has one).
+   *
+   * @type {boolean|string|{src?: string, key?: string}}
+   */
+  scopeCounts: false,
+  /**
    * Rows at the foot of the table, with a value below a column, such as a sum: one row, or a
    * list of rows. See `SummaryRowConfig` in `summary.js`. Null: no such row.
    *
@@ -1132,12 +1141,25 @@ function buildScopes(config, inflections) {
   })
 }
 
+// Where the counts of the scopes come from (see the `scopeCounts` option).
+function buildScopeCounts(given) {
+  const text = (value) => (typeof value === "string" && value ? value : null)
+  if (given === true) {
+    return { each: true, src: null, key: null }
+  }
+
+  const src = isObject(given) ? text(given.src) : null
+  const key = isObject(given) ? text(given.key) : text(given)
+
+  return src || key ? { each: false, src, key } : null
+}
+
 /**
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
- *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"summary"|"sortable"|"searchable"
- *   |"live"|"locale"|"endpoints"> & {
+ *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"scopeCounts"|"summary"|"sortable"
+ *   |"searchable"|"live"|"locale"|"endpoints"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -1154,6 +1176,7 @@ function buildScopes(config, inflections) {
  *   updateFields: FieldList,
  *   filterFields: string[],
  *   scopes: ScopeGroup[],
+ *   scopeCounts: {each: boolean, src: string|null, key: string|null}|null,
  *   summary: import("./summary.js").SummaryRow[],
  *   sortable: boolean,
  *   searchable: boolean,
@@ -1409,6 +1432,7 @@ export function buildResource(config, schema = null, sample = null) {
     updateFields: lists.updateFields || takenBy(endpoints.update.method),
     filterFields: filterFields.filter((name) => name in fields && !scoped.has(name)),
     scopes,
+    scopeCounts: scopes.length ? buildScopeCounts(config.scopeCounts) : null,
     summary: buildSummary(config.summary),
     sortable: canSort,
     searchable:

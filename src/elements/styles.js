@@ -608,6 +608,12 @@ const CSS = `
     -webkit-touch-callout: none;
     user-select: none;
   }
+  /* The count of the records of a scope, after its label. */
+  data-panel .dp-scope-count {
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+  }
   data-panel .dp-scope:hover {
     background-color: var(--_dp-hover);
   }

@@ -471,3 +471,24 @@ test("gives the parameter of the scopes to a nested panel", () => {
 
   assert.equal(inheritedConfig(resource, "/api/teams").scopeParam, "only")
 })
+
+test("reads where the counts of the scopes come from", () => {
+  const counts = (scopeCounts, scopes = ["staff"]) => build({ scopes, scopeCounts }).scopeCounts
+
+  assert.equal(build({ scopes: ["staff"] }).scopeCounts, null)
+  assert.equal(counts(false), null)
+  assert.equal(counts(""), null)
+  assert.equal(counts({}), null)
+  assert.equal(counts(1), null)
+  assert.deepEqual(counts(true), { each: true, src: null, key: null })
+  assert.deepEqual(counts("meta.scopes"), { each: false, src: null, key: "meta.scopes" })
+  assert.deepEqual(counts({ key: "scopes" }), { each: false, src: null, key: "scopes" })
+  assert.deepEqual(counts({ src: "/api/counts" }), { each: false, src: "/api/counts", key: null })
+  assert.deepEqual(counts({ src: "/api/counts", key: "scopes" }), {
+    each: false,
+    src: "/api/counts",
+    key: "scopes",
+  })
+  // A panel with no scopes has nothing to count.
+  assert.equal(counts(true, []), null)
+})

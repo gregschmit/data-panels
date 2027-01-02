@@ -207,9 +207,18 @@ export function buildSummary(given) {
     .filter((row) => Object.keys(row.cells).length > 0)
 }
 
-// Read a key of a response. The key can be a path, such as `totals.balance`. Only what the
-// response itself has counts, not a name that every object has.
-function read(data, path) {
+/**
+ * Read a key of a response. The key can be a path, such as `totals.balance`. Only what the
+ * response itself has counts, not a name that every object has.
+ *
+ * @param {*} data
+ * @param {string} path
+ * @returns {*}  Undefined: the response has no such key.
+ */
+export function readKey(data, path) {
+  if (data === null || typeof data !== "object") {
+    return undefined
+  }
   if (Object.hasOwn(data, path)) {
     return data[path]
   }
@@ -234,7 +243,7 @@ function read(data, path) {
  */
 export function summaryValue(cell, context) {
   if (cell.key !== null) {
-    return isObject(context.data) ? (read(context.data, cell.key) ?? null) : null
+    return isObject(context.data) ? (readKey(context.data, cell.key) ?? null) : null
   }
 
   const values = context.records.map((record) => record?.[context.field.name])

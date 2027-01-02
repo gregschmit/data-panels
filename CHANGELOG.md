@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `scopeCounts` shows the count of the records of each scope after its label, as Active Admin
+  does: `true` asks the API for the smallest page of each scope, a text names a key of the
+  response of the list, and `{ src, key }` names an endpoint.
 - `summary` gives the table rows at its foot, with a value below a column: `sum`, `average`,
   `min`, `max`, `count`, or a function of the page. A value comes from the records of the
   page, from a key of the response of the list, or from an endpoint of its own (`src`), which
