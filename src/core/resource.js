@@ -528,6 +528,15 @@ export const DEFAULTS = {
    * @type {typeof fetch|null}
    */
   fetch: null,
+  /**
+   * The names of the parts of a write that has a file (`multipart/form-data`). `"plain"`: a
+   * list repeats its name, and the records of a subform go as JSON in one part. `"brackets"`:
+   * the names that Rails and PHP read, such as `tags[]` and `emails_attributes[0][scan]`. A
+   * record of a subform can then have a file.
+   *
+   * @type {"plain"|"brackets"}
+   */
+  partNames: "plain",
   /** Where an error response keeps the errors by field, when they are not at the top level. */
   errorsKey: "errors",
   /** Where an error response keeps errors that belong to no field. */
@@ -1726,6 +1735,7 @@ export function inheritedConfig(resource, src) {
     inflections: resource.inflections,
     defaultInflections: false,
     schema: resource.schema === false ? false : undefined,
+    partNames: resource.partNames,
     errorsKey: resource.errorsKey,
     nonFieldErrorKeys: resource.nonFieldErrorKeys,
     actionPermissionField: resource.actionPermissionField,

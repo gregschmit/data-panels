@@ -2802,7 +2802,8 @@ export class DataPanel extends LitElement {
       }))
 
     try {
-      return { body: await encodeUploads(body, fields, record, subforms) }
+      const names = this._resource.partNames
+      return { body: await encodeUploads(body, fields, record, subforms, names) }
     } catch (error) {
       return { error: String(error?.message || error) }
     }
@@ -3987,9 +3988,11 @@ export class DataPanel extends LitElement {
         item.association?.param !== foreignKey &&
         // One level of subforms keeps the form readable.
         item.association?.input !== "form" &&
-        // A record inside a write has a place for a file only as a value of JSON (see
-        // `upload`): a form of parts has no common name for it.
-        (item.type !== "file" || item.upload !== "multipart"),
+        // A record inside a write has a place for a file as a value of JSON (see `upload`).
+        // A form of parts has a name for it only with brackets (see `partNames`).
+        (item.type !== "file" ||
+          item.upload !== "multipart" ||
+          this._resource.partNames === "brackets"),
     )
   }
 

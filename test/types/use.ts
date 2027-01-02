@@ -104,6 +104,7 @@ const config: Config = {
   filterPlace: "side",
   scopes: ["staff", { name: "adults", label: "Adults", filters: { age: [18, null] } }, state],
   scopeParam: "only",
+  partNames: "brackets",
   scopeCounts: { src: "/api/users/scope_counts", key: "counts" },
   summary: [{ fields: { balance: "sum", age: median, is_admin: "count" } }, totals],
   compact: "auto",

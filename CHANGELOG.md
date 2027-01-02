@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `partNames: "brackets"` gives the parts of a write that has a file the names that Rails and
+  PHP read: `tags[]`, `emails_attributes[0][address]`. A record of a subform can then have a
+  file that goes as a part of the form.
 - A file that is an image shows above its name in the detail view and in the form, and the
   input of a file shows the images that the user chose. `preview: false` of a field leaves the
   link only.

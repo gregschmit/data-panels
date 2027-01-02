@@ -566,6 +566,80 @@ test("writes the parts of a form", async () => {
   )
 })
 
+test("writes the parts of a form with the names that Rails and PHP read", async () => {
+  const a = file("A.", "a.txt")
+  const form = toFormData(
+    {
+      title: "T",
+      gone: null,
+      tags: ["x", "y"],
+      pages: ["key", a],
+      none: [],
+      meta: { a: 1, deep: { b: [2, 3] }, no: null },
+      rows: [{ id: 4, scan: a, _destroy: false }, { scan: null, files: [a, a] }, {}],
+      mixed: ["text", { a: 1 }],
+      empty: {},
+    },
+    "brackets",
+  )
+
+  assert.deepEqual(
+    [...form].map(([key, value]) => [key, typeof value === "string" ? value : value.name]),
+    [
+      ["title", "T"],
+      ["gone", ""],
+      ["tags[]", "x"],
+      ["tags[]", "y"],
+      ["pages[]", "key"],
+      ["pages[]", "a.txt"],
+      ["none[]", ""],
+      ["meta[a]", "1"],
+      ["meta[deep][b][]", "2"],
+      ["meta[deep][b][]", "3"],
+      ["meta[no]", ""],
+      // A record of a list has its place in the list, so that its values stay together.
+      ["rows[0][id]", "4"],
+      ["rows[0][scan]", "a.txt"],
+      ["rows[0][_destroy]", "false"],
+      ["rows[1][scan]", ""],
+      ["rows[1][files][]", "a.txt"],
+      ["rows[1][files][]", "a.txt"],
+      // A record with no value has no part.
+      ["mixed[0]", "text"],
+      ["mixed[1][a]", "1"],
+    ],
+  )
+})
+
+test("makes a form for the file of a record inside the write only with brackets", async () => {
+  const hi = file("Hi.", "hi.txt")
+  const own = Object.values(resourceOf({ scan: { type: "file" } }).fields)
+  const emails = { key: "emails_attributes", fields: own, pk: "id", records: [] }
+  const body = { name: "Bob", emails_attributes: [{ id: 3, scan: hi }, { email: "b@example.com" }] }
+
+  const form = await encodeUploads(body, [], null, [emails], "brackets")
+  assert.equal(form instanceof FormData, true)
+  assert.deepEqual(
+    [...form].map(([key, value]) => [key, typeof value === "string" ? value : value.name]),
+    [
+      ["name", "Bob"],
+      ["emails_attributes[0][id]", "3"],
+      ["emails_attributes[0][scan]", "hi.txt"],
+      ["emails_attributes[1][email]", "b@example.com"],
+    ],
+  )
+  // One record, with a list of files.
+  const one = await encodeUploads({ email_attributes: { scans: [hi] } }, [], null, [], "brackets")
+  assert.deepEqual([...one.keys()], ["email_attributes[scans][]"])
+
+  // No file: the write is JSON, as any other.
+  const plain = { name: "Bob", emails_attributes: [{ email: "b@example.com" }] }
+  assert.deepEqual(await encodeUploads(plain, [], null, [emails], "brackets"), plain)
+  // The plain names have no place for such a file.
+  assert.equal((await encodeUploads(body, [], null, [emails])) instanceof FormData, false)
+  assert.equal(resourceOf({}).partNames, "plain")
+})
+
 test("sends a form as it is, with the type that the network gives it", async () => {
   let seen
   const fetch = async (url, init) => {

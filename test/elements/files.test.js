@@ -472,6 +472,44 @@ test("leaves a file out of a subform when the write carries it as a part of a fo
   assert.equal(subform.querySelector("input[type=file]"), null)
 })
 
+test("sends the file of a record of a subform as a part with brackets in its name", async () => {
+  const panel = await mount("/api/users", {
+    partNames: "brackets",
+    fieldConfig: {
+      emails: {
+        association: {
+          input: "form",
+          form: {
+            recordTitle: "Email",
+            fields: ["id", "email", "scan"],
+            fieldConfig: { scan: { type: "file" } },
+          },
+        },
+      },
+    },
+  })
+  const items = () => [...editForm(panel).querySelectorAll("[data-dp-item]")]
+
+  await click(panel, rows(panel)[1], "Edit")
+  assert.equal(items().length, 2)
+  assert.ok(items()[0].querySelector("input[type=file][name=scan]"))
+  choose(items()[1], "scan", file("Scan.", "scan.txt"))
+  await click(panel, editForm(panel), "Add Email")
+  fill(items()[2], "email", "new@example.com")
+  choose(items()[2], "scan", file("New.", "new.txt"))
+  fill(editForm(panel), "name", "Bobby")
+  await submit(panel, editForm(panel))
+
+  assert.equal(write().body, null, "no JSON")
+  assert.deepEqual(write().form, [
+    ["name", "Bobby"],
+    ["emails_attributes[0][id]", "4"],
+    ["emails_attributes[0][scan]", { name: "scan.txt", type: "text/plain", text: "Scan." }],
+    ["emails_attributes[1][email]", "new@example.com"],
+    ["emails_attributes[1][scan]", { name: "new.txt", type: "text/plain", text: "New." }],
+  ])
+})
+
 test("sends the file of a record of a subform as a value of JSON", async () => {
   const seen = []
   const subform = (upload) => ({

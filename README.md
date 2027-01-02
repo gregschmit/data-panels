@@ -200,6 +200,7 @@ panel and for the panels that it makes.
 | `csrf`                                                         | `true`                          | Send the page's Rails or Django CSRF token with same-origin writes.                                                                                                                        |
 | `fetch`                                                        |                                 | A replacement for `fetch`.                                                                                                                                                                 |
 | `errorsKey`, `nonFieldErrorKeys`                               |                                 | Where an error response keeps its errors, when the panel does not find them.                                                                                                               |
+| `partNames`                                                    | `"plain"`                       | The names of the parts of a write that has a file: `"plain"`, or `"brackets"` as Rails and PHP read them (see Files, below).                                                               |
 | `clientSide`                                                   | `false`                         | Load every record once, then sort, search, filter and page in the browser.                                                                                                                 |
 | `sortable`                                                     | from the API                    | Let the user sort by column. `sortParam` (`"ordering"`) and `initialSort` (`"name,-id"`) go with it.                                                                                       |
 | `searchable`                                                   | from the API                    | Show a search box. By default the box shows only when the API says that it can search. `searchParam` (`"search"`) goes with it.                                                            |
@@ -786,13 +787,22 @@ only when the API gives a key for each file. A write that replaces the record (`
 the files that stay by their keys.
 
 A form of parts is a flat list of texts and files. A null and an empty list each go as one blank
-part, so that the API sees the change. The records of a subform go as JSON in one part, which
-Rails and Django REST Framework do not read: for a form that has a subform and a file, use
-another `upload`.
+part, so that the API sees the change. `partNames` says how the parts get their names:
 
-A subform has a file input when the write carries the file as a value of JSON: with
-`upload: "base64"`, `"rrf"` or a function. A form of parts has no common name for the file of
-a record inside the write, so with `"multipart"` the subform leaves the field out.
+| `partNames`  | A list             | The records of a subform                               |
+| ------------ | ------------------ | ------------------------------------------------------ |
+| `"plain"`    | `tags`, `tags`     | JSON in one part: `emails_attributes`                  |
+| `"brackets"` | `tags[]`, `tags[]` | A part for each value: `emails_attributes[0][address]` |
+
+`"plain"` is the default, and it is what Django REST Framework reads. It has no name for a
+value of a record inside the write, and Rails and Django REST Framework do not read the part
+of JSON: for a form that has a subform and a file, use another `upload`. `"brackets"` gives the
+names that Rails, PHP and the parsers that follow them read. An object is then a part for each
+of its values too (`address[city]`).
+
+A subform has a file input when the write has a place for the file: as a value of JSON
+(`upload: "base64"`, `"rrf"` or a function), or as a part of its own with
+`partNames: "brackets"`. With `"multipart"` and plain names, the subform leaves the field out.
 
 drf-spectacular describes a file as a URL, unless its
 `COMPONENT_SPLIT_REQUEST` setting is on: set the type in `fieldConfig`, or let the panel read the

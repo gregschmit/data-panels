@@ -57,27 +57,54 @@ async function encodeFile(field, file, record) {
   return file
 }
 
+// A value that is one part of a form: not a list, and not a record.
+const isPlain = (item) => item === null || typeof item !== "object" || isFile(item)
+
 /**
  * The body of a write as the parts of a form (`multipart/form-data`), for a write with a file.
- * A list repeats its key. A form has no null and no empty list: a blank part stands for each,
- * so that the API sees the change. A value that is no text and no file, such as the records of
- * a subform, goes as JSON in one part.
+ * A form has no null and no empty list: a blank part stands for each, so that the API sees the
+ * change.
+ *
+ * With plain names, a list repeats its key, and a value that is no text and no file, such as
+ * the records of a subform, goes as JSON in one part. With brackets, each value of a record
+ * inside the write is a part of its own, with the name that Rails and PHP read it by:
+ * `tags[]` for a value of a list, `emails[0][scan]` for a value of a record of a list.
  *
  * @param {Record<string, *>} body
+ * @param {"plain"|"brackets"} [names]
  */
-export function toFormData(body) {
+export function toFormData(body, names = "plain") {
   const data = new FormData()
+  const put = (key, item) => {
+    if (isFile(item)) {
+      data.append(key, item, item.name ?? "file")
+    } else if (item === null || item === undefined) {
+      data.append(key, "")
+    } else {
+      data.append(key, typeof item === "object" ? JSON.stringify(item) : String(item))
+    }
+  }
+  const values = (key, list) => (list.length ? list : [null]).forEach((item) => put(key, item))
+  // A record with no value has no part: a blank part would be a text in the place of a record.
+  const walk = (key, value) => {
+    if (isPlain(value)) {
+      put(key, value)
+    } else if (!Array.isArray(value)) {
+      Object.entries(value).forEach(([name, item]) => walk(`${key}[${name}]`, item))
+    } else if (value.every(isPlain)) {
+      values(`${key}[]`, value)
+    } else {
+      value.forEach((item, i) => walk(`${key}[${i}]`, item))
+    }
+  }
+
   for (const [key, value] of Object.entries(body)) {
-    const plain = (item) => item === null || typeof item !== "object" || isFile(item)
-    const list = Array.isArray(value) && value.every(plain)
-    for (const item of list ? (value.length ? value : [null]) : [value]) {
-      if (isFile(item)) {
-        data.append(key, item, item.name ?? "file")
-      } else if (item === null || item === undefined) {
-        data.append(key, "")
-      } else {
-        data.append(key, typeof item === "object" ? JSON.stringify(item) : String(item))
-      }
+    if (names === "brackets") {
+      walk(key, value)
+    } else if (Array.isArray(value) && value.every(isPlain)) {
+      values(key, value)
+    } else {
+      put(key, value)
     }
   }
 
@@ -122,9 +149,10 @@ async function encodeFiles(values, fields, record) {
  * @param {Field[]} fields  The fields of the form.
  * @param {object|null} [record]  The record under edit, or null for a new one.
  * @param {Subform[]} [subforms]  The records in the body that can have files of their own.
+ * @param {"plain"|"brackets"} [names]  The names of the parts of a form (see `toFormData`).
  * @returns {Promise<Record<string, *>|FormData>}
  */
-export async function encodeUploads(body, fields, record = null, subforms = []) {
+export async function encodeUploads(body, fields, record = null, subforms = [], names = "plain") {
   const result = await encodeFiles(body, fields, record)
 
   for (const { key, fields: own, pk, records } of subforms) {
@@ -147,7 +175,14 @@ export async function encodeUploads(body, fields, record = null, subforms = []) 
     }
   }
 
-  const files = Object.values(result).some((value) => [].concat(value).some(isFile))
+  // Only the names with brackets have a place for the file of a record inside the write.
+  const hasFile = (value) =>
+    isFile(value) ||
+    (names === "brackets" &&
+      Boolean(value) &&
+      typeof value === "object" &&
+      Object.values(value).some(hasFile))
+  const files = Object.values(result).some((value) => [].concat(value).some(hasFile))
 
-  return files ? toFormData(result) : result
+  return files ? toFormData(result, names) : result
 }
