@@ -132,11 +132,11 @@ export { createMockApi }
 export const text = (node) => node.textContent.replace(/\s+/g, " ").trim()
 // The rows, and the other parts, of this panel only: a panel can hold nested panels.
 export const rows = (panel) => [
-  ...panel.querySelectorAll(":scope > .dp-table-wrapper > table > tbody > tr.dp-record"),
+  ...panel.querySelectorAll(":scope > .dp-body > .dp-table-wrapper > table > tbody > tr.dp-record"),
 ]
 export const cells = (row) => [...row.querySelectorAll(":scope > td")].map(text)
 export const header = (panel) => panel.querySelector(":scope > .dp-header")
-export const footer = (panel) => panel.querySelector(":scope > .dp-footer")
+export const footer = (panel) => panel.querySelector(":scope > .dp-body > .dp-footer")
 export const count = (panel) => text(footer(panel).querySelector(".dp-count"))
 export const button = (root, label) =>
   [...root.querySelectorAll("button")].find((item) => text(item) === label)

@@ -1,48 +1,58 @@
 // The panel renders into the page (not into a shadow root), so that the page's own styles and
 // classes work inside it. The rules below are in a cascade layer: any rule of the page wins.
 //
-// To change the theme, set the `--dp-*` properties on `data-panel`. The first group is enough for
-// most themes, because the second group is made from it.
+// To change the theme, set the `--dp-*` properties on `data-panel`, or on an element that holds it.
+// The first group is enough for most themes, because the second group is made from it. The rules
+// read the `--_dp-*` copies, which fall back to the defaults.
 
 const CSS = `
 @layer data-panels {
   data-panel {
-    --dp-accent: light-dark(#1d4ed8, #8ab4ff);
-    --dp-accent-fg: light-dark(#ffffff, #0b1324);
-    --dp-bg: light-dark(#ffffff, #15181d);
-    --dp-fg: light-dark(#1c2128, #e6e8eb);
-    --dp-danger: light-dark(#b42318, #ff8a80);
-    --dp-radius: 0.35em;
-    --dp-font-family: system-ui, sans-serif;
-    --dp-font-size: 0.875em;
+    --_dp-accent: var(--dp-accent, light-dark(#1d4ed8, #8ab4ff));
+    --_dp-accent-fg: var(--dp-accent-fg, light-dark(#ffffff, #0b1324));
+    --_dp-bg: var(--dp-bg, light-dark(#ffffff, #15181d));
+    --_dp-fg: var(--dp-fg, light-dark(#1c2128, #e6e8eb));
+    --_dp-danger: var(--dp-danger, light-dark(#b42318, #ff8a80));
+    --_dp-radius: var(--dp-radius, 0.35em);
+    --_dp-font-family: var(--dp-font-family, system-ui, sans-serif);
+    --_dp-font-size: var(--dp-font-size, 0.875em);
 
-    --dp-border: color-mix(in srgb, var(--dp-fg) 22%, var(--dp-bg));
-    --dp-muted: color-mix(in srgb, var(--dp-fg) 72%, var(--dp-bg));
-    --dp-surface: color-mix(in srgb, var(--dp-accent) 8%, var(--dp-bg));
-    --dp-stripe: color-mix(in srgb, var(--dp-fg) 4%, var(--dp-bg));
-    --dp-hover: color-mix(in srgb, var(--dp-accent) 15%, var(--dp-bg));
+    --_dp-border: var(--dp-border, color-mix(in srgb, var(--_dp-fg) 22%, var(--_dp-bg)));
+    /* The edge of an input must be easy to see. */
+    --_dp-control-border: var(
+      --dp-control-border,
+      color-mix(in srgb, var(--_dp-fg) 55%, var(--_dp-bg))
+    );
+    --_dp-muted: var(--dp-muted, color-mix(in srgb, var(--_dp-fg) 72%, var(--_dp-bg)));
+    --_dp-surface: var(--dp-surface, color-mix(in srgb, var(--_dp-accent) 8%, var(--_dp-bg)));
+    --_dp-stripe: var(--dp-stripe, color-mix(in srgb, var(--_dp-fg) 4%, var(--_dp-bg)));
+    --_dp-hover: var(--dp-hover, color-mix(in srgb, var(--_dp-accent) 15%, var(--_dp-bg)));
 
-    --dp-info-bg: light-dark(#cff4fc, #032830);
-    --dp-info-fg: light-dark(#055160, #6edff6);
-    --dp-success-bg: light-dark(#d1e7dd, #0b2e13);
-    --dp-success-fg: light-dark(#0a3622, #5dd879);
-    --dp-warning-bg: light-dark(#fff3cd, #332701);
-    --dp-warning-fg: light-dark(#664d03, #ffda6a);
-    --dp-error-bg: light-dark(#f8d7da, #2c0b0e);
-    --dp-error-fg: light-dark(#58151c, #ea868f);
+    --_dp-info-bg: var(--dp-info-bg, light-dark(#cff4fc, #032830));
+    --_dp-info-fg: var(--dp-info-fg, light-dark(#055160, #6edff6));
+    --_dp-success-bg: var(--dp-success-bg, light-dark(#d1e7dd, #0b2e13));
+    --_dp-success-fg: var(--dp-success-fg, light-dark(#0a3622, #5dd879));
+    --_dp-warning-bg: var(--dp-warning-bg, light-dark(#fff3cd, #332701));
+    --_dp-warning-fg: var(--dp-warning-fg, light-dark(#664d03, #ffda6a));
+    --_dp-error-bg: var(--dp-error-bg, light-dark(#f8d7da, #2c0b0e));
+    --_dp-error-fg: var(--dp-error-fg, light-dark(#58151c, #ea868f));
 
     display: block;
     box-sizing: border-box;
     width: 100%;
     margin: 0;
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
-
-    background-color: var(--dp-bg);
-    color: var(--dp-fg);
-    font-family: var(--dp-font-family);
-    font-size: var(--dp-font-size);
+    font-family: var(--_dp-font-family);
+    font-size: var(--_dp-font-size);
     line-height: 1.4;
+  }
+
+  /* The title and the buttons of the panel are above this box, on the background of the page. */
+  data-panel .dp-body {
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
+    overflow: clip;
   }
 
   /* A panel in a panel keeps the size of the text. */
@@ -51,14 +61,14 @@ const CSS = `
   }
 
   data-panel a {
-    color: var(--dp-accent);
+    color: var(--_dp-accent);
   }
   data-panel :focus-visible {
-    outline: 2px solid var(--dp-accent);
+    outline: 2px solid var(--_dp-accent);
     outline-offset: 1px;
   }
   data-panel .dp-muted {
-    color: var(--dp-muted);
+    color: var(--_dp-muted);
   }
 
   /* A button that looks like a link. It can show a word, an icon, or both. */
@@ -70,8 +80,8 @@ const CSS = `
     padding: 0.25em 0.45em;
     background: none;
     border: none;
-    border-radius: var(--dp-radius);
-    color: var(--dp-accent);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-accent);
     cursor: pointer;
     font: inherit;
     font-weight: 600;
@@ -80,11 +90,12 @@ const CSS = `
     -webkit-touch-callout: none;
     user-select: none;
   }
-  data-panel .dp-btn:hover {
-    background-color: var(--dp-hover);
+  data-panel .dp-btn:hover,
+  data-panel .dp-btn[aria-pressed="true"] {
+    background-color: var(--_dp-hover);
   }
   data-panel .dp-btn.dp-danger {
-    color: var(--dp-danger);
+    color: var(--_dp-danger);
   }
   data-panel .dp-btn:disabled {
     cursor: default;
@@ -112,9 +123,6 @@ const CSS = `
     width: 0.85em;
     height: 0.85em;
   }
-  data-panel.dp-compact .dp-btn.dp-iconic .dp-icon.dp-chevron {
-    display: none;
-  }
   /* Out of sight, but still read by a screen reader. */
   data-panel .dp-btn.dp-icon-only .dp-label,
   data-panel .dp-sr {
@@ -136,27 +144,27 @@ const CSS = `
   }
   data-panel .dp-badge-info,
   data-panel .dp-alert-info {
-    background-color: var(--dp-info-bg);
-    color: var(--dp-info-fg);
-    border-color: var(--dp-info-fg);
+    background-color: var(--_dp-info-bg);
+    color: var(--_dp-info-fg);
+    border-color: var(--_dp-info-fg);
   }
   data-panel .dp-badge-success,
   data-panel .dp-alert-success {
-    background-color: var(--dp-success-bg);
-    color: var(--dp-success-fg);
-    border-color: var(--dp-success-fg);
+    background-color: var(--_dp-success-bg);
+    color: var(--_dp-success-fg);
+    border-color: var(--_dp-success-fg);
   }
   data-panel .dp-badge-warning,
   data-panel .dp-alert-warning {
-    background-color: var(--dp-warning-bg);
-    color: var(--dp-warning-fg);
-    border-color: var(--dp-warning-fg);
+    background-color: var(--_dp-warning-bg);
+    color: var(--_dp-warning-fg);
+    border-color: var(--_dp-warning-fg);
   }
   data-panel .dp-badge-error,
   data-panel .dp-alert-error {
-    background-color: var(--dp-error-bg);
-    color: var(--dp-error-fg);
-    border-color: var(--dp-error-fg);
+    background-color: var(--_dp-error-bg);
+    color: var(--_dp-error-fg);
+    border-color: var(--_dp-error-fg);
   }
 
   data-panel .dp-alert {
@@ -167,7 +175,7 @@ const CSS = `
     padding: 0.4em 0.7em;
     box-sizing: border-box;
     border: 0 solid;
-    border-left-width: 0.4em;
+    border-inline-start-width: 0.4em;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -181,28 +189,28 @@ const CSS = `
   data-panel .dp-button {
     padding: 0.45em 0.9em;
     margin: 0.5em 0.5em 0 0;
-    background-color: var(--dp-bg);
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
     cursor: pointer;
     font: inherit;
     font-weight: 600;
   }
   data-panel .dp-button:hover {
-    background-color: var(--dp-hover);
+    background-color: var(--_dp-hover);
   }
   data-panel .dp-button:disabled {
     cursor: default;
     opacity: 0.6;
   }
   data-panel .dp-button-primary {
-    background-color: var(--dp-accent);
-    border-color: var(--dp-accent);
-    color: var(--dp-accent-fg);
+    background-color: var(--_dp-accent);
+    border-color: var(--_dp-accent);
+    color: var(--_dp-accent-fg);
   }
   data-panel .dp-button-primary:hover {
-    background-color: color-mix(in srgb, var(--dp-accent) 85%, var(--dp-fg));
+    background-color: color-mix(in srgb, var(--_dp-accent) 85%, var(--_dp-fg));
   }
 
   data-panel .dp-header {
@@ -211,13 +219,10 @@ const CSS = `
     justify-content: space-between;
     align-items: center;
     gap: 0.3em 0.8em;
-    padding: 0.45em 0.7em;
-    border-radius: calc(var(--dp-radius) - 1px) calc(var(--dp-radius) - 1px) 0 0;
-    background-color: var(--dp-accent);
-    color: var(--dp-accent-fg);
+    padding: 0 0 0.35em;
   }
   data-panel .dp-title {
-    font-size: 1.2em;
+    font-size: 1.25em;
     font-weight: 600;
   }
   data-panel .dp-toolbar {
@@ -226,31 +231,18 @@ const CSS = `
     align-items: center;
     justify-content: flex-end;
     gap: 0.1em;
-    margin-left: auto;
-  }
-  data-panel .dp-header .dp-btn {
-    color: inherit;
-  }
-  data-panel .dp-header .dp-btn:hover {
-    background-color: color-mix(in srgb, var(--dp-accent-fg) 14%, transparent);
-  }
-  data-panel .dp-header .dp-btn[aria-pressed="true"] {
-    background-color: var(--dp-accent-fg);
-    color: var(--dp-accent);
-  }
-  data-panel .dp-header :focus-visible {
-    outline-color: var(--dp-accent-fg);
+    margin-inline-start: auto;
   }
   data-panel .dp-search,
   data-panel .dp-sort-select {
     box-sizing: border-box;
     max-width: 100%;
-    margin-right: 0.3em;
+    margin-inline-end: 0.3em;
     padding: 0.25em 0.5em;
-    background-color: var(--dp-bg);
-    border: 1px solid transparent;
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
     font: inherit;
   }
   data-panel .dp-search {
@@ -264,8 +256,11 @@ const CSS = `
   /* A view is a block for help, for filters, for one record, or for a form. */
   data-panel .dp-view {
     padding: 0.7em;
-    background-color: var(--dp-surface);
-    border-bottom: 1px solid var(--dp-border);
+    background-color: var(--_dp-surface);
+    border-bottom: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-body > .dp-view:last-child {
+    border-bottom: 0;
   }
   data-panel .dp-view-head {
     display: flex;
@@ -285,7 +280,7 @@ const CSS = `
     margin: 0;
   }
   data-panel .dp-view dt {
-    color: var(--dp-muted);
+    color: var(--_dp-muted);
     font-weight: 600;
   }
   data-panel .dp-view dd {
@@ -293,8 +288,12 @@ const CSS = `
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  /* The pencil of a value must not make its line taller. */
+  /* The pencil of a value is large enough to press, but must not make its line taller. */
   data-panel .dp-view dd > .dp-btn.dp-icon-only {
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    margin-block: -4px;
     padding: 0 0.3em;
   }
   data-panel .dp-view pre {
@@ -320,6 +319,10 @@ const CSS = `
     align-items: flex-end;
     gap: 0.6em 1em;
   }
+  data-panel .dp-filter {
+    min-width: 0;
+    max-width: 100%;
+  }
   data-panel .dp-filters label {
     display: block;
     font-size: 0.9em;
@@ -331,8 +334,8 @@ const CSS = `
     align-items: center;
     gap: 0.3em 0.8em;
     padding: 0.3em 0.7em;
-    background-color: var(--dp-hover);
-    border-bottom: 1px solid var(--dp-border);
+    background-color: var(--_dp-hover);
+    border-bottom: 1px solid var(--_dp-border);
     font-weight: 600;
   }
 
@@ -351,34 +354,34 @@ const CSS = `
   }
   data-panel th {
     padding: 0.5em 0.6em;
-    background-color: var(--dp-surface);
-    border-bottom: 1px solid var(--dp-border);
+    background-color: var(--_dp-surface);
+    border-bottom: 1px solid var(--_dp-border);
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     white-space: nowrap;
   }
   data-panel td {
     padding: 0.4em 0.6em;
-    text-align: left;
+    text-align: start;
   }
   data-panel tbody tr + tr.dp-record {
-    border-top: 1px solid var(--dp-border);
+    border-top: 1px solid var(--_dp-border);
   }
   data-panel tr.dp-record {
-    background-color: var(--dp-bg);
+    background-color: var(--_dp-bg);
   }
   data-panel tr.dp-even {
-    background-color: var(--dp-stripe);
+    background-color: var(--_dp-stripe);
   }
   /* The actions stay in sight when a wide table scrolls. */
   data-panel td.dp-row-actions,
   data-panel thead th:last-child {
     position: sticky;
-    right: 0;
+    inset-inline-end: 0;
   }
   data-panel td.dp-row-actions {
     background-color: inherit;
-    text-align: right;
+    text-align: end;
     white-space: nowrap;
   }
   data-panel .dp-select {
@@ -387,16 +390,22 @@ const CSS = `
   data-panel tr.dp-view-row > td {
     padding: 0;
   }
-  data-panel tr.dp-view-row .dp-view {
+  data-panel tr.dp-view-row > td > .dp-view {
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     box-sizing: border-box;
     width: 100cqw;
-    border-top: 1px solid var(--dp-border);
+    border-top: 1px solid var(--_dp-border);
+  }
+  /* The label of the box that selects every record. A compact panel shows it. */
+  data-panel .dp-select label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
   }
   data-panel .dp-empty {
     padding: 1.2em;
-    color: var(--dp-muted);
+    color: var(--_dp-muted);
     text-align: center;
   }
 
@@ -416,13 +425,13 @@ const CSS = `
     display: inline-block;
     width: 0.7em;
     height: 1em;
-    margin-left: 0.35em;
+    margin-inline-start: 0.35em;
     font-size: 0.7em;
   }
   data-panel .dp-sort-arrows::before,
   data-panel .dp-sort-arrows::after {
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     line-height: 1em;
     opacity: 0.25;
   }
@@ -446,8 +455,8 @@ const CSS = `
     align-items: center;
     gap: 0.3em 1em;
     padding: 0.35em 0.7em;
-    border-top: 1px solid var(--dp-border);
-    color: var(--dp-muted);
+    border-top: 1px solid var(--_dp-border);
+    color: var(--_dp-muted);
   }
   data-panel .dp-pages {
     display: inline-flex;
@@ -455,20 +464,30 @@ const CSS = `
     align-items: center;
     gap: 0.1em 0.3em;
   }
+  /* Large enough to press. */
+  data-panel .dp-pages .dp-btn,
   data-panel .dp-pages [aria-current="page"] {
+    box-sizing: border-box;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+  }
+  data-panel .dp-pages [aria-current="page"] {
+    display: inline-flex;
+    align-items: center;
     padding: 0.25em 0.55em;
-    background-color: var(--dp-hover);
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    background-color: var(--_dp-hover);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
     font-weight: 700;
   }
   data-panel .dp-footer select,
   data-panel .dp-footer input {
     padding: 0.15em 0.3em;
-    background-color: var(--dp-bg);
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
     font: inherit;
   }
   data-panel .dp-jump {
@@ -486,7 +505,7 @@ const CSS = `
   }
   data-panel .dp-required::after {
     content: " *";
-    color: var(--dp-danger);
+    color: var(--_dp-danger);
   }
   data-panel .dp-field-boolean > label {
     display: inline-flex;
@@ -499,10 +518,10 @@ const CSS = `
     width: 100%;
     max-width: 100%;
     padding: 0.45em 0.55em;
-    background-color: var(--dp-bg);
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
     font: inherit;
   }
   data-panel select.dp-control {
@@ -511,17 +530,18 @@ const CSS = `
   }
   data-panel .dp-invalid .dp-control,
   data-panel .dp-invalid .dp-checklist {
-    border-color: var(--dp-danger);
+    border-color: var(--_dp-danger);
   }
   data-panel .dp-invalid-text {
     margin-top: 0.2em;
-    color: var(--dp-danger);
+    color: var(--_dp-danger);
     font-size: 0.92em;
   }
   data-panel .dp-group {
     margin: 0.8em 0 0.2em;
-    padding: 0 0 0 0.8em;
-    border-left: 0.2em solid var(--dp-border);
+    padding: 0;
+    padding-inline-start: 0.8em;
+    border-inline-start: 0.2em solid var(--_dp-border);
   }
   data-panel .dp-group-name {
     display: block;
@@ -546,9 +566,9 @@ const CSS = `
     max-height: 11em;
     overflow-y: auto;
     padding: 0.3em 0.55em;
-    background-color: var(--dp-bg);
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-control-border);
+    border-radius: var(--_dp-radius);
   }
   data-panel .dp-checklist label {
     display: flex;
@@ -569,12 +589,12 @@ const CSS = `
     margin: 0;
     padding: 0.25em;
     min-width: 9em;
-    background-color: var(--dp-bg);
-    border: 1px solid var(--dp-border);
-    border-radius: var(--dp-radius);
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius);
     box-shadow: 0 0.3em 1.2em rgb(0 0 0 / 0.2);
-    color: var(--dp-fg);
-    font-family: var(--dp-font-family);
+    color: var(--_dp-fg);
+    font-family: var(--_dp-font-family);
     font-size: 1em;
   }
   data-panel .dp-menu-item {
@@ -586,31 +606,31 @@ const CSS = `
     padding: 0.5em 0.7em;
     background: none;
     border: none;
-    border-radius: var(--dp-radius);
-    color: var(--dp-accent);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-accent);
     cursor: pointer;
     font: inherit;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     white-space: nowrap;
   }
   data-panel .dp-menu-item.dp-danger {
-    color: var(--dp-danger);
+    color: var(--_dp-danger);
   }
   data-panel .dp-menu-item:hover,
   data-panel .dp-menu-item:focus-visible {
-    background-color: var(--dp-hover);
+    background-color: var(--_dp-hover);
   }
   data-panel .dp-tip {
     position: fixed;
     inset: auto;
     margin: 0;
     padding: 0.35em 0.7em;
-    background-color: var(--dp-fg);
+    background-color: var(--_dp-fg);
     border: none;
-    border-radius: var(--dp-radius);
-    color: var(--dp-bg);
-    font-family: var(--dp-font-family);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-bg);
+    font-family: var(--_dp-font-family);
     font-size: 0.9em;
     font-weight: 600;
     pointer-events: none;
@@ -620,11 +640,11 @@ const CSS = `
     box-sizing: border-box;
     width: min(42em, 94vw);
     max-height: 90vh;
-    padding: 0;
-    background-color: var(--dp-bg);
+    padding: 0.9em;
+    background-color: var(--_dp-bg);
     border: none;
-    border-radius: var(--dp-radius);
-    color: var(--dp-fg);
+    border-radius: var(--_dp-radius);
+    color: var(--_dp-fg);
   }
   data-panel .dp-dialog::backdrop {
     background-color: rgb(0 0 0 / 0.45);
@@ -644,85 +664,136 @@ const CSS = `
   }
   data-panel .dp-loading {
     padding: 0.5em;
-    color: var(--dp-accent);
+    color: var(--_dp-accent);
     font-size: 2.5em;
     text-align: center;
   }
 
   /* Compact: icons in place of words, and a card for each record in place of a table row. */
-  data-panel.dp-compact .dp-btn.dp-iconic {
-    justify-content: center;
-    min-width: 2.5em;
-    min-height: 2.5em;
-    padding: 0.4em;
+  /* The rules stop at a nested panel, which has a width (and a layout) of its own. */
+  @scope (data-panel.dp-compact) to (:scope data-panel) {
+    /* Large enough for a finger. */
+    :scope .dp-btn.dp-iconic {
+      justify-content: center;
+      min-width: max(2.5em, 44px);
+      min-height: max(2.5em, 44px);
+      padding: 0.4em;
+    }
+    :scope .dp-btn.dp-iconic .dp-icon {
+      display: inline-block;
+      width: 1.35em;
+      height: 1.35em;
+    }
+    :scope .dp-btn.dp-iconic .dp-icon.dp-chevron {
+      display: none;
+    }
+    :scope .dp-btn.dp-iconic .dp-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    :scope .dp-search {
+      flex: 1 1 100%;
+      order: 1;
+      width: 100%;
+      margin: 0.2em 0 0;
+    }
+    :scope .dp-sort-select {
+      display: inline-block;
+    }
+    :scope table,
+    :scope thead,
+    :scope tbody,
+    :scope tr,
+    :scope td {
+      display: block;
+    }
+    /* Of the column headers, only the box that selects every record stays. */
+    :scope th {
+      display: none;
+    }
+    :scope th.dp-select {
+      display: block;
+      width: auto;
+      padding: 0.4em 0.7em;
+      position: static;
+    }
+    :scope th.dp-select .dp-sr {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
+    }
+    :scope tr.dp-record {
+      padding: 0.4em 0.7em;
+    }
+    :scope tr.dp-record > td {
+      display: flex;
+      gap: 0.7em;
+      padding: 0.15em 0;
+      overflow-wrap: anywhere;
+    }
+    :scope tr.dp-record > td[data-label]::before {
+      content: attr(data-label);
+      flex: 0 0 36%;
+      color: var(--_dp-muted);
+      font-weight: 600;
+    }
+    :scope td.dp-row-actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 0.2em;
+      white-space: normal;
+    }
+    :scope td.dp-select {
+      width: auto;
+    }
+    :scope tr.dp-view-row > td > .dp-view {
+      width: auto;
+    }
+    :scope .dp-view dl {
+      grid-template-columns: 1fr;
+      gap: 0.1em;
+    }
+    :scope .dp-view dd {
+      margin-bottom: 0.5em;
+    }
+    :scope .dp-footer {
+      justify-content: center;
+    }
   }
-  data-panel.dp-compact .dp-btn.dp-iconic .dp-icon {
-    display: inline-block;
-    width: 1.35em;
-    height: 1.35em;
+
+  /* A browser with no popovers would show every menu in the page. */
+  @supports not selector(:popover-open) {
+    data-panel [popover] {
+      display: none;
+    }
   }
-  data-panel.dp-compact .dp-btn.dp-iconic .dp-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+
+  @media (prefers-reduced-motion: reduce) {
+    data-panel .dp-spinner,
+    data-panel .dp-spinner circle {
+      animation: none;
+    }
+    data-panel .dp-spinner circle {
+      stroke-dasharray: 90, 200;
+    }
   }
-  data-panel.dp-compact .dp-search {
-    flex: 1 1 100%;
-    order: 1;
-    width: 100%;
-    margin: 0.2em 0 0;
-  }
-  data-panel.dp-compact .dp-sort-select {
-    display: inline-block;
-  }
-  data-panel.dp-compact thead {
-    display: none;
-  }
-  data-panel.dp-compact table,
-  data-panel.dp-compact tbody,
-  data-panel.dp-compact tr,
-  data-panel.dp-compact td {
-    display: block;
-  }
-  data-panel.dp-compact tr.dp-record {
-    padding: 0.4em 0.7em;
-  }
-  data-panel.dp-compact tr.dp-record > td {
-    display: flex;
-    gap: 0.7em;
-    padding: 0.15em 0;
-    overflow-wrap: anywhere;
-  }
-  data-panel.dp-compact tr.dp-record > td[data-label]::before {
-    content: attr(data-label);
-    flex: 0 0 36%;
-    color: var(--dp-muted);
-    font-weight: 600;
-  }
-  data-panel.dp-compact td.dp-row-actions {
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 0.2em;
-    white-space: normal;
-  }
-  data-panel.dp-compact .dp-select {
-    width: auto;
-  }
-  data-panel.dp-compact tr.dp-view-row .dp-view {
-    width: auto;
-  }
-  data-panel.dp-compact .dp-view dl {
-    grid-template-columns: 1fr;
-    gap: 0.1em;
-  }
-  data-panel.dp-compact .dp-view dd {
-    margin-bottom: 0.5em;
-  }
-  data-panel.dp-compact .dp-footer {
-    justify-content: center;
+
+  /* With forced colors there are no background colors, so an edge shows each state. */
+  @media (forced-colors: active) {
+    data-panel .dp-btn[aria-pressed="true"],
+    data-panel .dp-pages [aria-current="page"] {
+      outline: 1px solid;
+    }
+    data-panel .dp-menu,
+    data-panel .dp-tip,
+    data-panel .dp-dialog {
+      border: 1px solid;
+    }
   }
 
   @keyframes dp-rotate {

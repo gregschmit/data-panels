@@ -713,7 +713,7 @@ export class DataPanel extends LitElement {
     const index = this.records.findIndex((record, i) => this._keyOf(record, i) === key)
 
     return this.querySelector(
-      `:scope > .dp-table-wrapper > table > tbody > tr.dp-record[data-row="${index}"]`,
+      `:scope > .dp-body > .dp-table-wrapper > table > tbody > tr.dp-record[data-row="${index}"]`,
     )
   }
 
@@ -773,7 +773,7 @@ export class DataPanel extends LitElement {
     await this.updateComplete
     // The button of the new page is now the mark of the current page.
     if (inside && !this.contains(document.activeElement)) {
-      this.querySelector(":scope > .dp-footer [aria-current=page]")?.focus()
+      this.querySelector(":scope > .dp-body > .dp-footer [aria-current=page]")?.focus()
     }
   }
 
@@ -1293,9 +1293,11 @@ export class DataPanel extends LitElement {
     if (resource.mode === "create") {
       return html`
         <div class="dp-header"><span class="dp-title">New ${resource.recordTitle}</span></div>
-        ${this._renderAlert()}
-        <div class="dp-view dp-new">
-          ${keyed(this._formKey, this._renderForm(resource, null, PANEL))}
+        <div class="dp-body">
+          ${this._renderAlert()}
+          <div class="dp-view dp-new">
+            ${keyed(this._formKey, this._renderForm(resource, null, PANEL))}
+          </div>
         </div>
         ${this._renderOverlays()}
       `
@@ -1305,11 +1307,14 @@ export class DataPanel extends LitElement {
       // The header stays, so that the user can try again after a failed load.
       return html`
         ${this._renderHeader(resource, nothing)}
-        ${
-          this._busy
-            ? html`<div class="dp-loading" role="status">${SPINNER}</div>`
-            : html`<div class="dp-empty">Nothing loaded.</div>`
-        }
+        <div class="dp-body">
+          ${this._renderTop(resource)}
+          ${
+            this._busy
+              ? html`<div class="dp-loading" role="status">${SPINNER}</div>`
+              : html`<div class="dp-empty">Nothing loaded.</div>`
+          }
+        </div>
       `
     }
 
@@ -1518,110 +1523,119 @@ export class DataPanel extends LitElement {
     `
   }
 
+  _filtered() {
+    return Object.values(this._filters).some((raw) => !isBlank(raw))
+  }
+
+  // The title and the buttons of the panel. They are above the box that holds the records.
   _renderHeader(resource, actions) {
     const loaded = this._records !== null
     const sortable = Object.values(resource.fields).filter(
       (field) => field.sortable && resource.listFields.includes(field.name),
     )
-    const filtered = Object.values(this._filters).some((raw) => !isBlank(raw))
+    const filtered = this._filtered()
     const sorted = formatSort(this._sort)
 
     return html`<div class="dp-header">
-        <span class="dp-title">${resource.title} ${this._busy ? SPINNER : nothing}</span>
-        <span class="dp-toolbar">
-          ${
-            loaded && resource.searchable && !this._isSingular
-              ? html`<input
-                  type="search"
-                  class="dp-search"
-                  placeholder="Search"
-                  aria-label="Search"
-                  .value=${this._search}
-                  @input=${(event) => this._setSearch(event.target.value, true)}
-                  @change=${(event) => this._setSearch(event.target.value)}
-                />`
-              : nothing
-          }
-          ${
-            loaded && sortable.length && !this._isSingular
-              ? html`<select
-                  class="dp-sort-select"
-                  aria-label="Sort by"
-                  @change=${(event) => {
-                    this._sort = parseSort(event.target.value)
-                    this._listChanged()
-                  }}
-                >
-                  <option value="">Sort</option>
-                  ${sortable.flatMap((field) =>
-                    [field.name, `-${field.name}`].map(
-                      (value) =>
-                        html`<option value=${value} ?selected=${value === sorted}>
-                          ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
-                        </option>`,
-                    ),
-                  )}
-                </select>`
-              : nothing
-          }
-          ${
-            loaded && resource.filterFields.length && !this._isSingular
-              ? this._button({
-                  label: filtered ? "Filter (on)" : "Filter",
-                  icon: "filter",
-                  action: "filter",
-                  pressed: this._filtersOpen,
-                  onClick: () => (this._filtersOpen = !this._filtersOpen),
-                })
-              : nothing
-          }
-          ${
-            resource.help
-              ? this._button({
-                  label: "Help",
-                  icon: "help",
-                  action: "help",
-                  onClick: () => this._toggleView(PANEL, "help"),
-                })
-              : nothing
-          }
-          ${
-            resource.autoRefreshSeconds
-              ? this._button({
-                  label: this._paused ? "Resume" : "Pause",
-                  icon: this._paused ? "play" : "pause",
-                  action: "pause",
-                  onClick: () => (this._paused = !this._paused),
-                })
-              : nothing
-          }
-          ${
-            resource.can.refresh
-              ? this._button({
-                  label: "Refresh",
-                  icon: "refresh",
-                  action: "refresh",
-                  onClick: () => this.refresh(),
-                })
-              : nothing
-          }
-          ${actions}
-        </span>
-      </div>
-      ${this._renderAlert()}
-      ${
-        this._view?.kind === "help"
-          ? html`<div class="dp-view dp-help">
-              ${this._renderViewHead(PANEL, "Help")}
-              <div class="dp-help-text">${resource.help}</div>
-            </div>`
-          : nothing
-      }
-      ${
-        this._filtersOpen && loaded && !this._isSingular
-          ? this._renderFilters(resource, filtered)
-          : nothing
-      }`
+      <span class="dp-title">${resource.title} ${this._busy ? SPINNER : nothing}</span>
+      <span class="dp-toolbar">
+        ${
+          loaded && resource.searchable && !this._isSingular
+            ? html`<input
+                type="search"
+                class="dp-search"
+                placeholder="Search"
+                aria-label="Search"
+                .value=${this._search}
+                @input=${(event) => this._setSearch(event.target.value, true)}
+                @change=${(event) => this._setSearch(event.target.value)}
+              />`
+            : nothing
+        }
+        ${
+          loaded && sortable.length && !this._isSingular
+            ? html`<select
+                class="dp-sort-select"
+                aria-label="Sort by"
+                @change=${(event) => {
+                  this._sort = parseSort(event.target.value)
+                  this._listChanged()
+                }}
+              >
+                <option value="">Sort</option>
+                ${sortable.flatMap((field) =>
+                  [field.name, `-${field.name}`].map(
+                    (value) =>
+                      html`<option value=${value} ?selected=${value === sorted}>
+                        ${field.label} ${value.startsWith("-") ? "↓" : "↑"}
+                      </option>`,
+                  ),
+                )}
+              </select>`
+            : nothing
+        }
+        ${
+          loaded && resource.filterFields.length && !this._isSingular
+            ? this._button({
+                label: filtered ? "Filter (on)" : "Filter",
+                icon: "filter",
+                action: "filter",
+                pressed: this._filtersOpen,
+                onClick: () => (this._filtersOpen = !this._filtersOpen),
+              })
+            : nothing
+        }
+        ${
+          resource.help
+            ? this._button({
+                label: "Help",
+                icon: "help",
+                action: "help",
+                onClick: () => this._toggleView(PANEL, "help"),
+              })
+            : nothing
+        }
+        ${
+          resource.autoRefreshSeconds
+            ? this._button({
+                label: this._paused ? "Resume" : "Pause",
+                icon: this._paused ? "play" : "pause",
+                action: "pause",
+                onClick: () => (this._paused = !this._paused),
+              })
+            : nothing
+        }
+        ${
+          resource.can.refresh
+            ? this._button({
+                label: "Refresh",
+                icon: "refresh",
+                action: "refresh",
+                onClick: () => this.refresh(),
+              })
+            : nothing
+        }
+        ${actions}
+      </span>
+    </div>`
+  }
+
+  // The first blocks of the box: the alert, the help, and the filters.
+  _renderTop(resource) {
+    return html`${this._renderAlert()}
+    ${
+      this._view?.kind === "help"
+        ? html`<div class="dp-view dp-help">
+            ${this._renderViewHead(PANEL, "Help")}
+            <div class="dp-help-text">${resource.help}</div>
+          </div>`
+        : nothing
+    }
+    ${
+      this._filtersOpen && this._records !== null && !this._isSingular
+        ? this._renderFilters(resource, this._filtered())
+        : nothing
+    }`
   }
 
   _renderFilters(resource, filtered) {
@@ -1805,55 +1819,59 @@ export class DataPanel extends LitElement {
         }
         ${this._menu(`${this._uid}-menu-panel`, "Actions", extra.items)}`,
       )}
-      ${
-        this._view?.kind === "new"
-          ? html`<div class="dp-view dp-new">
-              ${this._renderViewHead(PANEL, `New ${resource.recordTitle}`)}
-              ${this._renderForm(resource, null, PANEL)}
-            </div>`
-          : nothing
-      }
-      ${this._selected.size ? this._renderBatch(resource) : nothing}
-      <div class="dp-table-wrapper">
-        <table>
-          <thead>
-            <tr>
+      <div class="dp-body">
+        ${this._renderTop(resource)}
+        ${
+          this._view?.kind === "new"
+            ? html`<div class="dp-view dp-new">
+                ${this._renderViewHead(PANEL, `New ${resource.recordTitle}`)}
+                ${this._renderForm(resource, null, PANEL)}
+              </div>`
+            : nothing
+        }
+        ${this._selected.size ? this._renderBatch(resource) : nothing}
+        <div class="dp-table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                ${
+                  resource.selectable
+                    ? html`<th class="dp-select">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all records"
+                          .checked=${
+                            choosable.length > 0 &&
+                            choosable.every((key) => this._selected.has(key))
+                          }
+                          ?disabled=${!choosable.length}
+                          @change=${(event) => {
+                            this._selected = new Set(event.target.checked ? choosable : [])
+                          }}
+                        />
+                      </th>`
+                    : nothing
+                }
+                ${columns.map((field) => this._renderColumnHeader(field))}
+                <th><span class="dp-sr">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${repeat(this._records, keyOf, (record, i) =>
+                this._renderRow(resource, columns, record, keys[i], i, colspan),
+              )}
               ${
-                resource.selectable
-                  ? html`<th class="dp-select">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all records"
-                        .checked=${
-                          choosable.length > 0 && choosable.every((key) => this._selected.has(key))
-                        }
-                        ?disabled=${!choosable.length}
-                        @change=${(event) => {
-                          this._selected = new Set(event.target.checked ? choosable : [])
-                        }}
-                      />
-                    </th>`
-                  : nothing
+                this._records.length
+                  ? nothing
+                  : html`<tr>
+                      <td class="dp-empty" colspan=${colspan}>No records.</td>
+                    </tr>`
               }
-              ${columns.map((field) => this._renderColumnHeader(field))}
-              <th><span class="dp-sr">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${repeat(this._records, keyOf, (record, i) =>
-              this._renderRow(resource, columns, record, keys[i], i, colspan),
-            )}
-            ${
-              this._records.length
-                ? nothing
-                : html`<tr>
-                    <td class="dp-empty" colspan=${colspan}>No records.</td>
-                  </tr>`
-            }
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
+        ${this._renderFooter(resource)}
       </div>
-      ${this._renderFooter(resource)}
     `
   }
 
@@ -2072,12 +2090,15 @@ export class DataPanel extends LitElement {
         resource,
         this._renderRecordActions(resource, record, PANEL, { show: false }),
       )}
-      <div class="dp-view dp-${editing ? "edit" : "show"}">
-        ${
-          editing
-            ? this._renderForm(resource, record, PANEL)
-            : this._renderDetail(resource, record, PANEL)
-        }
+      <div class="dp-body">
+        ${this._renderTop(resource)}
+        <div class="dp-view dp-${editing ? "edit" : "show"}">
+          ${
+            editing
+              ? this._renderForm(resource, record, PANEL)
+              : this._renderDetail(resource, record, PANEL)
+          }
+        </div>
       </div>
     `
   }
