@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Summary rows: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>Summary rows</h1>
+
+      <p class="demo-lead">
+        A summary row is at the foot of the table, and has a value below a column: a sum, an
+        average, a count. The value comes from the records of the page, from the response of the
+        list, or from an endpoint of its own. A panel with no <code>summary</code> has no such row.
+      </p>
+
+      <h2>Calculations of the page</h2>
+      <p>
+        The name of a calculation is enough: <code>sum</code>, <code>average</code>,
+        <code>min</code>, <code>max</code> or <code>count</code>. The value shows as the column
+        shows its values, so the sum of a column of dollars is in dollars. Go to the next page: the
+        row follows the records.
+      </p>
+      <data-panel id="page"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#page").config = {
+          src: "/api/users",
+          summary: {
+            fields: { age: "average", balance: "sum", is_admin: "count", created_at: "max" },
+          },
+          fieldConfig: { balance: { format: { style: "currency", currency: "USD" } } },
+          listFields: ["login", "name", "age", "balance", "is_admin", "created_at"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>Values of the whole list, from the response</h2>
+      <p>
+        An API can send the values of all the records with each page:
+        <code>{ "count": 57, "totals": { … }, "results": [ … ] }</code>. A cell with a
+        <code>key</code> reads its value there. The <code>label</code> of a row shows at its start.
+      </p>
+      <data-panel id="response"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#response").config = {
+          // This API adds the totals to a page when the request asks for them.
+          src: "/api/users?totals=1",
+          summary: [
+            { label: "This page", fields: { age: "average", balance: "sum", is_admin: "count" } },
+            {
+              label: "All pages",
+              fields: {
+                age: { key: "totals.age.average" },
+                balance: { key: "totals.balance.sum" },
+                is_admin: { key: "totals.admins" },
+              },
+            },
+          ],
+          fieldConfig: { balance: { format: { style: "currency", currency: "USD" } } },
+          listFields: ["login", "name", "age", "balance", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>An endpoint for the values</h2>
+      <p>
+        A row with <code>src</code> asks an endpoint, after each load of the list. The request has
+        the search, the filters and the scopes of the list, so the values are of the same records.
+        Search for "alice", or choose a scope.
+      </p>
+      <data-panel id="endpoint"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#endpoint").config = {
+          src: "/api/users",
+          scopes: ["admins", "online"],
+          summary: {
+            label: "All records",
+            src: "/api/users/summary",
+            fields: {
+              age: { key: "age.average", label: "average" },
+              balance: { key: "balance.sum", label: "sum" },
+              is_admin: { key: "admins" },
+            },
+          },
+          fieldConfig: { balance: { format: { style: "currency", currency: "USD" } } },
+          listFields: ["login", "name", "age", "balance", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+
+      <h2>In the browser</h2>
+      <p>
+        With <code>clientSide</code> the panel has every record, so a row with
+        <code>all</code> calculates from the whole list: all of its pages, after the search and the
+        filters.
+      </p>
+      <data-panel id="browser"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#browser").config = {
+          src: "/api/plain/users",
+          schema: false,
+          clientSide: true,
+          fields: ["id", "login", "name", "is_admin", "age", "balance", "status"],
+          fieldConfig: {
+            balance: { type: "decimal", format: { style: "currency", currency: "USD" } },
+          },
+          summary: [
+            { label: "This page", fields: { age: "average", balance: "sum", is_admin: "count" } },
+            {
+              label: "All pages",
+              all: true,
+              fields: { age: "average", balance: "sum", is_admin: "count" },
+            },
+          ],
+          pagination: { pageSize: [5, 10, 25] },
+        }
+      </script>
+
+      <h2>Your own calculation, and your own content</h2>
+      <p>
+        <code>calc</code> can be a function of the values of the column. <code>format</code> gives
+        the value a format of its own, <code>render</code> gives the content of the cell from the
+        value, and a cell that is a function gives all of its content.
+      </p>
+      <data-panel id="custom"></data-panel>
+      <script type="module" class="shown">
+        import { html } from "data-panels"
+
+        const median = (values) => {
+          const sorted = values.filter((value) => value !== null).sort((a, b) => a - b)
+          const middle = Math.floor(sorted.length / 2)
+
+          return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+        }
+
+        document.querySelector("#custom").config = {
+          src: "/api/users?totals=1",
+          summary: {
+            fields: {
+              login: ({ records, data }) => `${records.length} of ${data.count} people`,
+              age: { calc: median, label: "median" },
+              balance: { calc: "sum", format: { notation: "compact" }, label: "about" },
+              is_admin: {
+                key: "totals.admins",
+                render: (value) =>
+                  html`<span class="dp-badge dp-badge-success">${value} in all</span>`,
+              },
+            },
+          },
+          listFields: ["login", "name", "age", "balance", "is_admin"],
+          pagination: { pageSize: 5 },
+        }
+      </script>
+    </main>
+  </body>
+</html>

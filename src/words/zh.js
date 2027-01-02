@@ -66,6 +66,12 @@ export default {
   "Go to page": "跳转至页码",
   "per page": "条/页",
   "Records per page": "每页记录数",
+  "Summary": "汇总",
+  "sum": "合计",
+  "average": "平均",
+  "min": "最小",
+  "max": "最大",
+  "count": "计数",
 
   // What the panel says of its state.
   "Loading": "加载中",

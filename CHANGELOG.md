@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `summary` gives the table rows at its foot, with a value below a column: `sum`, `average`,
+  `min`, `max`, `count`, or a function of the page. A value comes from the records of the
+  page, from a key of the response of the list, or from an endpoint of its own (`src`), which
+  gets the search, the filters and the scopes of the list. With `clientSide`, a row with `all`
+  calculates from every record of the list. `data-panels/core` has `summaryQuery`,
+  `buildSummary`, `summaryValue` and `summaryText`.
 - `scopes` gives the list a bar of buttons above the records, as Active Admin has them. A
   scope sends its name in the `scope` parameter (`scopeParam`), or it sets filters, and the
   user then gets no filter of those fields. Scopes come in groups: the user chooses one scope

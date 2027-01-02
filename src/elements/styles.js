@@ -764,6 +764,40 @@ const CSS = `
     text-align: center;
   }
 
+  /* The summary: rows at the foot of the table. The digits of a column stand in line. */
+  data-panel tr.dp-summary {
+    background-color: var(--_dp-surface);
+    font-variant-numeric: tabular-nums;
+  }
+  data-panel tr.dp-summary > * {
+    border-block-start: 1px solid var(--_dp-border);
+    border-block-end: 0;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  data-panel tr.dp-summary:first-child > * {
+    border-block-start-width: 2px;
+  }
+  /* The label stays in sight while its cell does, when a wide table scrolls. */
+  data-panel th > .dp-summary-label {
+    display: inline-block;
+    position: sticky;
+    inset-inline-start: 0.6em;
+  }
+  data-panel td > .dp-summary-label {
+    display: block;
+  }
+  data-panel .dp-summary-caption {
+    color: var(--_dp-muted);
+    font-size: 0.85em;
+    font-weight: 400;
+  }
+  data-panel td.dp-summary-error {
+    color: var(--_dp-danger);
+    font-weight: 400;
+    white-space: normal;
+  }
+
   /* The button is as wide as the column: the name at its start, and the arrows at its end,
      with some room before the next column. */
   data-panel .dp-sort {

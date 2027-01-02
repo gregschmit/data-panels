@@ -30,11 +30,13 @@ import {
   parseList,
   parseSort,
   scopeNames,
+  summaryQuery,
   scopeParts,
 } from "../core/list.js"
 import { toCsv } from "../core/csv.js"
 import { associationIds, parseErrors, readForm, setInput, toInput } from "../core/form.js"
 import { humanize, isBlank, summarize } from "../core/format.js"
+import { summaryText, summaryValue } from "../core/summary.js"
 import { encodeUploads } from "../core/upload.js"
 import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
@@ -86,7 +88,11 @@ import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
  * What a load of the list gave. `partial`: the list has more pages than the panel takes.
  * `changed`: the list changed between two requests, so records can be missing.
  *
- * @typedef {import("../core/list.js").ListResult & {partial?: boolean, changed?: boolean}} Listed
+ * `payload`: the response of the list, as the API gave it (that of the first page, for a list
+ * of more than one request).
+ *
+ * @typedef {import("../core/list.js").ListResult & {partial?: boolean, changed?: boolean,
+ *   payload?: *}} Listed
  */
 
 /**
@@ -358,6 +364,7 @@ export class DataPanel extends LitElement {
     _alert: { state: true },
     _view: { state: true },
     _rowViews: { state: true },
+    _summaryData: { state: true },
     _paused: { state: true },
     _liveState: { state: true },
     _liveBack: { state: true },
@@ -401,6 +408,16 @@ export class DataPanel extends LitElement {
     this._isSingular = false
     /** @type {import("../core/list.js").PageInfo|null} */
     this._page = null
+    /** The response of the list, as the API gave it. A summary row can read its keys. */
+    this._payload = null
+    /** With `clientSide`, for a summary row of the whole list: the records of every page. */
+    this._listRecords = null
+    /** @type {Map<number, {data?: *, error?: string}>} What the `src` of each summary row
+     * answered, by the place of the row. */
+    this._summaryData = new Map()
+    /** The query of those answers, and the number of the last request for them. */
+    this._summaryQuery = null
+    this._summaryId = 0
     /** @type {import("../core/list.js").SortKey[]} */
     this._sort = []
     this._search = ""
@@ -693,6 +710,10 @@ export class DataPanel extends LitElement {
     this._records = null
     this._all = null
     this._page = null
+    this._payload = null
+    this._listRecords = null
+    this._summaryData = new Map()
+    this._summaryQuery = null
     this._alert = null
     this._view = null
     this._rowViews = new Map()
@@ -956,6 +977,7 @@ export class DataPanel extends LitElement {
     // A load of one record that is still on its way has nothing to add to this list, and must
     // not hold back a later change. After a load that failed, it still counts.
     this._liveLoads = new Map()
+    this._payload = list.payload ?? null
 
     if ("record" in list) {
       this._isSingular = true
@@ -1011,7 +1033,48 @@ export class DataPanel extends LitElement {
 
     this._reloadFull()
     this._saveUrl()
+    this._loadSummary()
     this._emit("dp-load", { records: this._records, page: this._page })
+  }
+
+  /**
+   * Ask the endpoints of the summary rows for their values. Each gets the search, the filters
+   * and the scopes of the list, so that its values are of the same records. The list does not
+   * wait for them.
+   *
+   * @param {boolean} [again]  The records can be others now: ask also for the same query.
+   */
+  async _loadSummary(again = true) {
+    const resource = this._resource
+    const rows = [...resource.summary.entries()].filter(([, row]) => row.src)
+    if (!rows.length || this._isSingular) {
+      return
+    }
+
+    const query = summaryQuery(resource, this._listState())
+    const text = JSON.stringify(query)
+    if (!again && text === this._summaryQuery) {
+      return
+    }
+    this._summaryQuery = text
+
+    const id = ++this._summaryId
+    const setupId = this._setupId
+    await Promise.all(
+      rows.map(async ([place, row]) => {
+        const result = await this._request(row.src, { query })
+        // A newer request, or a new configuration, makes this answer stale.
+        if (id !== this._summaryId || setupId !== this._setupId) {
+          return
+        }
+
+        const answer = result.ok ? { data: result.data } : { error: result.error }
+        this._summaryData = new Map(this._summaryData).set(place, answer)
+        if (!result.ok) {
+          this._emit("dp-error", { error: result.error })
+        }
+      }),
+    )
   }
 
   // The prefix of this panel's parameters in the address of the page. Null: not in the address.
@@ -1201,6 +1264,11 @@ export class DataPanel extends LitElement {
       return "records" in list ? { ...list, page: null } : list
     }
 
+    const read = (result, asked) =>
+      result.ok
+        ? { ...parseList(result.data, resource, asked), payload: result.data }
+        : { error: result.error }
+
     const { offset, cursor } = resource.pagination.params
     if (cursor) {
       // A cursor is a place in one list: another order, search or filter starts at the first
@@ -1223,7 +1291,7 @@ export class DataPanel extends LitElement {
       const result = await this._request(collectionUrl(resource), {
         query: listQuery(resource, start),
       })
-      const first = result.ok ? parseList(result.data, resource, start) : { error: result.error }
+      const first = read(result, start)
       // A request that failed says nothing of the pages: the page that the user wants stays.
       if (stale() || "error" in first) {
         return first
@@ -1242,7 +1310,7 @@ export class DataPanel extends LitElement {
 
     const result = await this._request(collectionUrl(resource), { query })
     /** @type {Listed} */
-    const list = result.ok ? parseList(result.data, resource, state) : { error: result.error }
+    const list = read(result, state)
     if (cursor && list.page && !stale()) {
       // The page has no number for the API: the user goes on, or back, one page at a time.
       const next = nextCursor(result.data, cursor, resource.pagination.keys.next)
@@ -1281,6 +1349,9 @@ export class DataPanel extends LitElement {
     const cursorParam = resource.pagination.params.cursor
     const cursors = new Set()
     let cursor = null
+    // The response of the first page: a summary row can read its keys.
+    let payload = null
+    const done = (more = {}) => ({ records, changed, payload, ...more })
     for (let number = 1; number <= MAX_PAGES; number++) {
       let query
       try {
@@ -1290,11 +1361,11 @@ export class DataPanel extends LitElement {
       }
       const result = await this._request(url, { query })
       if (stale()) {
-        return { records, changed }
+        return done()
       }
       // The list got shorter between two requests: this page is past its end.
       if (number > 1 && result.status === 404) {
-        return { records, changed: true }
+        return done({ changed: true })
       }
       if (!result.ok) {
         return { error: result.error }
@@ -1309,6 +1380,9 @@ export class DataPanel extends LitElement {
       if (!("records" in list)) {
         // A later page that is no list would give a file with a part of the records.
         return number === 1 ? list : { error: list.error ?? this._t("Expected a list of records") }
+      }
+      if (number === 1) {
+        payload = result.data
       }
 
       // Only the cursor of the next page leads to it.
@@ -1328,7 +1402,7 @@ export class DataPanel extends LitElement {
       // A page with no records, but with a cursor, is not the end of the list.
       if (number > 1 && !list.records.length && next === null) {
         // The end came before the count of the first page said so.
-        return { records, changed: changed || (count !== null && received < count) }
+        return done({ changed: changed || (count !== null && received < count) })
       }
 
       const fresh = list.records.filter((record) => {
@@ -1345,7 +1419,7 @@ export class DataPanel extends LitElement {
       const text = JSON.stringify(result.data)
       const again = list.records.length > 0 && !fresh.length
       if (number > 1 && (again || text === before)) {
-        return { records, changed, partial: true }
+        return done({ partial: true })
       }
       before = text
       // A record that a write moved to a later page comes a second time.
@@ -1361,18 +1435,18 @@ export class DataPanel extends LitElement {
       if (cursorParam) {
         // A cursor that comes a second time leads around in a circle.
         if (next !== null && cursors.has(next)) {
-          return { records, changed, partial: true }
+          return done({ partial: true })
         }
         cursors.add(next)
         cursor = next
         more = next !== null
       }
       if (!more) {
-        return { records, changed: changed || (total !== null && received < total) }
+        return done({ changed: changed || (total !== null && received < total) })
       }
     }
 
-    return { records, changed, partial: true }
+    return done({ partial: true })
   }
 
   /**
@@ -1499,7 +1573,13 @@ export class DataPanel extends LitElement {
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
   // request.
   _showLocal() {
-    const list = localList(this._all, this._resource, this._listState())
+    const resource = this._resource
+    const state = this._listState()
+    const list = localList(this._all, resource, state)
+    // A summary row of the whole list needs the records of every page.
+    this._listRecords = resource.summary.some((row) => row.all)
+      ? localList(this._all, resource, { ...state, page: 1, pageSize: null }).records
+      : null
     this._show(list.records, list.page)
     this._saveUrl()
   }
@@ -1806,6 +1886,7 @@ export class DataPanel extends LitElement {
       this._show(next, this._page)
     }
     this._reloadFull(next[index][pk])
+    this._loadSummary()
     this._emit("dp-load", { records: this._records, page: this._page })
   }
 
@@ -2135,6 +2216,9 @@ export class DataPanel extends LitElement {
     // With `clientSide`, the records load again only for a scope that the API must read.
     if (this._resource.clientSide && this._allFresh()) {
       this._showLocal()
+      // The search and the filters are of the browser here, but the endpoint of a summary row
+      // can read them too.
+      this._loadSummary(false)
       return Promise.resolve()
     }
 
@@ -5426,11 +5510,106 @@ export class DataPanel extends LitElement {
                     </tr>`
               }
             </tbody>
+            ${this._renderSummary(resource, columns)}
           </table>
         </div>
         ${this._renderFooter(resource)}
       </div>
     `
+  }
+
+  // The rows of the `summary` option, at the foot of the table. A row shows when one of its
+  // cells has a column, and the page has records.
+  _renderSummary(resource, columns) {
+    const rows = [...resource.summary.entries()].filter(([, row]) =>
+      columns.some((field) => Object.hasOwn(row.cells, field.name)),
+    )
+    if (!rows.length || !this._records.length) {
+      return nothing
+    }
+
+    return html`<tfoot>
+      ${rows.map(([place, row]) => this._renderSummaryRow(resource, row, place, columns))}
+    </tfoot>`
+  }
+
+  _renderSummaryRow(resource, row, place, columns) {
+    // The columns before the first value, with that of the checkboxes, are free for the label.
+    const lead = columns.findIndex((field) => Object.hasOwn(row.cells, field.name))
+    const free = lead + (resource.selectable ? 1 : 0)
+    const name = row.label
+      ? html`<span class="dp-summary-label">${row.label}</span>`
+      : html`<span class="dp-sr">${this._t("Summary")}</span>`
+    const head = free ? html`<th scope="row" colspan=${free}>${name}</th>` : nothing
+
+    const answer = row.src ? this._summaryData.get(place) : null
+    if (answer?.error) {
+      return html`<tr class="dp-summary" data-summary=${place}>
+        ${head}
+        <td class="dp-summary-error" colspan=${columns.length - lead + 1}>${answer.error}</td>
+      </tr>`
+    }
+
+    const records = (row.all && this._listRecords) || this._records
+    const data = row.src ? (answer?.data ?? null) : this._payload
+    const cells = columns.slice(lead).map((field, i) => {
+      const cell = Object.hasOwn(row.cells, field.name) ? row.cells[field.name] : null
+      const content = cell
+        ? this._summaryContent(resource, row, cell, { records, data, field, panel: this, html })
+        : nothing
+
+      // With no free column, the label goes above the first value.
+      return html`<td data-field=${field.name}>
+        ${!free && !i && row.label ? name : nothing} ${content}
+      </td>`
+    })
+
+    return html`<tr class="dp-summary" data-summary=${place}>
+      ${head}${cells}
+      <td class="dp-row-actions"></td>
+    </tr>`
+  }
+
+  /**
+   * @param {Resource} resource
+   * @param {import("../core/summary.js").SummaryRow} row
+   * @param {import("../core/summary.js").SummaryCell} cell
+   * @param {import("../core/summary.js").SummaryContext} context
+   */
+  _summaryContent(resource, row, cell, context) {
+    if (cell.content) {
+      return cell.content(context)
+    }
+
+    const value = summaryValue(cell, context)
+    const content = cell.render
+      ? cell.render(value, context)
+      : summaryText(cell, context.field, value, resource)
+    if (content === "") {
+      return nothing
+    }
+
+    // The label of the row says what its values are. With no label, each value says it.
+    const named = row.label || typeof cell.calc !== "string" ? null : this._calcName(cell.calc)
+    const caption = cell.label ?? named
+
+    return caption ? html`<span class="dp-summary-caption">${caption}</span> ${content}` : content
+  }
+
+  // The words of a calculation of the panel.
+  _calcName(calc) {
+    switch (calc) {
+      case "sum":
+        return this._t("sum")
+      case "average":
+        return this._t("average")
+      case "min":
+        return this._t("min")
+      case "max":
+        return this._t("max")
+      default:
+        return this._t("count")
+    }
   }
 
   _renderBatch(resource) {

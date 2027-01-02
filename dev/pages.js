@@ -6,6 +6,7 @@ export const PAGES = [
   { path: "examples/inline.html", title: "Edit in place" },
   { path: "examples/filters.html", title: "Search and filters" },
   { path: "examples/scopes.html", title: "Scopes" },
+  { path: "examples/summary.html", title: "Summary rows" },
   { path: "examples/columns.html", title: "Columns and values" },
   { path: "examples/actions.html", title: "Actions" },
   { path: "examples/associations.html", title: "Associations" },

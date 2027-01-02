@@ -68,6 +68,12 @@ export default {
   "Go to page": "Aller à la page",
   "per page": "par page",
   "Records per page": "Enregistrements par page",
+  "Summary": "Récapitulatif",
+  "sum": "somme",
+  "average": "moyenne",
+  "min": "min.",
+  "max": "max.",
+  "count": "nombre",
 
   // What the panel says of its state.
   "Loading": "Chargement",

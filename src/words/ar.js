@@ -81,6 +81,12 @@ export default {
   "Go to page": "الانتقال إلى الصفحة",
   "per page": "في الصفحة",
   "Records per page": "عدد السجلات في الصفحة",
+  "Summary": "الملخص",
+  "sum": "المجموع",
+  "average": "المتوسط",
+  "min": "الأدنى",
+  "max": "الأعلى",
+  "count": "العدد",
 
   // What the panel says of its state. A number after the words needs no form of the noun.
   "Loading": "جارٍ التحميل",

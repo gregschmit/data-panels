@@ -69,6 +69,12 @@ export default {
   "Go to page": "Gehe zu Seite",
   "per page": "pro Seite",
   "Records per page": "Datensätze pro Seite",
+  "Summary": "Zusammenfassung",
+  "sum": "Summe",
+  "average": "Durchschnitt",
+  "min": "Min.",
+  "max": "Max.",
+  "count": "Anzahl",
 
   // What the panel says of its state.
   "Loading": "Lädt",

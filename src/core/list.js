@@ -366,6 +366,41 @@ function mergePairs(...lists) {
   return result
 }
 
+// The query parameters of the filters that count.
+function filterPairs(resource, state, scoped) {
+  return activeFilters(resource, state, scoped).flatMap(([name, raw]) => {
+    const field = resource.fields[name]
+    if (field.filter === "range") {
+      const ends = rangeEnds(field, raw)
+      // A range has a parameter for each of its ends.
+      const params = /** @type {string[]} */ (field.filterParam)
+      return params.map((param, i) => [param, ends[i]])
+    }
+
+    return [[field.filterParam ?? name, filterValue(field, raw)]]
+  })
+}
+
+/**
+ * The query parameters that say which records are in the list: those of `src`, the search, the
+ * filters and the scopes, then the `query` option. They have no order and no page. The
+ * endpoint of a summary row gets them, so that its values are of the records of the list.
+ *
+ * @param {Resource} resource
+ * @param {ListState} state
+ * @returns {Array<[string, *]>}
+ */
+export function summaryQuery(resource, state) {
+  const scoped = scopeParts(resource, state)
+  const own = [
+    [resource.searchParam, resource.searchable ? state.search : ""],
+    ...filterPairs(resource, state, scoped.filters),
+    ...scoped.query,
+  ]
+
+  return mergePairs(resource.baseQuery, own, Object.entries(resource.query))
+}
+
 /**
  * The query parameters of a list request: those of `src`, then those of the panel's state, then
  * the `query` option. With `clientSide` the state stays in the browser, but for the scopes that
@@ -378,17 +413,7 @@ function mergePairs(...lists) {
 export function listQuery(resource, state) {
   const { params } = resource.pagination
   const scoped = scopeParts(resource, state)
-  const filters = activeFilters(resource, state, scoped.filters).flatMap(([name, raw]) => {
-    const field = resource.fields[name]
-    if (field.filter === "range") {
-      const ends = rangeEnds(field, raw)
-      // A range has a parameter for each of its ends.
-      const params = /** @type {string[]} */ (field.filterParam)
-      return params.map((param, i) => [param, ends[i]])
-    }
-
-    return [[field.filterParam ?? name, filterValue(field, raw)]]
-  })
+  const filters = filterPairs(resource, state, scoped.filters)
 
   // An API can take the sort order in a form of its own.
   const sort =

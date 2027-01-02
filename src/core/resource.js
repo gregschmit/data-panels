@@ -3,6 +3,7 @@
 
 import { humanize, INFLECTIONS, linkUrl } from "./format.js"
 import { normalizeLive } from "./live.js"
+import { buildSummary } from "./summary.js"
 import { phrase } from "./words.js"
 
 /** @typedef {import("./openapi.js").FieldType} FieldType */
@@ -581,6 +582,13 @@ export const DEFAULTS = {
   scopes: null,
   /** The parameter that takes the names of the scopes: `staff`, or `staff,enabled`. */
   scopeParam: "scope",
+  /**
+   * Rows at the foot of the table, with a value below a column, such as a sum: one row, or a
+   * list of rows. See `SummaryRowConfig` in `summary.js`. Null: no such row.
+   *
+   * @type {import("./summary.js").SummaryRowConfig|import("./summary.js").SummaryRowConfig[]|null}
+   */
+  summary: null,
 
   pagination: {
     /**
@@ -1127,8 +1135,8 @@ function buildScopes(config, inflections) {
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
  * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
- *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"sortable"|"searchable"|"live"
- *   |"locale"|"endpoints"> & {
+ *   |"createFields"|"updateFields"|"filterFields"|"scopes"|"summary"|"sortable"|"searchable"
+ *   |"live"|"locale"|"endpoints"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -1145,6 +1153,7 @@ function buildScopes(config, inflections) {
  *   updateFields: FieldList,
  *   filterFields: string[],
  *   scopes: ScopeGroup[],
+ *   summary: import("./summary.js").SummaryRow[],
  *   sortable: boolean,
  *   searchable: boolean,
  *   live: import("./live.js").Live|null,
@@ -1399,6 +1408,7 @@ export function buildResource(config, schema = null, sample = null) {
     updateFields: lists.updateFields || takenBy(endpoints.update.method),
     filterFields: filterFields.filter((name) => name in fields && !scoped.has(name)),
     scopes,
+    summary: buildSummary(config.summary),
     sortable: canSort,
     searchable:
       config.searchable ??

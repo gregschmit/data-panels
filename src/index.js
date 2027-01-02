@@ -7,6 +7,9 @@
 /** @typedef {import("./core/resource.js").Action} Action */
 /** @typedef {import("./core/resource.js").ScopeConfig} ScopeConfig */
 /** @typedef {import("./core/resource.js").ScopeGroupConfig} ScopeGroupConfig */
+/** @typedef {import("./core/summary.js").SummaryRowConfig} SummaryRowConfig */
+/** @typedef {import("./core/summary.js").SummaryCellConfig} SummaryCellConfig */
+/** @typedef {import("./core/summary.js").SummaryContext} SummaryContext */
 /** @typedef {import("./core/resource.js").Resource} Resource */
 /** @typedef {import("./core/live.js").LiveConfig} LiveConfig */
 /** @typedef {import("./core/words.js").Words} Words */

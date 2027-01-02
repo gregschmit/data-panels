@@ -208,6 +208,7 @@ panel and for the panels that it makes.
 | `filterPlace`                                                  | `"top"`                         | Where the filters show: `"top"`, or `"side"` (beside the records, when the panel is wide).                                                                                                 |
 | `frequentFilters`                                              | `3`                             | A filter that the user added this many times shows from the start, in this browser. `false` keeps no count.                                                                                |
 | `scopes`                                                       | none                            | Parts of the records that the user chooses with one press each (see below). `scopeParam` (`"scope"`) goes with it.                                                                         |
+| `summary`                                                      | none                            | Rows at the foot of the table, with a value below a column, such as a sum: one row, or a list of rows (see below).                                                                         |
 | `pagination`                                                   |                                 | `pageSize` (a number, or a list for the user to choose from), `window`, `initialPage`, and `params` and `keys` for the names of the query parameters and of the parts of a page.           |
 | `urlState`                                                     | `false`                         | Keep the page, the order, the search, the filters and the scopes in the address of the page: `true`, or a name (see below).                                                                |
 | `autoRefreshSeconds`                                           |                                 | Load the records again at this interval. The user can pause it.                                                                                                                            |
@@ -377,6 +378,87 @@ With `urlState`, the address keeps the scopes that are not those of the start:
 `?users.scope=staff`, and `?users.scope.state=enabled,recent` for a group with a name. The first
 group with no name is `scope`, and another group with no name goes by its place in the list
 (`scope.1`), so give a group a name when the address must stay good as the list changes.
+
+### Summary rows
+
+A summary row is at the foot of the table, and has a value below a column: a sum, an average, a
+count. `summary` takes one row, or a list of rows. A panel with no `summary` has no such row.
+
+```js
+panel.config = {
+  summary: { fields: { balance: "sum", age: "average", is_admin: "count" } },
+}
+```
+
+The name of a calculation gives its value from the records of the page: `sum`, `average`, `min`,
+`max` or `count`. A count is of the values that are not blank, not false and not an empty list,
+so the count of a column of checkboxes is the count of the boxes that are on. The value shows as
+the column shows its values: the sum of a column of dollars is in dollars, and the last day of a
+column of dates is a date.
+
+A value of all the records comes from the API. An API can send it with each page, at the top
+level of the response, and a cell with a `key` reads it there. A row with `src` asks an endpoint
+of its own after each load of the list, and `key` then reads the answer of that endpoint. The
+request has the search, the filters and the scopes of the list (not its order or its page), so
+the values are of the same records.
+
+```js
+panel.config = {
+  summary: [
+    // From the records of the page.
+    { label: "This page", fields: { balance: "sum" } },
+    // From the response of the list: { "count": 57, "totals": { "balance": 119146.76 }, … }
+    { label: "All pages", fields: { balance: { key: "totals.balance" } } },
+    // From an endpoint: GET /api/users/summary?search=…  →  { "balance": 119146.76, "admins": 12 }
+    {
+      label: "All records",
+      src: "/api/users/summary",
+      fields: { balance: true, is_admin: { key: "admins" } },
+    },
+  ],
+}
+```
+
+| Option of a row | Meaning                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `fields`        | The cells, by the field of their column.                                                               |
+| `label`         | Shows at the start of the row. A row with no label names the calculation in each cell: "sum 1,373.10". |
+| `src`           | An endpoint that answers with values of all the records of the list. `key` reads its answer.           |
+| `all`           | With `clientSide`: the calculations are of every record of the list, not only of those of the page.    |
+
+A cell is the name of a calculation, `true` (the key that has the name of the field), a function,
+or an object:
+
+| Option of a cell | Meaning                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `calc`           | The name of a calculation, or `(values, context) => value` with the values of the column in the records.           |
+| `key`            | The value is in the response, at this key. The key can be a path, such as `totals.balance`. It goes before `calc`. |
+| `label`          | Words before the value. `false`: none.                                                                             |
+| `format`         | The format of the value, as `Intl` takes it. `false`: the value as it is. The default is the format of the field.  |
+| `render`         | `(value, context) => content`: the content of the cell, from the value.                                            |
+
+A cell that is a function gives all of its content: `(context) => content`. The context has
+`records` (those of the page, or with `all` those of the list), `data` (what `key` reads: the
+answer of `src`, or else the response of the list), `field`, `panel` and `html`.
+
+```js
+import { html } from "data-panels"
+
+panel.config = {
+  summary: {
+    fields: {
+      login: ({ records, data }) => `${records.length} of ${data.count} people`,
+      age: { calc: (values) => median(values), label: "median" },
+      balance: { calc: "sum", format: { notation: "compact" } },
+      is_admin: { key: "totals.admins", render: (value) => html`<b>${value}</b> in all` },
+    },
+  },
+}
+```
+
+The label of a row takes the columns before its first value. A row shows when one of its cells
+has a column in the table, and the page has records. When the endpoint of a row fails, the row
+says why, and the panel sends `dp-error`. The file of an export has no summary.
 
 ### Columns
 
@@ -867,7 +949,7 @@ panel.addEventListener("dp-load", (event) => console.log(event.detail.records.le
 ```
 
 The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Action`,
-`ScopeConfig`, `ScopeGroupConfig`, `LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
+`ScopeConfig`, `ScopeGroupConfig`, `SummaryRowConfig`, `SummaryCellConfig`, `LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
 entry of `words` for a text that the panel does not have.
 
 ## Browsers

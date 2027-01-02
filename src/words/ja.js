@@ -65,6 +65,12 @@ export default {
   "Go to page": "ページへ移動",
   "per page": "件／ページ",
   "Records per page": "1 ページあたりの件数",
+  "Summary": "集計",
+  "sum": "合計",
+  "average": "平均",
+  "min": "最小",
+  "max": "最大",
+  "count": "件数",
 
   // What the panel says of its state.
   "Loading": "読み込み中",

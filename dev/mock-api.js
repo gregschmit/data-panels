@@ -24,6 +24,7 @@ const RESERVED = [
   "page_size",
   "per_page",
   "scope",
+  "totals",
 ]
 
 // The parts of the users that the API knows by a name: `scope=admins`, or `scope=admins,online`
@@ -275,6 +276,28 @@ function query(rows, params, { searchFields = [], searchParam = "search" } = {})
   }
 
   return list
+}
+
+// Values of all the users of a list, for the summary of a panel.
+function userTotals(list) {
+  const round = (number) => Number(number.toFixed(2))
+  const sum = (numbers) => numbers.reduce((total, number) => total + number, 0)
+  const ages = list.map((row) => row.age).filter((age) => age !== null)
+  const balances = list.filter((row) => row.balance !== null).map((row) => Number(row.balance))
+
+  return {
+    count: list.length,
+    admins: list.filter((row) => row.is_admin).length,
+    age: {
+      average: ages.length ? round(sum(ages) / ages.length) : null,
+      min: ages.length ? Math.min(...ages) : null,
+      max: ages.length ? Math.max(...ages) : null,
+    },
+    balance: {
+      sum: round(sum(balances)),
+      average: balances.length ? round(sum(balances) / balances.length) : null,
+    },
+  }
 }
 
 // A page in the format of Rails REST Framework.
@@ -665,11 +688,18 @@ export function createMockApi({ users: count = 57, bulk = false } = {}) {
     const invalid = style === "drf" ? drfInvalid : rrfInvalid
     const [id, action] = rest
 
+    // The values of the list that a request gives with its search, its filters and its scopes.
+    if (id === "summary" && !action && method === "GET") {
+      return json(userTotals(query(users, url.searchParams, { searchFields: ["login", "name"] })))
+    }
+
     if (!id) {
       if (method === "GET") {
         const list = query(users, url.searchParams, { searchFields: ["login", "name"] })
         const page = style === "drf" ? drfPage(list, url) : rrfPage(list, url.searchParams)
-        return json({ ...page, results: page.results.map(serialize) })
+        // The page can have the values of its whole list, at the top level.
+        const totals = url.searchParams.has("totals") ? { totals: userTotals(list) } : {}
+        return json({ ...page, ...totals, results: page.results.map(serialize) })
       }
       if (method === "POST") {
         const body = await request.json()

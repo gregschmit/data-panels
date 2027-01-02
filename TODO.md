@@ -32,10 +32,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 - [ ] A count of the records in each scope, as Active Admin shows: from a key of the
       response, or from a request for each scope.
-- [ ] A summary row at the bottom of the table: sums, counts, averages and the like, for any
-      column, as the developer defines them. A value comes from the records of the page, or
-      from all the records: a key of the paged response, or an endpoint of its own. With
-      nothing defined, the row does not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] Rich text (`x-rrf-rich_text` of Rails REST Framework, and Markdown). The panel brings

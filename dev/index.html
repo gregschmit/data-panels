@@ -159,6 +159,8 @@
         pinnedFilters: ["status"],
         filterPlace: "side",
         scopes: ["admins", "online", { name: "seniors", label: "50 and over" }],
+        // A row at the foot of the table, from the records of the page.
+        summary: { fields: { age: "average", balance: "sum" } },
         canExport: true,
         selectable: true,
         inlineEdit: true,

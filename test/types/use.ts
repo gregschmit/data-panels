@@ -2,7 +2,16 @@
 // declarations in `types/`, as the compiler of a user would. Nothing runs it.
 
 import { DataPanel, defaults, format, html, nothing } from "data-panels"
-import type { Action, Config, FieldConfig, LiveConfig, ScopeGroupConfig, Words } from "data-panels"
+import type {
+  Action,
+  Config,
+  FieldConfig,
+  LiveConfig,
+  ScopeGroupConfig,
+  SummaryCellConfig,
+  SummaryRowConfig,
+  Words,
+} from "data-panels"
 import { describeOpenAPI, mergeConfig, phrase, phraseCount } from "data-panels/core"
 import de from "data-panels/words/de"
 
@@ -31,6 +40,17 @@ const live: LiveConfig = {
 }
 const refresh: Action = { name: "again", run: ({ panel }) => panel.refresh() }
 const state: ScopeGroupConfig = { name: "state", multiple: true, all: "Any", scopes: ["enabled", "recent"] }
+const median: SummaryCellConfig = {
+  calc: (values, { records }) => values.length / (records.length || 1),
+  label: false,
+  format: { maximumFractionDigits: 1 },
+  render: (value, { field }) => `${field.label}: ${value}`,
+}
+const totals: SummaryRowConfig = {
+  label: "All records",
+  src: "/api/users/summary",
+  fields: { balance: true, age: { key: "age.average" }, login: ({ data }) => data?.count },
+}
 
 const config: Config = {
   schema: false,
@@ -67,6 +87,7 @@ const config: Config = {
   filterPlace: "side",
   scopes: ["staff", { name: "adults", label: "Adults", filters: { age: [18, null] } }, state],
   scopeParam: "only",
+  summary: [{ fields: { balance: "sum", age: median, is_admin: "count" } }, totals],
   compact: "auto",
   hideBelow: { created_at: 900 },
   urlState: "users",
@@ -95,6 +116,10 @@ panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 panel.config = { words: { Nwe: "Neu" } }
 // @ts-expect-error  A scope has a name.
 panel.config = { scopes: [{ label: "Staff" }] }
+// @ts-expect-error  A calculation that the panel does not have.
+panel.config = { summary: { fields: { age: "median" } } }
+// @ts-expect-error  A summary row has cells.
+panel.config = { summary: { label: "Totals" } }
 // @ts-expect-error  An option that a registered resource does not have.
 panel.config = { resources: { "/api/notes": { recordTitles: "Note" } } }
 
