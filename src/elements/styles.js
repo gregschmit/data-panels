@@ -360,15 +360,14 @@ const CSS = `
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_dp-accent) 45%, transparent);
     }
   }
-  /* In a cell, the input and its two buttons stay on one line. */
+  /* A cell gets room for its input while the input is open. */
   data-panel td.dp-editing {
     min-width: 14em;
   }
-  data-panel td > .dp-inline > .dp-control {
+  data-panel td .dp-inline-row > .dp-control {
     flex-basis: 8em;
   }
   data-panel .dp-inline > .dp-invalid-text {
-    flex-basis: 100%;
     margin-top: 0;
   }
   data-panel .dp-view pre {
@@ -379,14 +378,28 @@ const CSS = `
   data-panel .dp-nested {
     margin-top: 0.9em;
   }
+  /* The input of one value. Its two buttons stay beside it, on one line: the input gets
+     narrower, and the buttons do not go to a line of their own. */
   data-panel .dp-inline {
+    display: grid;
+    gap: 0.2em;
+  }
+  data-panel .dp-inline-row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 0.3em;
+    min-width: 0;
   }
-  data-panel .dp-inline > .dp-control {
+  data-panel .dp-inline-row > * {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  data-panel .dp-inline-row > .dp-control {
     flex: 1 1 12em;
+    min-width: 5em;
+  }
+  data-panel .dp-inline-row > .dp-btn {
+    flex: none;
   }
   data-panel .dp-filters {
     display: flex;

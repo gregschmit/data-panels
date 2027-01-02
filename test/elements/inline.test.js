@@ -169,6 +169,31 @@ test("takes no click that does other work for a click on the value", async (t) =
   assert.ok(form(panel))
 })
 
+test("does not take the click that closed the input for a click on the value", async () => {
+  const panel = await mount("/api/users", { inlineEdit: true })
+  await press(panel, cell(panel, 1, "name"))
+  const cancel = button(form(panel), "Cancel")
+  cancel.click()
+  await settle(panel)
+  none(form(panel))
+
+  // A browser shows the value again between the button and the cell, on the way up of the
+  // one click. The cell then gets a click from a button that is gone.
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true })
+  Object.defineProperty(click, "target", { value: cancel })
+  cell(panel, 1, "name").dispatchEvent(click)
+  await settle(panel)
+  none(form(panel))
+
+  // The two buttons are in one row with the input, which does not wrap.
+  await press(panel, cell(panel, 1, "name"))
+  const row = form(panel).querySelector(":scope > .dp-inline-row")
+  assert.deepEqual(
+    [...row.children].map((item) => item.title || item.name),
+    ["name", "Save", "Cancel"],
+  )
+})
+
 test("keeps one input open at a time, and keeps what the user typed in it", async () => {
   const panel = await mount("/api/users", { inlineEdit: true })
 

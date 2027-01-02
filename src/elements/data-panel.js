@@ -2513,9 +2513,16 @@ export class DataPanel extends LitElement {
    */
   _clickValue(event, start) {
     const holder = /** @type {HTMLElement} */ (event.currentTarget)
+    const target = /** @type {Element} */ (event.target)
     const press = this._press
     this._press = null
-    const inner = /** @type {Element} */ (event.target).closest(INTERACTIVE)
+    // A button of the input can close the input. The value shows again before the click of
+    // that button comes here, and that click is not for the value: it would open the input
+    // again.
+    if (!holder.contains(target)) {
+      return
+    }
+    const inner = target.closest(INTERACTIVE)
     if (event.defaultPrevented || (inner && holder.contains(inner))) {
       return
     }
@@ -4970,22 +4977,24 @@ export class DataPanel extends LitElement {
       @change=${() => (this._inlineDirty = true)}
       @keydown=${(event) => event.key === "Escape" && stop()}
     >
-      ${input.control}
-      <button
-        type="submit"
-        class="dp-btn dp-iconic dp-icon-only"
-        title=${this._t("save")}
-        data-tip=${this._t("save")}
-        ?disabled=${open.busy}
-      >
-        ${icon("check")}<span class="dp-label">${this._t("save")}</span>
-      </button>
-      ${this._button({
-        label: this._t("cancel"),
-        icon: "close",
-        iconOnly: true,
-        onClick: stop,
-      })}
+      <span class="dp-inline-row">
+        ${input.control}
+        <button
+          type="submit"
+          class="dp-btn dp-iconic dp-icon-only"
+          title=${this._t("save")}
+          data-tip=${this._t("save")}
+          ?disabled=${open.busy}
+        >
+          ${icon("check")}<span class="dp-label">${this._t("save")}</span>
+        </button>
+        ${this._button({
+          label: this._t("cancel"),
+          icon: "close",
+          iconOnly: true,
+          onClick: stop,
+        })}
+      </span>
       ${input.errors}
     </form>`
   }
