@@ -68,6 +68,8 @@ const MAX_PAGES = 100
 const MAX_SEARCHES = 10
 // How long to wait after a message of the `live` connection before the records load.
 const LIVE_WAIT_MS = 250
+// How long the header says that the connection is back.
+const LIVE_BACK_MS = 4000
 // The most requests for single associated records of one source, to show their names.
 const MAX_LOOKUPS = 50
 // How long to wait before a second request for a list of options that did not come.
@@ -237,6 +239,7 @@ export class DataPanel extends LitElement {
     _rowViews: { state: true },
     _paused: { state: true },
     _liveState: { state: true },
+    _liveBack: { state: true },
     _dialog: { state: true },
     _question: { state: true },
   }
@@ -310,8 +313,14 @@ export class DataPanel extends LitElement {
     this._liveTimer = null
     /** A change came while the panel could not load: paused, hidden, or in a load. */
     this._liveMissed = false
-    this._liveBusy = false
     this._liveStarts = 0
+    /** The connection came back a moment ago. */
+    this._liveBack = false
+    this._liveBackTimer = null
+    /** A load of the list is in progress. */
+    this._loading = false
+    /** The number of the last question. */
+    this._askId = 0
     this._onOnline = () => this._live?.retry()
     this._onVisible = () => !document.hidden && this._liveMissed && this._liveChange()
     /** The id of the input that gets the focus after the next render. */
@@ -346,13 +355,18 @@ export class DataPanel extends LitElement {
     this._stopLongPress = watchLongPress(this)
     this._watchWidth()
 
+    // A dialog that left the page with the panel is open, but no longer above the page.
+    for (const dialog of this.querySelectorAll(":scope > dialog.dp-dialog[open]")) {
+      dialog.removeAttribute("open")
+      this.requestUpdate()
+    }
+
     if (this._resume) {
       this._resume = false
       this._setup()
     } else {
       this._startTimer()
-      // The records can have changed while the panel was away.
-      this._startLive(true)
+      this._startLive()
     }
   }
 
@@ -364,6 +378,9 @@ export class DataPanel extends LitElement {
     this._observer?.disconnect()
     this._observer = null
     this._stopLongPress?.()
+    // No answer can come now, and a later one must not count.
+    this._answer(false)
+    this._askId++
 
     // A setup that is not complete stops here, and starts again when the panel returns.
     if (!this._ready && this._config?.src) {
@@ -381,7 +398,7 @@ export class DataPanel extends LitElement {
   // A dialog can open, and an input can take the focus, only when it is in the page.
   updated() {
     for (const dialog of this.querySelectorAll(":scope > dialog.dp-dialog")) {
-      if (!dialog.open) {
+      if (!dialog.open && this.isConnected) {
         dialog.showModal?.()
         dialog.querySelector(":scope > .dp-confirm-actions [autofocus]")?.focus()
       }
@@ -404,6 +421,7 @@ export class DataPanel extends LitElement {
     this._stopLive()
     this._stopTyping()
     this._ready = false
+    this._loading = false
 
     const config = mergeConfig(defaults, this.config, {
       src: this.src || undefined,
@@ -447,6 +465,8 @@ export class DataPanel extends LitElement {
     this._seenPageSize = null
     this._resource = buildResource(config)
     this._busy = true
+    // The connection starts first, so that no change comes between the load and the connection.
+    this._startLive()
 
     const schema = await this._loadSchema(config, this._resource)
     if (setupId !== this._setupId) {
@@ -477,7 +497,6 @@ export class DataPanel extends LitElement {
     }
     this._ready = true
     this._startTimer()
-    this._startLive()
   }
 
   // A schema is optional: with none, the fields come from the configuration or the first record.
@@ -560,6 +579,11 @@ export class DataPanel extends LitElement {
     if (!quiet) {
       this._busy = true
     }
+    // This load has every change that the server told of until now.
+    clearTimeout(this._liveTimer)
+    this._liveTimer = null
+    this._liveMissed = false
+    this._loading = true
 
     const state = this._listState()
     let list = await this._loadList(resource, state, stale)
@@ -567,6 +591,7 @@ export class DataPanel extends LitElement {
       return
     }
     this._busy = false
+    this._loading = false
 
     if (resource.singular === true && "records" in list) {
       list = { error: "Expected one record, but got a list" }
@@ -720,34 +745,43 @@ export class DataPanel extends LitElement {
   }
 
   // Listen to the server for changes of the records (see the `live` option).
-  _startLive(stale = false) {
+  _startLive() {
     this._stopLive()
 
     const live = this._resource?.live
-    if (!live || !this._ready || !this.isConnected || this._resource.mode === "create") {
+    if (!live || !this.isConnected || this._resource.mode === "create") {
       return
     }
 
-    // The first connection can fail at once, and a page that hears of it can remove the panel:
-    // all before the watcher is known here.
+    // The code of the page runs in these handlers, and it can remove the panel. The first
+    // connection can also fail at once: all before the watcher is known here.
     const started = ++this._liveStarts
+    const current = () => started === this._liveStarts
     const watcher = watchLive(live, {
       message: (data) => {
-        if (live.changed(data, this)) {
+        if (live.changed(data, this) && current()) {
           this._liveChange()
         }
       },
-      state: (state, missed) => {
+      state: (state) => {
+        const back = state === "open" && this._liveState === "lost"
         this._liveState = state
         this._emit("dp-live", { state })
-        // The messages of the time with no connection are lost, so load the records.
-        if (state === "open" && (missed || stale)) {
-          stale = false
-          this._liveChange()
+        if (state !== "open" || !current()) {
+          return
+        }
+
+        // A change can come before the connection is there, and a lost connection loses its
+        // messages. So load the records, unless a load starts first.
+        this._liveChange()
+        if (back) {
+          this._liveBack = true
+          clearTimeout(this._liveBackTimer)
+          this._liveBackTimer = setTimeout(() => (this._liveBack = false), LIVE_BACK_MS)
         }
       },
     })
-    if (started !== this._liveStarts) {
+    if (!current()) {
       watcher.stop()
       return
     }
@@ -762,17 +796,25 @@ export class DataPanel extends LitElement {
     this._live = null
     this._liveState = null
     this._liveMissed = false
-    this._liveBusy = false
+    this._liveBack = false
+    clearTimeout(this._liveBackTimer)
     clearTimeout(this._liveTimer)
     this._liveTimer = null
     window.removeEventListener("online", this._onOnline)
     document.removeEventListener("visibilitychange", this._onVisible)
   }
 
+  // A write, or a load of the list, is in progress.
+  _working() {
+    const views = [this._view, ...this._rowViews.values()]
+
+    return this._busy || this._loading || views.some((view) => view?.busy)
+  }
+
   // The records changed on the server. Changes can come in bursts, so wait a moment, then load
   // the records once.
   _liveChange() {
-    if (this._paused || document.hidden || this._liveBusy) {
+    if (this._paused || document.hidden) {
       this._liveMissed = true
       return
     }
@@ -781,27 +823,17 @@ export class DataPanel extends LitElement {
       return
     }
 
-    this._liveTimer = setTimeout(async () => {
-      const live = this._live
+    this._liveTimer = setTimeout(() => {
       this._liveTimer = null
-      // The user can pause, or hide the page, during the wait.
-      if (this._paused || document.hidden) {
-        this._liveMissed = true
-        return
-      }
-
-      this._liveMissed = false
-      this._liveBusy = true
-      await this.refresh({ quiet: true })
-      if (live !== this._live) {
-        return
-      }
-
-      this._liveBusy = false
-      // A change that came during the load may not be in its answer.
-      if (this._liveMissed) {
+      // The user can pause, or hide the page, during the wait. A write loads the records when
+      // it ends, and a load that is in progress can be too old to have this change: look again
+      // after one more wait.
+      if (this._paused || document.hidden || this._working()) {
         this._liveChange()
+        return
       }
+
+      this.refresh({ quiet: true })
     }, LIVE_WAIT_MS)
   }
 
@@ -1249,19 +1281,61 @@ export class DataPanel extends LitElement {
    * @param {boolean} [options.danger]
    * @param {string} options.action  The name of the action that asks.
    * @param {object[]} options.records  The records of the action.
-   * @returns {Promise<boolean>}
+   * @param {string|null} [options.permit]  The action that each record must still permit.
+   * @returns {Promise<object[]|null>}  With a yes: the records as the list has them now. Null
+   *   with a no, and when the action can no longer go on.
    */
-  async _ask(message, { label, danger = false, action, records }) {
+  async _ask(message, { label, danger = false, action, records, permit = null }) {
+    const setupId = this._setupId
     const custom = this._resource.confirm
-    if (custom) {
-      return Boolean(await custom(message, { action, records, panel: this }))
-    }
-
     // One question at a time: a new question is a "no" to the old one.
     this._answer(false)
-    return new Promise((resolve) => {
-      this._question = { message, label, danger, resolve }
-    })
+    const id = ++this._askId
+    const current = () => setupId === this._setupId && id === this._askId
+
+    let yes = false
+    if (custom) {
+      try {
+        yes = await custom(message, { action, records, panel: this })
+      } catch (error) {
+        if (current()) {
+          this._alert = { type: "error", message: error?.message || String(error) }
+        }
+      }
+    } else {
+      const inside = this.contains(document.activeElement)
+      yes = await new Promise((resolve) => {
+        this._question = { message, label, danger, inside, resolve }
+      })
+    }
+    // The panel can have another source, or a newer question, by now.
+    if (!yes || !current()) {
+      return null
+    }
+
+    // The list can load again while the user reads the question.
+    const now = this._current(records)
+    if (!now || (permit && !this._permitsAll(now, permit))) {
+      this._alert = { type: "warning", message: "The records changed, so nothing was done." }
+      this._keepFocus(true)
+      return null
+    }
+
+    return now
+  }
+
+  // The records as the list has them now, or null when one of them is gone.
+  _current(records) {
+    const pk = this._resource.pkField
+    const same = (record) => (item) =>
+      isBlank(record[pk])
+        ? JSON.stringify(item) === JSON.stringify(record)
+        : item[pk] === record[pk]
+    const now = records.map((record) =>
+      this._isSingular ? this.records[0] : this.records.find(same(record)),
+    )
+
+    return now.every(Boolean) ? now : null
   }
 
   _answer(yes) {
@@ -1271,22 +1345,26 @@ export class DataPanel extends LitElement {
     }
 
     this._question = null
-    // The browser gives the focus back to the button that asked.
+    // The browser gives the focus back to the button that asked. That button can be gone.
     this.querySelector(":scope > dialog.dp-confirm")?.close?.()
+    this._keepFocus(question.inside)
     question.resolve(yes)
   }
 
   async _delete(record, key) {
+    const inside = this.contains(document.activeElement)
     const sure = await this._ask("Are you sure you want to delete this record?", {
       label: "Delete",
       danger: true,
       action: "delete",
       records: [record],
+      permit: "delete",
     })
     if (!sure) {
       return
     }
 
+    record = sure[0]
     const setupId = this._setupId
     const endpoint = this._resource.endpoints.delete
     this._busy = true
@@ -1303,7 +1381,6 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const inside = this.contains(document.activeElement)
     this._setView(key, null)
     this._emit("dp-change", { action: "delete", record })
     await this.refresh()
@@ -1317,23 +1394,26 @@ export class DataPanel extends LitElement {
   }
 
   async _deleteSelected() {
-    const records = this.selected
-    if (!records.length || !this._permitsAll(records, "delete")) {
+    const selected = this.selected
+    if (!selected.length || !this._permitsAll(selected, "delete")) {
       return
     }
-    const sure = await this._ask(`Are you sure you want to delete ${records.length} records?`, {
+
+    const inside = this.contains(document.activeElement)
+    const count = (n) => (n === 1 ? "1 record" : `${n} records`)
+    const records = await this._ask(`Are you sure you want to delete ${count(selected.length)}?`, {
       label: "Delete",
       danger: true,
       action: "delete",
-      records,
+      records: selected,
+      permit: "delete",
     })
-    if (!sure) {
+    if (!records) {
       return
     }
 
     const setupId = this._setupId
     const endpoint = this._resource.endpoints.delete
-    const inside = this.contains(document.activeElement)
     this._busy = true
 
     let done = 0
@@ -1351,11 +1431,20 @@ export class DataPanel extends LitElement {
       }
       done++
       this._emit("dp-change", { action: "delete", record })
+      // The page can give the panel another source when it hears of the change.
+      if (setupId !== this._setupId) {
+        return
+      }
     }
 
     this._alert = failure
-      ? { type: "error", message: `Deleted ${done} of ${records.length} records. ${failure}` }
-      : { type: "success", message: `Deleted ${done} records.` }
+      ? { type: "error", message: `Deleted ${done} of ${count(records.length)}. ${failure}` }
+      : { type: "success", message: `Deleted ${count(done)}.` }
+    // With no record deleted, the list is as it was.
+    if (!done) {
+      this._busy = false
+      return
+    }
     await this.refresh()
     await this._keepFocus(inside)
   }
@@ -1369,22 +1458,24 @@ export class DataPanel extends LitElement {
     if (byRequest && !this._permitsAll(records, action.name)) {
       return
     }
+    const inside = this.contains(document.activeElement)
     if (action.confirm) {
       const sure = await this._ask(action.confirm, {
         label: action.label ?? humanize(action.name),
         danger: action.danger,
         action: action.name,
         records: records || [],
+        permit: byRequest ? action.name : null,
       })
       if (!sure) {
         return
       }
+      records &&= sure
     }
 
     const setupId = this._setupId
     const method = (action.method || "POST").toUpperCase()
     const record = records?.length === 1 ? records[0] : null
-    const inside = this.contains(document.activeElement)
     // A `GET` changes nothing, so the records on screen stay right.
     const changes = action.refresh ?? (Boolean(action.run) || method !== "GET")
     const changed = async (done) => {
@@ -1444,7 +1535,7 @@ export class DataPanel extends LitElement {
   _optionsOf(src) {
     let entry = this._options.get(src)
     if (!entry) {
-      entry = { known: new Map(), lists: new Map(), long: false, asked: new Set() }
+      entry = { known: new Map(), lists: new Map(), long: false, asked: new Map() }
       this._options.set(src, entry)
     }
 
@@ -1541,16 +1632,28 @@ export class DataPanel extends LitElement {
     const { src, pk } = field.association
     const entry = this._optionsOf(src)
     const key = String(id)
-    if (entry.asked.has(key) || entry.asked.size >= MAX_LOOKUPS || DOTS.includes(key)) {
+    // `asked` has the time after which a lookup that failed can go again.
+    const again = entry.asked.get(key)
+    if (again > Date.now() || DOTS.includes(key)) {
       return
     }
-    entry.asked.add(key)
+    if (again === undefined && entry.asked.size >= MAX_LOOKUPS) {
+      return
+    }
+    entry.asked.set(key, Infinity)
 
     const path = src.split("#")[0].split("?")[0]
     const url = memberUrl({ url: path.replace(/\/+$/, ""), trailingSlash: path.endsWith("/") }, id)
     const setupId = this._setupId
     this._request(url).then((result) => {
-      if (setupId !== this._setupId || !result.ok || !isObject(result.data)) {
+      if (setupId !== this._setupId) {
+        return
+      }
+      if (!result.ok || !isObject(result.data)) {
+        // The server had trouble: a later render asks again. No record is a final answer.
+        if (result.status === 0 || result.status >= 500) {
+          entry.asked.set(key, Date.now() + RETRY_MS)
+        }
         return
       }
       entry.known.set(String(result.data[pk] ?? id), result.data)
@@ -2265,8 +2368,12 @@ export class DataPanel extends LitElement {
           ? html`<dialog
               class="dp-dialog dp-confirm"
               role="alertdialog"
-              aria-labelledby="${this._uid}-question"
-              @close=${() => this._answer(false)}
+              aria-label=${question.label}
+              aria-describedby="${this._uid}-question"
+              @close=${
+                // The event of an old question can come when the dialog shows a new one.
+                (event) => event.target.open || this._answer(false)
+              }
             >
               <p id="${this._uid}-question">${question.message}</p>
               <div class="dp-confirm-actions">
@@ -2556,8 +2663,17 @@ export class DataPanel extends LitElement {
             : nothing
         }
         ${
-          this._liveState === "lost"
-            ? html`<span class="dp-live-lost dp-muted" role="status">Reconnecting…</span>`
+          // The element stays, so that a screen reader says each change of its words.
+          resource.live
+            ? html`<span class="dp-live-lost dp-muted" role="status"
+                >${
+                  this._liveState === "lost"
+                    ? "Reconnecting…"
+                    : this._liveBack
+                      ? "Connected again."
+                      : nothing
+                }</span
+              >`
             : nothing
         }
         ${

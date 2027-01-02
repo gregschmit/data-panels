@@ -736,7 +736,8 @@ const CSS = `
     max-height: 90vh;
     padding: 0.9em;
     background-color: var(--_dp-bg);
-    border: none;
+    /* In a dark page, the backdrop has almost the color of the dialog. */
+    border: 1px solid var(--_dp-border);
     border-radius: var(--_dp-radius);
     color: var(--_dp-fg);
   }
@@ -745,6 +746,19 @@ const CSS = `
   }
   data-panel .dp-confirm p {
     margin: 0 0 0.4em;
+    overflow-wrap: anywhere;
+  }
+  data-panel .dp-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+  }
+  data-panel .dp-confirm-actions .dp-button {
+    margin-inline: 0;
+  }
+  /* With no words, the element must take no room between the buttons. */
+  data-panel .dp-live-lost:empty {
+    position: absolute;
   }
   data-panel .dp-dialog::backdrop {
     background-color: rgb(0 0 0 / 0.45);

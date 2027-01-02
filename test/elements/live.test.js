@@ -5,11 +5,16 @@ import {
   button,
   createMockApi,
   fetch,
+  fill,
   header,
+  hold,
   mock,
   mount,
+  place,
+  rows,
   settle,
   text,
+  tick,
   wait,
 } from "../support/panel.js"
 
@@ -41,6 +46,13 @@ const loads = () => mock.calls.filter((call) => call.method === "GET").length
 // Longer than the wait that collects a burst of messages.
 const pause = () => wait(300)
 
+// The connection opens, and the panel loads the records that it may have missed.
+async function open(panel) {
+  newest().onopen()
+  await pause()
+  await settle(panel)
+}
+
 beforeEach(() => {
   FakeSocket.all = []
   globalThis.WebSocket = FakeSocket
@@ -59,7 +71,7 @@ test("loads the records again when the server says that they changed", async () 
   })
   const socket = newest()
   assert.equal(socket.url, "ws://localhost:8080/cable")
-  socket.onopen()
+  await open(panel)
   assert.deepEqual(socket.sent, ['{"command":"subscribe"}'])
   const before = loads()
 
@@ -80,7 +92,7 @@ test("loads the records again when the server says that they changed", async () 
 
 test("lets the user pause the live updates", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
-  newest().onopen()
+  await open(panel)
   const before = loads()
 
   button(header(panel), "Pause").click()
@@ -98,7 +110,7 @@ test("lets the user pause the live updates", async () => {
 
 test("loads the records while messages come without end, and not during a pause", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
-  newest().onopen()
+  await open(panel)
   const before = loads()
 
   // A message each 100 ms, for longer than the wait of a burst.
@@ -129,30 +141,112 @@ test("says that the connection is lost, and loads the records when it is back", 
   const panel = await mount("/api/users", { live: "/cable" })
   const states = []
   panel.addEventListener("dp-live", (event) => states.push(event.detail.state))
-  newest().onopen()
-  await settle(panel)
-  assert.ok(!panel.querySelector(".dp-live-lost"))
+  await open(panel)
+  // The element is there from the start, so that a screen reader says each change of it.
+  const status = panel.querySelector(".dp-live-lost")
+  assert.equal(status.getAttribute("role"), "status")
+  assert.equal(text(status), "")
   const before = loads()
 
   newest().onclose()
   await settle(panel)
-  assert.equal(text(panel.querySelector(".dp-live-lost")), "Reconnecting…")
-  assert.equal(panel.querySelector(".dp-live-lost").getAttribute("role"), "status")
+  assert.equal(text(status), "Reconnecting…")
 
   await wait(850)
   assert.equal(FakeSocket.all.length, 2)
-  newest().onopen()
-  await pause()
-  await settle(panel)
-  assert.ok(!panel.querySelector(".dp-live-lost"))
+  await open(panel)
+  assert.ok(panel.querySelector(".dp-live-lost") === status)
+  assert.equal(text(status), "Connected again.")
   assert.equal(loads(), before + 1, "a change can be lost with the connection")
   assert.deepEqual(states, ["open", "lost", "open"])
+})
+
+test("loads the records when the connection opens after the first load", async () => {
+  // The description of the API is not asked for, so the list loads before the socket opens.
+  const panel = await mount("/api/users", { live: "/cable", schema: false })
+  assert.equal(loads(), 1)
+
+  await open(panel)
+  assert.equal(loads(), 2, "a change can come between the load and the connection")
+})
+
+test("needs no second load when the connection opens before the first load", async () => {
+  const release = hold((call) => call.method === "OPTIONS")
+  const panel = place("/api/users", { live: "/cable" })
+  await tick(panel)
+  newest().onopen()
+  release()
+  await pause()
+  await settle(panel)
+
+  assert.equal(loads(), 1)
+})
+
+test("waits for a write to end, and lets its load show the change", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+
+  button(rows(panel)[1], "Edit").click()
+  await settle(panel)
+  const form = panel.querySelector(".dp-edit form")
+  fill(form, "login", "bobby")
+  const release = hold((call) => call.method === "PATCH")
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel)
+  const before = loads()
+
+  // The server tells of the write before it answers it.
+  newest().say({ id: 2 })
+  await pause()
+  assert.equal(loads(), before, "no load during the write")
+
+  release()
+  await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1, "the load of the write has the change")
+})
+
+test("loads the records after a write that failed, when a change came during it", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+
+  button(rows(panel)[1], "Edit").click()
+  await settle(panel)
+  const form = panel.querySelector(".dp-edit form")
+  fill(form, "login", "")
+  const release = hold((call) => call.method === "PATCH")
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel)
+  const before = loads()
+
+  newest().say({ id: 3 })
+  release()
+  await pause()
+  await pause()
+  await settle(panel)
+  assert.ok(panel.querySelector(".dp-edit form"), "the form stays, with the error")
+  assert.equal(loads(), before + 1)
+})
+
+test("loads nothing when the page removes the panel as the connection opens", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  panel.remove()
+  document.body.append(panel)
+  await settle(panel)
+
+  panel.addEventListener("dp-live", () => panel.remove(), { once: true })
+  const before = loads()
+  newest().onopen()
+  await pause()
+  assert.equal(panel.isConnected, false)
+  assert.equal(loads(), before)
 })
 
 test("closes the connection when the panel leaves the page", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
   const socket = newest()
-  socket.onopen()
+  await open(panel)
 
   panel.remove()
   assert.equal(socket.closed, true)
@@ -164,9 +258,7 @@ test("closes the connection when the panel leaves the page", async () => {
   document.body.append(panel)
   await settle(panel)
   assert.equal(FakeSocket.all.length, 2)
-  newest().onopen()
-  await pause()
-  await settle(panel)
+  await open(panel)
   assert.equal(loads(), before + 1)
 })
 

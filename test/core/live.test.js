@@ -33,8 +33,8 @@ beforeEach(() => {
   globalThis.WebSocket = FakeSocket
   globalThis.EventSource = FakeSocket
   mock.timers.enable({ apis: ["setTimeout"] })
-  // The middle of the random part of a wait: the wait is the plain number.
-  mock.method(Math, "random", () => 0.5)
+  // The top of the random part of a wait: the wait is the plain number.
+  mock.method(Math, "random", () => 1)
 })
 
 afterEach(() => {
@@ -72,7 +72,8 @@ test("reads the `live` option", () => {
 
   // A message that only keeps the connection alive is not a change.
   assert.equal(live.changed({ type: "ping", message: 1 }), false)
-  assert.equal(live.changed({ type: "confirm_subscription" }), false)
+  // A change can come before the subscription is there, so its confirmation counts.
+  assert.equal(live.changed({ type: "confirm_subscription" }), true)
   assert.equal(live.changed({ message: { id: 1 } }), true)
   assert.equal(live.changed("changed"), true)
 })
@@ -134,6 +135,22 @@ test("connects again after a loss, with a longer wait after each failure", () =>
   newest().onclose()
   mock.timers.tick(1000)
   assert.equal(FakeSocket.all.length, 6)
+})
+
+test("waits no longer than half a minute, and a random part less", () => {
+  watch("ws://example.com/cable")
+  for (let i = 0; i < 8; i++) {
+    newest().onerror()
+    mock.timers.tick(30_000)
+  }
+  assert.equal(FakeSocket.all.length, 9, "each wait was 30 seconds at the most")
+
+  Math.random.mock.mockImplementation(() => 0)
+  newest().onerror()
+  mock.timers.tick(22_499)
+  assert.equal(FakeSocket.all.length, 9)
+  mock.timers.tick(1)
+  assert.equal(FakeSocket.all.length, 10)
 })
 
 test("says that messages may be lost when the first connection fails", () => {

@@ -31,8 +31,9 @@
  * @property {(data: *, panel: *) => boolean} changed
  */
 
-// Action Cable, Phoenix and others send these to keep the connection alive.
-const KEEP_ALIVE = ["ping", "pong", "heartbeat", "welcome", "confirm_subscription"]
+// Action Cable, Phoenix and others send these to keep the connection alive. The message that
+// confirms a subscription is not one of them: a change can come before the subscription.
+const KEEP_ALIVE = ["ping", "pong", "heartbeat", "welcome"]
 
 function isNews(data) {
   const type = data && typeof data === "object" ? (data.type ?? data.event) : null
@@ -111,7 +112,10 @@ function open(live, { opened, message, ended }) {
     })
     source.onopen = () => over || opened()
     source.onmessage = hear
-    live.events.forEach((name) => source.addEventListener(name, hear))
+    // `onmessage` hears the events with no name, and those with the name "message".
+    live.events
+      .filter((name) => name !== "message")
+      .forEach((name) => source.addEventListener(name, hear))
     // The browser tries again by itself, but not after every kind of failure. One way to come
     // back is easier to reason about, so close and let the caller connect again.
     source.onerror = () => {
@@ -127,8 +131,13 @@ function open(live, { opened, message, ended }) {
 
   const socket = new globalThis.WebSocket(liveUrl(live), live.protocols)
   socket.onopen = () => {
+    if (over) {
+      return
+    }
+
+    live.subscribe(socket)
+    // The function of the page can close the socket.
     if (!over) {
-      live.subscribe(socket)
       opened()
     }
   }
@@ -183,8 +192,10 @@ export function watchLive(live, handlers) {
           // A server that closes each connection at once must not get a new one each second,
           // so the waits start again only when the connection stays.
           stable = setTimeout(() => (failures = 0), STABLE_MS)
-          handlers.state("open", missed)
+          // The handler can lose the connection, which sets `missed` again.
+          const before = missed
           missed = false
+          handlers.state("open", before)
         },
         message: handlers.message,
         ended: lost,
@@ -209,7 +220,7 @@ export function watchLive(live, handlers) {
       return
     }
     const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures++)
-    timer = setTimeout(connect, wait * (0.8 + Math.random() * 0.4))
+    timer = setTimeout(connect, wait * (0.75 + Math.random() * 0.25))
   }
 
   connect()

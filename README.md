@@ -269,14 +269,17 @@ panel.config = {
 
 `live` takes `url`, `type` (`"websocket"` or `"sse"`), `protocols`, `subscribe` (a message, a
 list of messages, or a function that gets the socket), `events` (the names of the server-sent
-events to hear), `withCredentials` (send cookies to an event stream at another origin) and
+events to hear, beside the events with no name), `withCredentials` (send cookies to an event stream at another origin) and
 `changed` (a function from the message to true or false). Without `changed`, every message
 counts, except those that only keep the connection alive.
 
-- A burst of messages gives one load.
-- When the connection is lost, the header says so, and the panel connects again: after 1 second,
-  then after longer waits, up to 30 seconds. When the connection is back, the panel loads the
-  records, because it can have missed a message.
+- A burst of messages gives one load. A write of the panel loads the records when it ends, so a
+  message about that write gives no second load.
+- The panel loads the records when the connection opens, unless it opened before the first load:
+  a change can come between the two.
+- When the connection is lost, the header says so, and the panel connects again: after about 1
+  second, then after longer waits, up to 30 seconds. When the connection is back, the panel loads
+  the records, because it can have missed a message.
 - The header has a Pause button. The changes that come during a pause, or while the page is
   hidden, show when the updates go on.
 - The browser sends no `headers` with these connections. Use the cookie of the page, or put a
@@ -298,24 +301,24 @@ Set the `--dp-*` custom properties on `data-panel`, or on any element around it.
 ```
 
 The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-muted`,
-`--dp-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`, `--dp-radius`,
-`--dp-font-family` and `--dp-font-size`, and a `-bg` and `-fg` pair for each of `--dp-info`,
-`--dp-success`, `--dp-warning` and `--dp-error`.
+`--dp-border`, `--dp-control-border`, `--dp-surface`, `--dp-stripe`, `--dp-hover`, `--dp-danger`,
+`--dp-radius`, `--dp-font-family` and `--dp-font-size`, and a `-bg` and `-fg` pair for each of
+`--dp-info`, `--dp-success`, `--dp-warning` and `--dp-error`.
 
 ### Element
 
-| Member                | Purpose                                                         |
-| --------------------- | --------------------------------------------------------------- |
-| `src`, `singular`     | Attributes and properties.                                      |
-| `config`              | A JSON attribute, or a property.                                |
-| `refresh()`           | Load the records again.                                         |
-| `records`, `selected` | The records on screen, and those that the user selected.        |
-| `resource`            | The normalized options, with what the API said.                 |
-| `dp-load` event       | After each good load: `{ records, page }`.                      |
-| `dp-change` event     | After a write: `{ action, record }`, and `records` for a batch. |
-| `dp-error` event      | After a failed load: `{ error }`.                               |
-| `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                 |
-| `dp-live` event       | With `live`: the connection is `open` or `lost`: `{ state }`.   |
+| Member                | Purpose                                                                                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src`, `singular`     | Attributes and properties.                                                                                                                                      |
+| `config`              | A JSON attribute, or a property.                                                                                                                                |
+| `refresh()`           | Load the records again.                                                                                                                                         |
+| `records`, `selected` | The records on screen, and those that the user selected.                                                                                                        |
+| `resource`            | The normalized options, with what the API said.                                                                                                                 |
+| `dp-load` event       | After each good load: `{ records, page }`.                                                                                                                      |
+| `dp-change` event     | After a write: `{ action, record }`. An action on several records gives one event, with `records`. A delete of several records gives one event for each record. |
+| `dp-error` event      | After a failed load: `{ error }`.                                                                                                                               |
+| `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                                                                                                                 |
+| `dp-live` event       | With `live`: the connection is `open` or `lost`: `{ state }`.                                                                                                   |
 
 ## Browsers
 

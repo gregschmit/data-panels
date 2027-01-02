@@ -560,7 +560,7 @@ test("asks in a dialog of its own before it deletes a record", async () => {
   // The Escape key closes the dialog, which is a "no" too.
   remove.click()
   await settle(panel)
-  question().dispatchEvent(new Event("close"))
+  question().close()
   await settle(panel)
   assert.ok(!question())
   assert.equal(writes(), 0)
