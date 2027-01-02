@@ -79,6 +79,12 @@ export default {
   // The editor of rich text.
   "Preview": "Vista previa",
 
+  // The detail view of a record.
+  "Details": "Detalles",
+  "Meta": "Meta",
+  "Section": "Sección",
+  "Empty": "Vacío",
+
   // What the panel says of its state.
   "Loading": "Cargando",
   "Loading…": "Cargando…",

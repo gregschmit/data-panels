@@ -83,6 +83,12 @@ export default {
   // The editor of rich text.
   "Preview": "Aperçu",
 
+  // The detail view of a record.
+  "Details": "Détails",
+  "Meta": "Méta",
+  "Section": "Section",
+  "Empty": "Vide",
+
   // What the panel says of its state.
   "Loading": "Chargement",
   "Loading…": "Chargement…",

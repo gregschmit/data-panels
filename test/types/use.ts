@@ -239,3 +239,18 @@ const parsers: Config[] = [
 const noParser: Config = { markdown: (text: string) => text.length }
 const content: DocumentFragment = cleanHtml("<h1>Title</h1>")
 void [rich, wrong, two, parsers, noParser, content]
+
+// The detail view of a record: its sections, its side panel, its tabs and its dialog.
+const views: Config[] = [
+  { showFields: ["login", { Account: ["age", "balance"] }], showSide: ["created_at"] },
+  { showSide: [{ Dates: ["created_at"] }], showTabs: ["emails"] },
+  { showModal: true, showTitle: "name" },
+  { showModal: { width: "60em" }, showTitle: (record) => String(record.name) },
+]
+// @ts-expect-error  The width of the dialog is a length of CSS.
+const wide: Config = { showModal: { width: 600 } }
+// @ts-expect-error  A tab is the name of a field.
+const tabbed: Config = { showTabs: [{ Mail: ["emails"] }] }
+// @ts-expect-error  The title of a record is a text.
+const titled: Config = { showTitle: (record) => record.id > 0 }
+void [views, wide, tabbed, titled]

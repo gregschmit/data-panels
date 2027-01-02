@@ -314,20 +314,141 @@ const CSS = `
     font-size: 1.1em;
     font-weight: 600;
   }
-  data-panel .dp-view dl {
-    display: grid;
-    grid-template-columns: minmax(7em, max-content) 1fr;
-    gap: 0.35em 1em;
-    margin: 0;
+
+  /* The detail view of a record: boxes of values, a side panel beside them, and tabs. Its
+     width, not the width of the page, says where the side panel goes. */
+  data-panel .dp-detail {
+    container: dp-detail / inline-size;
   }
-  data-panel .dp-view dt {
-    color: var(--_dp-muted);
+  data-panel .dp-detail-body,
+  data-panel .dp-detail-main,
+  data-panel .dp-detail-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 0.9em;
+  }
+  @container dp-detail (min-width: 56em) {
+    data-panel .dp-detail-sided {
+      grid-template-columns: minmax(0, 1fr) clamp(17em, 28%, 26em);
+    }
+  }
+  data-panel .dp-section {
+    min-width: 0;
+    background-color: var(--_dp-bg);
+    border: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-section-title {
+    padding: 0.55em 1em;
+    background-color: var(--_dp-stripe);
+    border-bottom: 1px solid var(--_dp-border);
+    border-radius: var(--_dp-radius) var(--_dp-radius) 0 0;
     font-weight: 600;
   }
-  data-panel .dp-view dd {
+  data-panel .dp-section > .dp-nested {
+    margin: 0;
+    padding: 0.8em 1em;
+  }
+  /* Each value has a row, with a line between two rows. */
+  data-panel .dp-detail dl {
+    display: grid;
+    grid-template-columns: minmax(8em, 15em) minmax(0, 1fr);
+    margin: 0;
+    padding: 0.15em 1em;
+  }
+  data-panel .dp-detail-side dl {
+    grid-template-columns: minmax(6em, 42%) minmax(0, 1fr);
+  }
+  data-panel .dp-detail dt,
+  data-panel .dp-detail dd {
     margin: 0;
     min-width: 0;
+    padding-block: 0.65em;
+    border-bottom: 1px solid color-mix(in srgb, var(--_dp-border) 55%, var(--_dp-bg));
     overflow-wrap: anywhere;
+  }
+  data-panel .dp-detail dt:last-of-type,
+  data-panel .dp-detail dd:last-of-type {
+    border-bottom: 0;
+  }
+  data-panel .dp-detail dt {
+    padding-inline-end: 1em;
+    color: var(--_dp-muted);
+    font-size: 0.85em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    /* In line with the first line of the value, which has larger letters. */
+    line-height: 1.65;
+    text-transform: uppercase;
+  }
+  /* The word in the place of a value that is not there. */
+  data-panel .dp-blank {
+    color: var(--_dp-muted);
+    font-size: 0.8em;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  /* In a narrow view, a label is above its value. */
+  @container dp-detail (max-width: 30em) {
+    data-panel .dp-detail dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    data-panel .dp-detail dt {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    data-panel .dp-detail dd {
+      padding-top: 0.1em;
+    }
+  }
+
+  /* The tabs of a detail view. A narrow view has a list in their place. */
+  data-panel .dp-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em;
+    margin-bottom: 0.9em;
+    border-bottom: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-tab {
+    margin: 0 0 -1px;
+    padding: 0.5em 0.9em;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--_dp-radius) var(--_dp-radius) 0 0;
+    color: var(--_dp-muted);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+  }
+  data-panel .dp-tab:hover {
+    color: var(--_dp-accent);
+  }
+  data-panel .dp-tab[aria-selected="true"] {
+    background-color: var(--_dp-bg);
+    border-color: var(--_dp-border);
+    border-bottom-color: var(--_dp-bg);
+    color: var(--_dp-fg);
+  }
+  data-panel .dp-tab:focus-visible {
+    outline-offset: -2px;
+  }
+  data-panel .dp-tabs-select {
+    display: none;
+    width: 100%;
+    margin-bottom: 0.9em;
+  }
+  @container dp-detail (max-width: 34em) {
+    data-panel .dp-tabs {
+      display: none;
+    }
+    data-panel .dp-tabs-select {
+      display: block;
+    }
+  }
+  data-panel .dp-tabpanel > .dp-nested {
+    margin-top: 0;
   }
   /* The pencil of a value is large enough to press, but must not make its line taller. */
   data-panel .dp-view dd > .dp-btn.dp-icon-only,
@@ -1222,6 +1343,40 @@ const CSS = `
   data-panel .dp-inline-dialog {
     width: min(26em, 94vw);
   }
+  /* The dialog of one record (see the \`showModal\` option). */
+  data-panel .dp-record {
+    width: min(var(--dp-show-width, 76em), 96vw);
+    max-width: none;
+    max-height: 92vh;
+    padding: 0;
+  }
+  data-panel .dp-record > .dp-view {
+    box-sizing: border-box;
+    min-height: 100%;
+    padding: 0 1.1em 1.1em;
+    border: 0;
+  }
+  /* The title and the buttons stay in sight when the record scrolls. */
+  data-panel .dp-record > .dp-view > .dp-view-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    align-items: center;
+    margin: 0 -1.1em 1em;
+    padding: 0.7em 1.1em;
+    background-color: var(--_dp-surface);
+    border-bottom: 1px solid var(--_dp-border);
+  }
+  data-panel .dp-record .dp-view-head > .dp-view-title {
+    font-size: 1.3em;
+  }
+  data-panel .dp-record-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.3em 0.6em;
+  }
   /* An editor of rich text needs the room of a page of text. */
   data-panel .dp-inline-dialog:has(.dp-editor) {
     width: min(46em, 94vw);
@@ -1554,13 +1709,6 @@ const CSS = `
     }
     :scope th.dp-actions-head > .dp-btn:not([aria-pressed="true"]) {
       background-color: var(--_dp-surface);
-    }
-    :scope .dp-view dl {
-      grid-template-columns: 1fr;
-      gap: 0.1em;
-    }
-    :scope .dp-view dd {
-      margin-bottom: 0.5em;
     }
     :scope .dp-footer {
       justify-content: center;

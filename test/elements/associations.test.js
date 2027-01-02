@@ -238,7 +238,9 @@ test("shows the records of a has-many association in a nested panel", async () =
   )
 
   const nested = view.querySelector(".dp-nested > data-panel")
-  assert.equal(text(nested.querySelector(".dp-title")), "Emails")
+  // The box of the panel has the title.
+  assert.equal(text(nested.closest(".dp-section").querySelector(".dp-section-title")), "Emails")
+  assert.equal(text(nested.querySelector(".dp-title")), "")
   assert.equal(sent(), "GET /api/emails?user_id=2")
   assert.equal(count(nested), "2 of 2 total")
   assert.equal(rows(panel).length, 10, "the rows of the nested panel are its own")
@@ -280,7 +282,7 @@ test("shows a nested resource in a nested panel", async () => {
   const nested = panel.querySelector(".dp-nested > data-panel")
   assert.equal(sent(-2), "OPTIONS /api/users/3/emails")
   assert.equal(sent(-1), "GET /api/users/3/emails")
-  assert.equal(text(nested.querySelector(".dp-title")), "Addresses")
+  assert.equal(text(nested.closest(".dp-section").querySelector(".dp-section-title")), "Addresses")
   assert.deepEqual(
     rows(nested).map((row) => cells(row)[0]),
     ["carol3@example.com", "carol3@work.example"],

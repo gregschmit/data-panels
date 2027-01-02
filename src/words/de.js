@@ -85,6 +85,12 @@ export default {
   // The editor of rich text.
   "Preview": "Vorschau",
 
+  // The detail view of a record.
+  "Details": "Details",
+  "Meta": "Meta",
+  "Section": "Abschnitt",
+  "Empty": "Leer",
+
   // What the panel says of its state.
   "Loading": "Lädt",
   "Loading…": "Lädt…",

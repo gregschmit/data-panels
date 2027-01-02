@@ -76,6 +76,12 @@ export default {
   // The editor of rich text.
   "Preview": "プレビュー",
 
+  // The detail view of a record.
+  "Details": "詳細",
+  "Meta": "メタ",
+  "Section": "セクション",
+  "Empty": "空",
+
   // What the panel says of its state.
   "Loading": "読み込み中",
   "Loading…": "読み込み中…",

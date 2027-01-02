@@ -96,6 +96,12 @@ export default {
   // The editor of rich text.
   "Preview": "معاينة",
 
+  // The detail view of a record.
+  "Details": "التفاصيل",
+  "Meta": "بيانات وصفية",
+  "Section": "القسم",
+  "Empty": "فارغ",
+
   // What the panel says of its state. A number after the words needs no form of the noun.
   "Loading": "جارٍ التحميل",
   "Loading…": "جارٍ التحميل…",

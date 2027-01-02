@@ -41,6 +41,7 @@ import { encodeUploads } from "../core/upload.js"
 import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase, phraseCount } from "../core/words.js"
+import { renderDetail } from "./detail.js"
 import { icon } from "./icons.js"
 import {
   context,
@@ -620,6 +621,15 @@ export class DataPanel extends LitElement {
     this._view = null
     /** @type {Map<*, View>} By row key. */
     this._rowViews = new Map()
+    /** @type {*} The key of the record in the show dialog (see `showModal`). Undefined: the
+     * dialog is not open. */
+    this._opened = undefined
+    /** @type {string|null} The record that the address of the page names, until the list is
+     * there. */
+    this._wantRecord = null
+    /** @type {Map<*, {active: string|null, seen: Set<string>}>} The tabs of each detail view,
+     * by row key: the one that shows, and those that the user opened. */
+    this._tabs = new Map()
     this._paused = false
     /** @type {{field: Field, inputId: string, config: import("../core/resource.js").Config}|null}
      * The form of a new associated record, over the page. */
@@ -923,6 +933,9 @@ export class DataPanel extends LitElement {
     this._alert = null
     this._view = null
     this._rowViews = new Map()
+    this._opened = undefined
+    this._wantRecord = null
+    this._tabs = new Map()
     this._selected = new Set()
     this._search = ""
     this._filters = {}
@@ -1283,6 +1296,7 @@ export class DataPanel extends LitElement {
       this._shownKey = this._scopeKey(/** @type {Resource} */ (this._resource), state)
     }
 
+    this._openWanted()
     this._reloadFull()
     this._saveUrl()
     this._loadSummary()
@@ -1569,6 +1583,7 @@ export class DataPanel extends LitElement {
     const state = /** @type {Required<import("../core/urlstate.js").UrlState>} */ (
       readUrlState(location.search, prefix)
     )
+    this._wantRecord = state.show
     // With no schema, the first record can make a field known (see `_sample`).
     const waits = !this._described()
     if (state.sort !== null) {
@@ -1675,8 +1690,13 @@ export class DataPanel extends LitElement {
         return [name, filterToUrl(field, raw)]
       })
     const firstPage = config.pagination.initialPage || 1
+    // The record of the show dialog, when it has a key that a link can name.
+    const opened = this._opened === undefined ? null : this._recordOf(this._opened)
+    const pk = /** @type {Resource} */ (this._resource).pkField
+    const show = opened ? opened[pk] : this._opened
     // A list with cursors has no page that an address can name.
     const search = writeUrlState(location.search, prefix, {
+      show: isBlank(show) || (opened && !this._reachable(opened)) ? null : String(show),
       page:
         this._page &&
         this._page.page !== firstPage &&
@@ -2161,16 +2181,27 @@ export class DataPanel extends LitElement {
         kept.add(key)
       }
     })
-    const gone = [...this._rowViews.keys()].filter((key) => !kept.has(key))
+    // The record of the show dialog stays when the list has it no more: the dialog asks for
+    // it. A record with no key cannot be asked for.
+    const opened = this._opened
+    const was = before.find((record, i) => this._keyOf(record, i) === opened)
+    const pk = /** @type {Resource} */ (this._resource).pkField
+    const pinned = opened !== undefined && !(was && isBlank(was[pk]))
+    const stays = (/** @type {*} */ key) => kept.has(key) || (pinned && key === opened)
+    const gone = [...this._rowViews.keys()].filter((key) => !stays(key))
     if (gone.length) {
       gone.forEach((key) => this._dropPickers(key))
       gone.forEach((key) => this._full.delete(key))
-      this._rowViews = new Map([...this._rowViews].filter(([key]) => kept.has(key)))
+      gone.forEach((key) => this._tabs.delete(key))
+      this._rowViews = new Map([...this._rowViews].filter(([key]) => stays(key)))
+      if (gone.includes(opened)) {
+        this._opened = undefined
+      }
     }
     if ([...this._selected].some((key) => !kept.has(key))) {
       this._selected = new Set([...this._selected].filter((key) => kept.has(key)))
     }
-    if (this._inline && this._inline.key !== PANEL && !kept.has(this._inline.key)) {
+    if (this._inline && this._inline.key !== PANEL && !stays(this._inline.key)) {
       this._dropInlinePickers(this._inline.key)
       this._inline = null
       this._inlineDirty = false
@@ -2178,7 +2209,7 @@ export class DataPanel extends LitElement {
     // A list that changes for days must not keep a number for each record that it had.
     const shown = new Set(records.map((record, i) => this._keyOf(record, i)))
     for (const key of [...this._rowIds.keys()]) {
-      if (!shown.has(key)) {
+      if (!shown.has(key) && key !== this._opened) {
         this._rowIds.delete(key)
       }
     }
@@ -2537,6 +2568,13 @@ export class DataPanel extends LitElement {
       return
     }
 
+    // The tabs of a detail view go with it.
+    if (view?.kind !== "show") {
+      this._tabs.delete(key)
+    }
+    if (!view && this._opened === key) {
+      this._opened = undefined
+    }
     const views = new Map(this._rowViews)
     if (view) {
       views.set(key, view)
@@ -2555,16 +2593,23 @@ export class DataPanel extends LitElement {
 
   /**
    * With `fetchRecord`, the list has only some fields of a record. Ask for the record itself.
+   * The record of the show dialog can also be on another page of the list, or in none.
    *
    * @param {*} key  The key of the row.
    * @param {boolean} [quiet]  Keep the record that is there until the new one comes.
    */
   async _loadFull(key, quiet = false) {
     const resource = /** @type {Resource} */ (this._resource)
-    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
-    if (!resource.fetchRecord || this._isSingular || !listed || !this._reachable(listed)) {
+    const pk = resource.pkField
+    const found = this.records.find((record, i) => this._keyOf(record, i) === key)
+    const needs = found ? resource.fetchRecord && this._reachable(found) : this._opened === key
+    if (this._isSingular || !needs) {
+      // The list has all of the record now: the one that the dialog asked for is old.
+      this._full.delete(key)
       return
     }
+
+    const listed = found ?? { [pk]: key }
 
     const old = quiet ? this._full.get(key)?.record : null
     /** @type {{record: *, error: string|null, pending: boolean, again: boolean}} */
@@ -2583,7 +2628,6 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const pk = resource.pkField
     const record = result.ok && isObject(result.data) ? result.data : null
     // A record with another key is another record. A write would go to its URL.
     const same = record && (isBlank(record[pk]) || String(record[pk]) === String(listed[pk]))
@@ -2641,6 +2685,11 @@ export class DataPanel extends LitElement {
         this._loadFull(key, true)
       }
     }
+    // The list can have the record of the show dialog no more: the dialog then asks for it.
+    const opened = this._opened
+    if (opened !== undefined && only === undefined && !this._full.has(opened)) {
+      this._loadFull(opened)
+    }
   }
 
   /**
@@ -2666,7 +2715,22 @@ export class DataPanel extends LitElement {
     }
 
     const inside = this.contains(focused(this))
+    // The form of the show dialog gives its place back to the record.
+    if (this._opened === key && view.kind === "edit") {
+      this._setView(key, { kind: "show" })
+      await this.updateComplete
+      if (inside && !this.contains(focused(this))) {
+        const dialog = find(this, ":scope > dialog.dp-record")
+        ;(find(dialog, '[data-action="edit"]') || find(dialog, '[data-action="close"]'))?.focus()
+      }
+      return
+    }
+
+    const opened = this._opened === key
     this._setView(key, null)
+    if (opened) {
+      this._saveUrl()
+    }
     await this.updateComplete
     if (inside && !this.contains(focused(this))) {
       this._focusAction(
@@ -2674,6 +2738,95 @@ export class DataPanel extends LitElement {
         view.kind === "nested" ? this._nestedAction(/** @type {string} */ (view.field)) : view.kind,
       )
     }
+  }
+
+  /**
+   * Show a record in the dialog (see `showModal`). The dialog has one record at a time.
+   *
+   * @param {*} key  The key of the row. The record can be on another page of the list.
+   */
+  _openRecord(key) {
+    const old = this._opened
+    if (old !== undefined && old !== key) {
+      this._setView(old, null)
+    }
+    this._opened = key
+    this._setView(key, { kind: "show" })
+    this._saveUrl()
+  }
+
+  // Close the show dialog, also when it has a form.
+  async _closeRecord() {
+    const key = this._opened
+    if (key === undefined) {
+      return
+    }
+
+    // The dialog has the focus, or the browser took it away when the dialog closed.
+    this._setView(key, null)
+    this._saveUrl()
+    await this.updateComplete
+    if (!this.contains(focused(this))) {
+      this._focusAction(key, "show")
+    }
+  }
+
+  // Open the record that the address of the page names. The list is there, so its records
+  // tell what a key looks like.
+  _openWanted() {
+    const want = this._wantRecord
+    this._wantRecord = null
+    const resource = /** @type {Resource} */ (this._resource)
+    if (want === null || !resource.showModal || !resource.can.show || this._isSingular) {
+      return
+    }
+
+    const pk = resource.pkField
+    const listed = this.records.find((record) => String(record[pk]) === want)
+    if (listed) {
+      if (recordPermits(resource, listed, "show")) {
+        this._openRecord(listed[pk])
+      }
+      return
+    }
+
+    // A record of another page gets the key that the list would give it.
+    const sample = this.records.find((record) => !isBlank(record[pk]))?.[pk]
+    const numeric =
+      sample === undefined
+        ? ["integer", "number"].includes(resource.fields[pk]?.type)
+        : typeof sample === "number"
+    this._openRecord(numeric && String(Number(want)) === want ? Number(want) : want)
+  }
+
+  /**
+   * @param {*} key  The key of a row, or of the record of the show dialog.
+   * @returns {Record<string, *>|null}  The record, as the list or the dialog has it.
+   */
+  _recordOf(key) {
+    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
+
+    return listed ?? this._full.get(key)?.record ?? null
+  }
+
+  /**
+   * @param {*} key  The key of the row, or `PANEL`.
+   * @returns {{active: string|null, seen: Set<string>}}  The tabs of the detail view.
+   */
+  _tabOf(key) {
+    return this._tabs.get(key) ?? { active: null, seen: new Set() }
+  }
+
+  /**
+   * Show a tab of a detail view.
+   *
+   * @param {*} key  The key of the row, or `PANEL`.
+   * @param {string|null} name  The field of the tab, or null for the tab of the values.
+   */
+  _showTab(key, name) {
+    const { seen } = this._tabOf(key)
+    this._tabs.set(key, { active: name, seen: name === null ? seen : new Set([...seen, name]) })
+    this.requestUpdate()
   }
 
   // The form of a panel that shows only that form is never closed.
@@ -2720,14 +2873,16 @@ export class DataPanel extends LitElement {
    * @param {Inline} inline
    */
   _focusValue({ key, field, place }) {
-    const view =
-      key === PANEL
-        ? find(this, ":scope > .dp-body > .dp-view.dp-show")
+    const below = () =>
+      key === this._opened
+        ? find(this, ":scope > dialog.dp-record > .dp-view.dp-show")
         : find(this._rowOf(key)?.nextElementSibling, ":scope > td > .dp-view.dp-show")
+    const view = key === PANEL ? find(this, ":scope > .dp-body > .dp-view.dp-show") : below()
     const holders =
       place === "cell"
         ? findAll(this._rowOf(key), ":scope > td[data-inline]")
-        : findAll(view, ":scope > dl > dd[data-inline]")
+        : // Not the values of a panel in this one.
+          findAll(view, "dd[data-inline]").filter((item) => item.closest("data-panel") === this)
     const holder = holders.find((item) => item.dataset.inline === field)
     // Not any button: the value of an association can be a link that opens a panel.
     ;(
@@ -3647,8 +3802,11 @@ export class DataPanel extends LitElement {
       isBlank(record[pk])
         ? JSON.stringify(item) === JSON.stringify(record)
         : item[pk] === record[pk]
+    // The record of the show dialog can be on another page of the list.
+    const away = this._opened === undefined ? null : this._recordOf(this._opened)
+    const known = away ? [...this.records, away] : this.records
     const now = records.map((record) =>
-      this._isSingular ? this.records[0] : this.records.find(same(record)),
+      this._isSingular ? this.records[0] : known.find(same(record)),
     )
 
     return now.every(Boolean) ? /** @type {Record<string, *>[]} */ (now) : null
@@ -5153,7 +5311,7 @@ export class DataPanel extends LitElement {
     const question = this._question
 
     return html`
-      ${this._renderInlineDialog()}
+      ${this._renderRecordDialog()} ${this._renderInlineDialog()}
       ${
         dialog
           ? html`<dialog
@@ -5391,7 +5549,8 @@ export class DataPanel extends LitElement {
               label: this._t("Show"),
               icon: "eye",
               action: "show",
-              onClick: () => this._toggleView(key, "show"),
+              onClick: () =>
+                resource.showModal ? this._openRecord(key) : this._toggleView(key, "show"),
             })
           : nothing
       }
@@ -6148,37 +6307,7 @@ export class DataPanel extends LitElement {
    * @param {*} key  The key of the row, or `PANEL`.
    */
   _renderDetail(resource, record, key) {
-    const fields = resource.showFields.map((name) => resource.fields[name])
-    const names = this._inlineNames(resource)
-    const can =
-      names.size > 0 && this._reachable(record) && recordPermits(resource, record, "update")
-
-    return html`<dl>
-        ${fields
-          // A field with a nested panel shows its records there.
-          .filter((field) => !field.association?.panel)
-          .map((field) => {
-            const editable = can && names.has(field.name)
-            const part = this._inlinePart(resource, field, record, key, "detail", editable)
-
-            return html`<dt>${field.label}</dt>
-              <dd
-                class=${part.classes ?? nothing}
-                data-inline=${part.name ?? nothing}
-                tabindex=${part.tabindex ?? nothing}
-                @pointerdown=${part.press}
-                @click=${part.click}
-                @keydown=${part.keydown}
-              >
-                ${part.content}
-              </dd>`
-          })}
-      </dl>
-      ${fields
-        .filter((field) => field.association?.panel)
-        .map((field) =>
-          this._renderNested(resource, field, nestedConfig(resource, field, record)),
-        )}`
+    return renderDetail(this, resource, record, key)
   }
 
   /**
@@ -6856,7 +6985,7 @@ export class DataPanel extends LitElement {
         <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
       </tr>
       ${
-        view
+        view && key !== this._opened
           ? html`<tr class="dp-view-row">
               <td colspan=${colspan}>
                 <div class="dp-view dp-${view.kind}">
@@ -6879,31 +7008,115 @@ export class DataPanel extends LitElement {
       return this._renderNestedView(resource, record, key, view)
     }
 
-    const title = this._t(view.kind === "show" ? "Show {record}" : "Edit {record}", {
-      record: resource.recordTitle,
-    })
-    const head = this._renderViewHead(key, title)
+    const title = this._viewTitle(resource, this._full.get(key)?.record ?? record, view)
+
+    return html`${this._renderViewHead(key, title)}
+    ${this._renderRecordView(resource, record, key, view)}`
+  }
+
+  /**
+   * @param {Resource} resource
+   * @param {Record<string, *>|null|undefined} record
+   * @param {View} view
+   * @returns {string}  The title of the detail view, or of the form, of a record.
+   */
+  _viewTitle(resource, record, view) {
+    const { showTitle } = resource
+    const given =
+      view.kind !== "show" || !record || !showTitle
+        ? null
+        : typeof showTitle === "function"
+          ? showTitle(record)
+          : record[showTitle]
+
+    return isBlank(given)
+      ? this._t(view.kind === "show" ? "Show {record}" : "Edit {record}", {
+          record: resource.recordTitle,
+        })
+      : String(given)
+  }
+
+  /**
+   * The detail view or the form of a record, with no heading.
+   *
+   * @param {Resource} resource
+   * @param {Record<string, *>|null|undefined} record  The record as the list has it. The
+   *   record of the show dialog can be in no page of the list.
+   * @param {*} key  The key of the row.
+   * @param {View} view
+   */
+  _renderRecordView(resource, record, key, view) {
     const full = this._full.get(key)
-    if (full && !full.record) {
-      return full.error
-        ? html`${head}
-            <div class="dp-alert dp-alert-error" role="alert">
-              <span>${full.error}</span>
-              <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
-                ${this._t("Try again")}
-              </button>
-            </div>`
-        : html`${head}
-            <div class="dp-loading" role="status">${this._spinner()}</div>`
+    if (full?.error && !full.record) {
+      return html`<div class="dp-alert dp-alert-error" role="alert">
+        <span>${full.error}</span>
+        <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
+          ${this._t("Try again")}
+        </button>
+      </div>`
     }
 
     const whole = full ? full.record : record
-    return html`${head}
-    ${
-      view.kind === "show"
-        ? this._renderDetail(resource, whole, key)
-        : this._renderForm(resource, whole, key)
-    }`
+    if (!whole) {
+      return html`<div class="dp-loading" role="status">${this._spinner()}</div>`
+    }
+
+    return view.kind === "show"
+      ? this._renderDetail(resource, whole, key)
+      : this._renderForm(resource, whole, key)
+  }
+
+  // The record of the show dialog, in a dialog over the page (see `showModal`).
+  _renderRecordDialog() {
+    const key = this._opened
+    const resource = /** @type {Resource} */ (this._resource)
+    const view = key === undefined ? null : this._rowViews.get(key)
+    if (!view || !resource.showModal) {
+      return nothing
+    }
+
+    const { width } = resource.showModal
+    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
+    const record = this._full.get(key)?.record ?? listed
+    const editing = view.kind === "edit"
+    const title = this._viewTitle(resource, record, view)
+    const onCancel = (/** @type {Event} */ event) => {
+      // The Escape key closes the form, then the dialog.
+      if (editing) {
+        event.preventDefault()
+        this._cancelForm(key)
+      }
+    }
+
+    return html`<dialog
+      class="dp-dialog dp-record"
+      aria-label=${title}
+      style=${width ? styleMap({ "--dp-show-width": width }) : nothing}
+      @cancel=${onCancel}
+      @close=${(/** @type {Event} */ event) =>
+        /** @type {HTMLDialogElement} */ (event.target).open || this._closeRecord()}
+    >
+      <div class="dp-view dp-${view.kind}">
+        <div class="dp-view-head">
+          <span class="dp-view-title">${title}</span>
+          <span class="dp-record-actions">
+            ${
+              !editing && record
+                ? this._renderRecordActions(resource, record, key, { show: false })
+                : nothing
+            }
+            ${this._button({
+              label: this._t("Close"),
+              icon: "close",
+              iconOnly: true,
+              action: "close",
+              onClick: () => this._closeRecord(),
+            })}
+          </span>
+        </div>
+        ${this._renderRecordView(resource, listed, key, view)}
+      </div>
+    </dialog>`
   }
 
   /**

@@ -421,6 +421,13 @@ export const DEFAULTS = {
    */
   showTabs: null,
   /**
+   * The title of the detail view of a record: the name of a field, or a function of the
+   * record. Default: "Show" and `recordTitle`.
+   *
+   * @type {string|((record: Record<string, *>) => string)|null}
+   */
+  showTitle: null,
+  /**
    * Show a record in a large dialog, one record at a time, in place of the view below its
    * row. With `urlState`, the address of the page keeps the record, so that a link opens it.
    * True, or `{ width }`: the greatest width of the dialog, as a length of CSS.

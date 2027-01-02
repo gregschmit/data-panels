@@ -232,6 +232,13 @@ export function renderValue(panel, resource, field, record, detail = false) {
   if (field.type === "boolean" && !field.options) {
     return renderBoolean(field, value, resource.words, panel._labelText(field))
   }
+  // A detail view says that a value is not there: an empty place can also be a value that
+  // the page failed to show. A choice can have a label for no value.
+  const blank = () => html`<span class="dp-blank">${panel._t("Empty")}</span>`
+  const none = isBlank(value) || (Array.isArray(value) && !value.length)
+  if (detail && none && !field.options) {
+    return blank()
+  }
   if (Array.isArray(value) && !field.options && (field.type === "array" || field.association)) {
     return renderList(panel, field, value, record, detail)
   }
@@ -265,7 +272,9 @@ export function renderValue(panel, resource, field, record, detail = false) {
     </div>`
   }
 
-  return formatValue(field, value, resource)
+  const text = formatValue(field, value, resource)
+
+  return detail && text === "" ? blank() : text
 }
 
 // The form finds its inputs by these, so the configuration cannot change them.

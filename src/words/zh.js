@@ -77,6 +77,12 @@ export default {
   // The editor of rich text.
   "Preview": "预览",
 
+  // The detail view of a record.
+  "Details": "详情",
+  "Meta": "元数据",
+  "Section": "部分",
+  "Empty": "空",
+
   // What the panel says of its state.
   "Loading": "加载中",
   "Loading…": "加载中…",

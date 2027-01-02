@@ -1,0 +1,567 @@
+import assert from "node:assert/strict"
+import { afterEach, test } from "node:test"
+
+import {
+  button,
+  change,
+  click,
+  createMockApi,
+  fill,
+  hold,
+  mock,
+  mount,
+  rows,
+  sent,
+  settle,
+  submit,
+  text,
+  tick,
+} from "../support/panel.js"
+
+// A node in an `assert.equal` that fails takes a minute to print.
+const none = (node, message = undefined) => assert.ok(node === null, message)
+const all = (root, selector) => [...root.querySelectorAll(selector)]
+const texts = (root, selector) => all(root, selector).map(text)
+// The addresses that the panel asked for, with no query.
+const gets = () =>
+  mock.calls.filter((call) => call.method === "GET").map((call) => call.path.split("?")[0])
+const writes = () =>
+  mock.calls
+    .filter((call) => !["GET", "OPTIONS"].includes(call.method))
+    .map((call) => `${call.method} ${call.path}`)
+
+// The view of a record below its row, and the dialog of a record.
+const below = (panel) => panel.querySelector(".dp-view-row .dp-show")
+const dialog = (panel) => panel.querySelector(":scope > dialog.dp-record")
+// The value of a field in a detail view, by the label of the field.
+function valueOf(view, label) {
+  const term = all(view, "dt").find((item) => text(item) === label)
+  if (!term) {
+    return null
+  }
+
+  // The pencil of a value has words that are not the value.
+  const value = term.nextElementSibling.cloneNode(true)
+  value.querySelectorAll("button").forEach((item) => item.remove())
+
+  return text(value)
+}
+
+const EMAILS = { emails: { association: { src: "/api/emails", foreignKey: "user_id" } } }
+const named = (panel) => (panel.id = "users")
+
+afterEach(() => history.replaceState(null, "", "/"))
+
+test("shows the values of a record in sections, with a side panel", async () => {
+  const panel = await mount("/api/users", {
+    showFields: ["login", "name", { Account: ["age", "balance"] }],
+    showSide: ["id", "created_at"],
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  const view = below(panel)
+  const main = all(view, ".dp-detail-main > .dp-section")
+  assert.equal(main.length, 2)
+  none(main[0].querySelector(".dp-section-title"), "the first fields have no title")
+  assert.deepEqual(texts(main[0], "dt"), ["Login", "Name"])
+  assert.equal(text(main[1].querySelector(".dp-section-title")), "Account")
+  assert.deepEqual(texts(main[1], "dt"), ["Age", "Balance"])
+  // A section with a title is a group that has the title as its name.
+  assert.equal(main[1].getAttribute("role"), "group")
+  assert.equal(
+    main[1].getAttribute("aria-labelledby"),
+    main[1].querySelector(".dp-section-title").id,
+  )
+  assert.equal(main[0].hasAttribute("role"), false)
+
+  const side = all(view, ".dp-detail-side > .dp-section")
+  assert.equal(side.length, 1)
+  assert.equal(text(side[0].querySelector(".dp-section-title")), "Meta")
+  assert.deepEqual(texts(side[0], "dt"), ["ID", "Created At"])
+  assert.ok(view.querySelector(".dp-detail-body").classList.contains("dp-detail-sided"))
+  none(view.querySelector("[role=tablist]"), "no tabs with no field that has one")
+})
+
+test("has one section, and no side panel, with no such options", async () => {
+  const panel = await mount("/api/users")
+
+  await click(panel, rows(panel)[1], "Show")
+  const view = below(panel)
+  assert.equal(all(view, ".dp-section").length, 1)
+  none(view.querySelector(".dp-detail-side"))
+  assert.equal(view.querySelector(".dp-detail-body").classList.contains("dp-detail-sided"), false)
+  assert.equal(valueOf(view, "Login"), "bob2")
+})
+
+test("says in the detail view that a value is not there", async () => {
+  const panel = await mount("/api/users", { listFields: ["login", "manager", "status"] })
+
+  await click(panel, rows(panel)[0], "Show")
+  const view = below(panel)
+  assert.equal(valueOf(view, "Manager"), "Empty")
+  assert.ok(
+    all(view, "dt")
+      .find((item) => text(item) === "Manager")
+      .nextElementSibling.querySelector(".dp-blank"),
+  )
+  // The first user has no status. That choice has a label.
+  assert.equal(valueOf(view, "Status"), "Unknown")
+  // A box that is not checked is a value.
+  assert.equal(valueOf(view, "Is Admin"), "")
+  // The table has an empty cell.
+  assert.equal(text(rows(panel)[0].querySelectorAll("td")[1]), "")
+  none(rows(panel)[0].querySelector(".dp-blank"))
+})
+
+test("gives the panel of a field a section with its title", async () => {
+  const panel = await mount("/api/users", {
+    showFields: ["login", "emails", { Teams: ["teams"] }, { "Mail of the user": ["emails"] }],
+    fieldConfig: EMAILS,
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  const sections = all(below(panel), ".dp-detail-main > .dp-section")
+  // The values of the first fields, the panel of the emails, then the section of the teams.
+  // A field is in one section.
+  assert.deepEqual(
+    sections.map((section) => text(section.querySelector(".dp-section-title") ?? section)),
+    ["Login bob2", "Emails", "Teams"],
+  )
+  const nested = sections[1].querySelector(":scope > .dp-nested > data-panel")
+  assert.ok(nested)
+  assert.equal(text(nested.querySelector(".dp-title")), "", "the section has the title")
+  assert.equal(rows(nested).length, 2)
+})
+
+test("gives the title of a section of one panel to that panel", async () => {
+  const panel = await mount("/api/users", {
+    showFields: ["login", { "Mail of the user": ["emails"] }],
+    fieldConfig: EMAILS,
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.deepEqual(texts(below(panel), ".dp-section-title"), ["Mail of the user"])
+})
+
+test("gives a tab to a panel, and loads its records when the tab opens", async () => {
+  const panel = await mount("/api/users", { showTabs: ["emails"], fieldConfig: EMAILS })
+
+  await click(panel, rows(panel)[1], "Show")
+  const view = below(panel)
+  const tabs = all(view, "[role=tablist] > [role=tab]")
+  const panels = all(view, ":scope > .dp-detail > [role=tabpanel]")
+  assert.deepEqual(tabs.map(text), ["Details", "Emails"])
+  assert.deepEqual(
+    tabs.map((tab) => tab.getAttribute("aria-selected")),
+    ["true", "false"],
+  )
+  assert.deepEqual(
+    tabs.map((tab) => tab.tabIndex),
+    [0, -1],
+  )
+  assert.deepEqual(
+    tabs.map((tab) => tab.getAttribute("aria-controls")),
+    panels.map((item) => item.id),
+  )
+  assert.deepEqual(
+    panels.map((item) => item.getAttribute("aria-labelledby")),
+    tabs.map((tab) => tab.id),
+  )
+  assert.deepEqual(
+    panels.map((item) => item.hidden),
+    [false, true],
+  )
+  none(view.querySelector("dt + dd data-panel"), "the field has no value in the sections")
+  assert.equal(valueOf(view, "Emails"), null)
+  assert.deepEqual(gets(), ["/api/users"], "a tab that did not open asks for nothing")
+
+  tabs[1].click()
+  await settle(panel)
+  assert.equal(sent(), "GET /api/emails?user_id=2")
+  assert.deepEqual(
+    panels.map((item) => item.hidden),
+    [true, false],
+  )
+  assert.equal(tabs[1].getAttribute("aria-selected"), "true")
+  const nested = panels[1].querySelector("data-panel")
+  assert.equal(rows(nested).length, 2)
+  assert.equal(text(nested.querySelector(".dp-title")), "", "the tab has the title")
+
+  // The panel of a tab stays when another tab shows.
+  const count = mock.calls.length
+  tabs[0].click()
+  await settle(panel)
+  tabs[1].click()
+  await settle(panel)
+  assert.ok(panels[1].querySelector("data-panel") === nested)
+  assert.equal(mock.calls.length, count)
+})
+
+test("moves from tab to tab with the arrow keys", async () => {
+  const panel = await mount("/api/users", { showTabs: ["emails"], fieldConfig: EMAILS })
+  await click(panel, rows(panel)[1], "Show")
+  const list = below(panel).querySelector("[role=tablist]")
+  const tabs = all(list, "[role=tab]")
+  const key = async (name) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })
+    document.activeElement.dispatchEvent(event)
+    await settle(panel)
+
+    return event.defaultPrevented
+  }
+  const selected = () => tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true")
+
+  tabs[0].focus()
+  assert.equal(await key("ArrowRight"), true)
+  assert.equal(selected(), 1)
+  assert.ok(document.activeElement === tabs[1])
+  // After the last tab comes the first one.
+  await key("ArrowRight")
+  assert.equal(selected(), 0)
+  await key("ArrowLeft")
+  assert.equal(selected(), 1)
+  await key("Home")
+  assert.equal(selected(), 0)
+  await key("End")
+  assert.equal(selected(), 1)
+  assert.ok(document.activeElement === tabs[1])
+  assert.equal(await key("a"), false, "another key is for the page")
+  assert.equal(selected(), 1)
+})
+
+test("has a list of the tabs for a narrow view", async () => {
+  const panel = await mount("/api/users", { showTabs: ["emails"], fieldConfig: EMAILS })
+  await click(panel, rows(panel)[1], "Show")
+  const view = below(panel)
+  const list = view.querySelector("select.dp-tabs-select")
+  assert.deepEqual(texts(list, "option"), ["Details", "Emails"])
+  assert.equal(list.getAttribute("aria-label"), "Section")
+
+  await change(panel, list, "emails")
+  assert.equal(view.querySelector("[role=tab][aria-selected=true]").dataset.tab, "emails")
+  assert.equal(sent(), "GET /api/emails?user_id=2")
+
+  await change(panel, list, "")
+  assert.equal(text(view.querySelector("[role=tab][aria-selected=true]")), "Details")
+})
+
+test("starts at the first tab when the view opens again", async () => {
+  const panel = await mount("/api/users", { showTabs: ["emails"], fieldConfig: EMAILS })
+  await click(panel, rows(panel)[1], "Show")
+  below(panel).querySelectorAll("[role=tab]")[1].click()
+  await settle(panel)
+
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(text(below(panel).querySelector("[role=tab][aria-selected=true]")), "Details")
+  none(below(panel).querySelector("data-panel"))
+})
+
+test("shows a record in a dialog, one at a time", async () => {
+  const panel = await mount("/api/users", { showModal: true, recordTitle: "User" })
+
+  const show = button(rows(panel)[1], "Show")
+  show.focus()
+  show.click()
+  await settle(panel)
+  const shown = dialog(panel)
+  assert.ok(shown.open)
+  none(panel.querySelector(".dp-view-row"), "no view below the row")
+  assert.equal(shown.getAttribute("aria-label"), "Show User")
+  assert.equal(text(shown.querySelector(".dp-view-title")), "Show User")
+  assert.equal(valueOf(shown, "Login"), "bob2")
+  assert.deepEqual(
+    all(shown, ".dp-view-head button").map((item) => item.dataset.action),
+    ["edit", "delete", "menu", "promote", "close"],
+    "the actions of the record, then the button that closes",
+  )
+  assert.equal(shown.style.getPropertyValue("--dp-show-width"), "")
+  assert.deepEqual(gets(), ["/api/users"], "the list has all of the record")
+
+  // The dialog of another record takes the place of this one.
+  panel._openRecord(3)
+  await settle(panel)
+  assert.equal(panel.querySelectorAll(":scope > dialog.dp-record").length, 1)
+  assert.equal(valueOf(dialog(panel), "Login"), "carol3")
+
+  // The focus goes back to the row of the record.
+  button(dialog(panel), "Close").focus()
+  await click(panel, dialog(panel), "Close")
+  none(dialog(panel))
+  none(panel.querySelector(".dp-view-row"))
+  assert.ok(document.activeElement === button(rows(panel)[2], "Show"))
+})
+
+test("gives the dialog the width of the page's choice, and the title of the record", async () => {
+  const panel = await mount("/api/users", {
+    showModal: { width: "48em" },
+    showTitle: "name",
+    recordTitle: "User",
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(dialog(panel).style.getPropertyValue("--dp-show-width"), "48em")
+  assert.equal(text(dialog(panel).querySelector(".dp-view-title")), "Bob Jones")
+  assert.equal(dialog(panel).getAttribute("aria-label"), "Bob Jones")
+
+  // The form has its own title.
+  await click(panel, dialog(panel), "Edit")
+  assert.equal(text(dialog(panel).querySelector(".dp-view-title")), "Edit User")
+})
+
+test("makes the title of a record with a function, also below the row", async () => {
+  const panel = await mount("/api/users", {
+    recordTitle: "User",
+    showTitle: (record) => `${record.name} (${record.login})`,
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(text(below(panel).querySelector(".dp-view-title")), "Bob Jones (bob2)")
+  // A record with no such value has the title of every record.
+  panel.config = { ...panel.config, showTitle: "missing" }
+  await settle(panel)
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(text(below(panel).querySelector(".dp-view-title")), "Show User")
+})
+
+test("edits the record in the dialog, and shows its values again", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", { showModal: true })
+  await click(panel, rows(panel)[1], "Show")
+
+  const edit = button(dialog(panel), "Edit")
+  edit.focus()
+  edit.click()
+  await settle(panel)
+  const form = dialog(panel).querySelector("form")
+  assert.ok(form)
+  none(panel.querySelector(".dp-view-row"), "the form is not below the row")
+  assert.deepEqual(
+    all(dialog(panel), ".dp-view-head button").map((item) => item.dataset.action),
+    ["close"],
+  )
+
+  fill(form, "name", "Robert")
+  form.querySelector("[name=name]").focus()
+  await submit(panel, form)
+  assert.deepEqual(writes(), ["PATCH /api/users/2"])
+  assert.ok(dialog(panel).open, "the dialog stays")
+  none(dialog(panel).querySelector("form"))
+  assert.equal(valueOf(dialog(panel), "Name"), "Robert")
+  assert.ok(document.activeElement === button(dialog(panel), "Edit"))
+
+  // Cancel goes back to the values too. So does the Escape key, and the dialog stays open.
+  await click(panel, dialog(panel), "Edit")
+  await click(panel, dialog(panel), "Cancel")
+  none(dialog(panel).querySelector("form"))
+  assert.equal(valueOf(dialog(panel), "Name"), "Robert")
+
+  await click(panel, dialog(panel), "Edit")
+  const escape = new Event("cancel", { cancelable: true })
+  dialog(panel).dispatchEvent(escape)
+  await settle(panel)
+  assert.equal(escape.defaultPrevented, true)
+  none(dialog(panel).querySelector("form"))
+  assert.ok(dialog(panel).open)
+
+  // With the values, the key closes the dialog: the browser does that.
+  const again = new Event("cancel", { cancelable: true })
+  dialog(panel).dispatchEvent(again)
+  assert.equal(again.defaultPrevented, false)
+  dialog(panel).close()
+  await settle(panel)
+  none(dialog(panel))
+  mock.api = null
+})
+
+test("closes the dialog with its form when the user closes it", async () => {
+  const panel = await mount("/api/users", { showModal: true })
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, dialog(panel), "Edit")
+
+  await click(panel, dialog(panel), "Close")
+  none(dialog(panel))
+  none(panel.querySelector(".dp-view-row"), "the form does not go below the row")
+  assert.deepEqual(writes(), [])
+})
+
+test("keeps the form of a row below the row", async () => {
+  const panel = await mount("/api/users", { showModal: true })
+
+  await click(panel, rows(panel)[1], "Edit")
+  assert.ok(panel.querySelector(".dp-view-row .dp-edit form"))
+  none(dialog(panel))
+})
+
+test("puts the record of the dialog in the address of the page", async () => {
+  history.replaceState(null, "", "/people?tab=2")
+  const entries = history.length
+  const panel = await mount("/api/users", { showModal: true, urlState: true }, named)
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(location.search, "?tab=2&users.show=2")
+  await click(panel, dialog(panel), "Edit")
+  assert.equal(location.search, "?tab=2&users.show=2")
+  await click(panel, dialog(panel), "Close")
+  assert.equal(location.search, "?tab=2")
+  assert.equal(history.length, entries)
+
+  // A record below its row is not in the address.
+  const plain = await mount("/api/users", { urlState: "plain" })
+  await click(plain, rows(plain)[1], "Show")
+  assert.equal(location.search, "?tab=2")
+})
+
+test("opens the record that the address of the page names", async () => {
+  history.replaceState(null, "", "/people?users.show=3")
+  const panel = await mount("/api/users", { showModal: true, urlState: true }, named)
+
+  assert.ok(dialog(panel).open)
+  assert.equal(valueOf(dialog(panel), "Login"), "carol3")
+  assert.deepEqual(gets(), ["/api/users"], "the list has the record")
+  assert.equal(location.search, "?users.show=3")
+
+  // The list can load again: the record stays.
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(valueOf(dialog(panel), "Login"), "carol3")
+  assert.equal(location.search, "?users.show=3")
+})
+
+test("opens a record of the address that is not on the page", async () => {
+  mock.api = createMockApi()
+  history.replaceState(null, "", "/people?users.show=23")
+  const panel = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, inlineEdit: true, pagination: { pageSize: 4 } },
+    named,
+  )
+
+  assert.equal(rows(panel).length, 4)
+  assert.equal(sent(), "GET /api/users/23")
+  assert.ok(dialog(panel).open)
+  assert.equal(valueOf(dialog(panel), "Login"), "erin23")
+  assert.equal(location.search, "?users.show=23")
+  // The key is the number that the list would give.
+  assert.equal(panel._opened, 23)
+
+  // The form of the dialog writes to the record.
+  await click(panel, dialog(panel), "Edit")
+  fill(dialog(panel).querySelector("form"), "name", "Walter")
+  await submit(panel, dialog(panel).querySelector("form"))
+  assert.deepEqual(writes(), ["PATCH /api/users/23"])
+  assert.ok(dialog(panel).open)
+  assert.equal(valueOf(dialog(panel), "Name"), "Walter", "the record loads again")
+
+  // A value changes in place.
+  const age = () => dialog(panel).querySelector('dd[data-inline="age"]')
+  age().querySelector("[data-action=edit-age]").click()
+  await settle(panel)
+  const input = dialog(panel).querySelector("form.dp-inline")
+  fill(input, "age", "77")
+  await submit(panel, input)
+  assert.deepEqual(writes().slice(1), ["PATCH /api/users/23"])
+  assert.equal(valueOf(dialog(panel), "Age"), "77")
+  none(dialog(panel).querySelector("form.dp-inline"))
+  assert.ok(dialog(panel).open)
+
+  // The list loads again, and the record with it.
+  const before = mock.calls.length
+  await panel.refresh()
+  await settle(panel)
+  assert.deepEqual(gets().slice(-2).sort(), ["/api/users", "/api/users/23"])
+  assert.ok(mock.calls.length > before)
+  assert.ok(dialog(panel).open)
+
+  await click(panel, dialog(panel), "Delete")
+  assert.deepEqual(writes().slice(2), ["DELETE /api/users/23"])
+  none(dialog(panel))
+  assert.equal(location.search, "")
+  mock.api = null
+})
+
+test("shows the record of the address while it loads, and says when it does not", async () => {
+  history.replaceState(null, "", "/people?users.show=999")
+  const panel = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, pagination: { pageSize: 4 } },
+    named,
+  )
+
+  assert.ok(dialog(panel).open)
+  assert.equal(sent(), "GET /api/users/999")
+  assert.ok(dialog(panel).querySelector("[role=alert]"))
+  none(dialog(panel).querySelector("dl"))
+  assert.deepEqual(
+    all(dialog(panel), ".dp-view-head button").map((item) => item.dataset.action),
+    ["close"],
+    "no record, so nothing to do with it",
+  )
+
+  const release = hold((call) => call.path === "/api/users/999")
+  button(dialog(panel), "Try again").click()
+  await tick(panel)
+  assert.ok(dialog(panel).querySelector(".dp-loading[role=status]"))
+  release()
+  await settle(panel)
+  assert.ok(dialog(panel).querySelector("[role=alert]"))
+
+  await click(panel, dialog(panel), "Close")
+  none(dialog(panel))
+  assert.equal(location.search, "")
+})
+
+test("opens no record of the address with no dialog for it", async () => {
+  history.replaceState(null, "", "/people?users.show=3")
+  const panel = await mount("/api/users", { urlState: true }, named)
+
+  none(dialog(panel))
+  none(panel.querySelector(".dp-view-row"))
+  assert.deepEqual(gets(), ["/api/users"])
+  assert.equal(location.search, "", "the parameter is the panel's, and it names nothing")
+})
+
+test("keeps the dialog of a record that leaves the page of the list", async () => {
+  const panel = await mount("/api/users", { showModal: true, pagination: { pageSize: 4 } })
+  await click(panel, rows(panel)[1], "Show")
+  assert.deepEqual(gets(), ["/api/users"])
+
+  // The next page of the list does not have the record.
+  panel._wantPage = 2
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(text(rows(panel)[0].querySelector("td")), "5")
+  assert.ok(dialog(panel).open)
+  assert.equal(valueOf(dialog(panel), "Login"), "bob2")
+  assert.equal(gets().at(-1), "/api/users/2", "the dialog asks for its record")
+
+  // The list has the record again: the dialog shows what the list has.
+  panel._wantPage = 1
+  await panel.refresh()
+  await settle(panel)
+  assert.equal(panel._full.has(2), false)
+  assert.equal(valueOf(dialog(panel), "Login"), "bob2")
+})
+
+test("runs an action of the dialog on a record that is not on the page", async () => {
+  mock.api = createMockApi()
+  history.replaceState(null, "", "/people?users.show=23")
+  const ran = []
+  const panel = await mount(
+    "/api/users",
+    {
+      showModal: true,
+      urlState: true,
+      pagination: { pageSize: 4 },
+      memberActions: [
+        { name: "greet", label: "Greet", run: ({ record }) => ran.push(record.login) },
+      ],
+    },
+    named,
+  )
+
+  await click(panel, dialog(panel), "Greet")
+  assert.deepEqual(ran, ["erin23"])
+  assert.ok(dialog(panel).open)
+  mock.api = null
+})

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>The view of one record: data-panels demo</title>
+    <!-- No icon: without this line, the browser asks the server for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../dev/demo.css" />
+    <!-- The examples import the package by its name, as a page with a bundler does. -->
+    <script type="importmap">
+      { "imports": { "data-panels": "../src/index.js" } }
+    </script>
+    <script type="module" src="../dev/demo.js"></script>
+  </head>
+  <body>
+    <header class="demo-bar"></header>
+    <main>
+      <h1>The view of one record</h1>
+      <p class="demo-lead">
+        Show opens the detail view of a record: below its row, or in a large dialog that a link can
+        open. The view has its values in sections, a side panel for the values that say less, and
+        tabs for the panels of the records that belong to it.
+      </p>
+
+      <script type="module" class="shown">
+        import { defaults } from "data-panels"
+
+        // How the mail addresses look, in each panel that shows them.
+        defaults.resources = {
+          "/api/emails": {
+            recordTitle: "Mail address",
+            listFields: ["email", "is_primary"],
+            pagination: { pageSize: 5 },
+          },
+        }
+      </script>
+
+      <h2>Sections, and a side panel</h2>
+      <p>
+        An object in <code>showFields</code> makes a section with a title. <code>showSide</code> has
+        the fields of the side panel, which is beside the sections when the view is wide, and below
+        them when it is narrow. A value that is not there shows as a dim word. Click Show in a row.
+      </p>
+      <data-panel id="sections"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#sections").config = {
+          src: "/api/users",
+          recordTitle: "User",
+          listFields: ["login", "name", "status"],
+          pagination: { pageSize: 4 },
+          showFields: [
+            "login",
+            "name",
+            "status",
+            "manager",
+            { Account: ["is_admin", "age", "balance"] },
+          ],
+          showSide: ["id", "created_at", "last_reviewed_on"],
+        }
+      </script>
+
+      <h2>A dialog for one record</h2>
+      <p>
+        With <code>showModal</code>, Show opens the record in a large dialog, one record at a time.
+        Edit in the dialog puts the form there. <code>showTitle</code> names the field that is the
+        title of the record. <code>showTabs</code> gives a tab to a field that has a panel of
+        records: here, the mail addresses of the user. A narrow dialog has a list in the place of
+        the tabs.
+      </p>
+      <p>
+        With <code>urlState</code>, the address of the page keeps the record, so a link opens it:
+        <a href="?people.show=3">user 3</a>, or
+        <a href="?people.show=23">user 23, who is not on the first page</a>.
+      </p>
+      <data-panel id="people"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#people").config = {
+          src: "/api/users",
+          recordTitle: "User",
+          urlState: "people",
+          listFields: ["login", "name", "status", "is_admin"],
+          pagination: { pageSize: 4 },
+          inlineEdit: true,
+          showModal: true,
+          showTitle: "name",
+          showFields: [
+            "login",
+            "name",
+            "status",
+            "manager",
+            "teams",
+            { Account: ["is_admin", "age", "balance"] },
+          ],
+          showSide: ["id", "created_at", "last_reviewed_on"],
+          showTabs: ["emails"],
+          fieldConfig: {
+            emails: { association: { src: "/api/emails", foreignKey: "user_id" } },
+          },
+        }
+      </script>
+
+      <h2>The panels of a record, below its values</h2>
+      <p>
+        A field that has a panel of records, and no tab, has a section of its own below the values.
+        <code>showModal</code> can give the greatest width of the dialog.
+      </p>
+      <data-panel id="below"></data-panel>
+      <script type="module" class="shown">
+        document.querySelector("#below").config = {
+          src: "/api/users",
+          recordTitle: "User",
+          listFields: ["login", "name"],
+          pagination: { pageSize: 4 },
+          showModal: { width: "48em" },
+          showFields: ["login", "name", "status", "emails"],
+          fieldConfig: {
+            emails: {
+              label: "Mail addresses",
+              association: { src: "/api/emails", foreignKey: "user_id" },
+            },
+          },
+        }
+      </script>
+    </main>
+  </body>
+</html>
