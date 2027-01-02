@@ -2702,6 +2702,8 @@ export class DataPanel extends LitElement {
       defaults,
       inheritedConfig(this._resource, src),
       { recordTitle: field.label },
+      // With no URL of its own, only the API of this record says what an associated record has.
+      !association.src && association.fields ? { fields: association.fields } : {},
       association.form || {},
       { src },
     )

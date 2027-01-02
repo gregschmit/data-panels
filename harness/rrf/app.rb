@@ -1,5 +1,6 @@
 # A small Rails application with Rails REST Framework, for the live tests of data-panels. It has
-# the same records as the mock API in `dev/mock-api.js`: users, teams and emails.
+# the same records as the mock API in `dev/mock-api.js`: users, teams and emails. A user can also
+# have a profile, which the API takes only as nested attributes.
 #
 # The database is a file in `tmp`, made again at each start.
 
@@ -51,6 +52,10 @@ class Email < ApplicationRecord
   validates :email, presence: true
 end
 
+class Profile < ApplicationRecord
+  belongs_to :user
+end
+
 class User < ApplicationRecord
   STATUS_OPTS = {
     "" => "Unknown",
@@ -62,8 +67,10 @@ class User < ApplicationRecord
   belongs_to :manager, class_name: "User", optional: true
   has_and_belongs_to_many :teams
   has_many :emails, dependent: :destroy
-  # A write of a user can make, change and remove its emails.
+  has_one :profile, dependent: :destroy
+  # A write of a user can make, change and remove its emails and its profile.
   accepts_nested_attributes_for :emails, allow_destroy: true
+  accepts_nested_attributes_for :profile, allow_destroy: true
 
   validates :login, presence: true, uniqueness: true
   validates :age, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
@@ -87,6 +94,7 @@ module Api
         manager: { fields: [ :id, :login ] },
         teams: { fields: [ :id, :name ] },
         emails: { fields: [ :id, :email, :is_primary ] },
+        profile: { fields: [ :id, :bio ] },
       },
     }
     self.include_association_count = true
@@ -168,6 +176,11 @@ ActiveRecord::Schema.define do
     t.references :user, null: false, foreign_key: { on_delete: :cascade }
     t.string :email, null: false, default: ""
     t.boolean :is_primary, null: false, default: false
+  end
+
+  create_table :profiles do |t|
+    t.references :user, null: false, foreign_key: { on_delete: :cascade }, index: { unique: true }
+    t.string :bio, null: false, default: ""
   end
 end
 

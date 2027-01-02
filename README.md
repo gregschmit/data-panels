@@ -305,7 +305,9 @@ The form edits an association in one of three ways:
   record that holds them. The user can add, change and remove records there, and they go to the
   API in one write with that record. The defaults are those of Rails nested attributes:
   `emails_attributes: [{ id: 3, email: "…" }, { id: 4, _destroy: true }]`. The API must send the
-  associated records in full, not only their keys.
+  associated records in full, not only their keys. This is the default when the description of
+  the API says that a write takes the association only as nested records, as Rails REST Framework
+  does for a `has_one` with `accepts_nested_attributes_for`.
 
 ### Live updates
 

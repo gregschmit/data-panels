@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
+
+import { describeOpenAPI } from "../../src/core/openapi.js"
 
 import {
   buildResource,
@@ -552,4 +555,31 @@ test("keeps the page parameters that a description gave out of the resources of 
   // The names of the configuration are for the whole API.
   const given = mergeConfig({ src: "/a", pagination: { params: { offset: "skip" } } })
   assert.equal(inheritedConfig(buildResource(given), "/b").pagination.params.offset, "skip")
+})
+
+test("gives a subform to an association that the API takes only as nested records", () => {
+  const doc = JSON.parse(
+    readFileSync(new URL("../fixtures/rrf/users.options.json", import.meta.url), "utf8"),
+  )
+  const src = "/api/demo/users"
+  const build = (fieldConfig = {}) =>
+    buildResource(mergeConfig({ src, fieldConfig }), describeOpenAPI(doc, src)).fields
+
+  // A phone number has no key that a write of the user takes: only its attributes.
+  const phone = build().phone_number
+  assert.equal(phone.association.input, "form")
+  assert.deepEqual(phone.association.nested, {
+    param: "phone_number_attributes",
+    destroyKey: "_destroy",
+    replace: false,
+  })
+  assert.deepEqual(phone.association.fields, ["id", "number"])
+  assert.equal(phone.readonly, false)
+
+  // The API takes a manager by a key too, so the user chooses one.
+  assert.equal(build().manager.association.input, "list")
+  assert.equal(build().movies.association.input, "search")
+  // The page can say another input.
+  const chosen = build({ phone_number: { association: { input: "list" } } }).phone_number
+  assert.deepEqual([chosen.association.input, chosen.readonly], ["list", true])
 })

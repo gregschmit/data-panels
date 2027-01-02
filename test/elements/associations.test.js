@@ -1067,3 +1067,68 @@ test("filters by an associated record in the browser, and with keys only", async
   assert.equal(sent(), "GET /api/drf/users/?teams=3")
   assert.equal(count(drf), "10 of 28 Total")
 })
+
+test("gives a subform with no configuration when the API takes only nested records", async () => {
+  const ok = {
+    200: { content: { "application/json": { schema: { $ref: "#/components/schemas/Person" } } } },
+  }
+  const doc = {
+    openapi: "3.1.0",
+    info: { title: "People" },
+    paths: {
+      "/people": { get: { responses: ok }, post: { responses: ok } },
+      "/people/{id}": { get: { responses: ok }, patch: { responses: ok } },
+    },
+    components: {
+      schemas: {
+        Person: {
+          type: "object",
+          properties: {
+            id: { type: "integer", readOnly: true },
+            name: { type: "string" },
+            profile: {
+              type: "object",
+              title: "Profile",
+              "x-rrf-kind": "association",
+              "x-rrf-association_pk": "id",
+              "x-rrf-association_fields": ["id", "bio"],
+              "x-rrf-id_field": null,
+              "x-rrf-nested_attributes_options": {
+                field: "profile_attributes",
+                allow_destroy: true,
+              },
+            },
+          },
+        },
+      },
+    },
+  }
+  const people = [
+    { id: 1, name: "Ann", profile: null },
+    { id: 2, name: "Bo", profile: { id: 9, bio: "Hi" } },
+  ]
+  const writes = []
+  const api = async (url, options = {}) => {
+    if (options.method && options.method !== "GET") {
+      writes.push([options.method, new URL(url, location.href).pathname, JSON.parse(options.body)])
+    }
+    const body = options.method === "PATCH" ? people[0] : people
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/people", { schema: doc, fetch: api })
+  const items = (form) => [...form.querySelectorAll("[data-dp-sub=profile] > [data-dp-item]")]
+
+  // No record of the list has a profile to look at: the API named the fields.
+  await click(panel, rows(panel)[0], "Edit")
+  let form = panel.querySelector(".dp-edit form")
+  assert.equal(items(form).length, 0)
+  await click(panel, form, "Add Profile")
+  assert.equal(items(form)[0].querySelector("[name=id]"), null)
+  fill(items(form)[0], "bio", "New here")
+  await submit(panel, form)
+  assert.deepEqual(writes, [["PATCH", "/people/1", { profile_attributes: { bio: "New here" } }]])
+
+  await click(panel, rows(panel)[1], "Edit")
+  form = panel.querySelector(".dp-edit form")
+  assert.equal(items(form)[0].querySelector("[name=bio]").value, "Hi")
+})

@@ -47,8 +47,9 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Frameworks
 
-- [ ] Rails REST Framework: use a subform by default when the API accepts nested attributes for
-      an association. Today the page must ask for `input: "form"`.
+- [ ] Rails REST Framework: decide the default for an association that the API takes by its
+      keys and as nested attributes too. Today the user chooses records, and the page must ask
+      for `input: "form"`. An association with no keys gets a subform by itself.
 - [ ] Rails REST Framework: show the error of a nested record on that record. The API names the
       field (`emails.email`) but not the record, unless the model sets `index_errors`.
 - [ ] Rails REST Framework: the application must load Active Storage, or the API fails to start.

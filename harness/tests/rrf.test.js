@@ -345,6 +345,43 @@ test("makes, changes and removes the records of a subform with nested attributes
   assert.match(text(form.querySelector("[data-dp-sub] .dp-invalid-text")), /can't be blank/)
 })
 
+test("gives a subform to a has-one that the API takes only as nested attributes", async () => {
+  const { user, panel } = await userPanel("live-profile")
+  const items = (form) => [...form.querySelectorAll("[data-dp-sub=profile] > [data-dp-item]")]
+  const bio = async () => (await api(`/api/users/${user.id}`)).profile?.bio ?? null
+  const edit = async () => {
+    await click(panel, rows(panel)[0], "Edit")
+    return panel.querySelector(".dp-edit form")
+  }
+
+  // The page said nothing: the description of the API has no key for a profile.
+  const { association } = panel.resource.fields.profile
+  assert.deepEqual(
+    [association.input, association.param, association.nested.param],
+    ["form", null, "profile_attributes"],
+  )
+
+  let form = await edit()
+  assert.equal(items(form).length, 0)
+  await click(panel, form, "Add Profile")
+  fill(items(form)[0], "bio", "Hello")
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { profile_attributes: { bio: "Hello" } })
+  assert.equal(await bio(), "Hello")
+
+  form = await edit()
+  assert.equal(items(form)[0].querySelector("[name=bio]").value, "Hello")
+  fill(items(form)[0], "bio", "Changed")
+  await submit(panel, form)
+  assert.equal(await bio(), "Changed")
+
+  form = await edit()
+  await click(panel, items(form)[0], "Remove")
+  await submit(panel, form)
+  assert.equal(last("PATCH").status, 200)
+  assert.equal(await bio(), null)
+})
+
 test("shows and edits a resource that is one record", async () => {
   const panel = await mount("/api/account", { inlineEdit: true })
 

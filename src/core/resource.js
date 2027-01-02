@@ -33,6 +33,8 @@ import { phrase } from "./words.js"
  * @property {object|null} form  With a subform: the configuration of the associated resource,
  *   such as `createFields`, `updateFields`, `fieldConfig` and `recordTitle`. With `src`, the API
  *   describes that resource.
+ * @property {string[]|null} fields  The fields of an associated record that the API gives, when
+ *   its description says so. A subform with no `src` has these fields.
  * @property {object|null} create  The form lets the user make a new associated record. The
  *   object is the configuration of that form's panel.
  * @property {string|null} foreignKey  The field of the associated records that points back to
@@ -408,11 +410,14 @@ function buildAssociation(name, type, found, given, sample) {
     panel = nestedSrc || (src && foreignKey) ? {} : null
   }
 
-  const input = ["list", "search", "form"].includes(given.input)
-    ? given.input
-    : many
-      ? "search"
-      : "list"
+  // An API that takes the association only as nested records gets a subform.
+  const onlyNested = Boolean(found?.nested) && !param
+  let input = many ? "search" : "list"
+  if (["list", "search", "form"].includes(given.input)) {
+    input = given.input
+  } else if (onlyNested) {
+    input = "form"
+  }
   let nested = null
   if (input === "form") {
     const own = isObject(given.nested) ? given.nested : {}
@@ -436,6 +441,7 @@ function buildAssociation(name, type, found, given, sample) {
     input,
     nested,
     form: isObject(given.form) ? given.form : null,
+    fields: found?.fields ?? null,
     create: isObject(create) && (src || create.src) ? create : null,
     foreignKey,
     nestedSrc,

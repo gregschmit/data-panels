@@ -39,6 +39,7 @@ import { humanize, INFLECTIONS } from "./format.js"
  * @property {string} pk  The primary key of the associated records.
  * @property {{param: string, destroyKey: string|null}|null} nested  Set when a write of the
  *   record can also make, change and remove the associated records (Rails nested attributes).
+ * @property {string[]|null} fields  The fields that the API gives for an associated record.
  */
 
 /**
@@ -289,6 +290,7 @@ function schemaField(doc, name, rawProperty, required) {
       nested: nested?.field
         ? { param: nested.field, destroyKey: nested.allow_destroy ? "_destroy" : null }
         : null,
+      fields: Array.isArray(displayFields) ? displayFields : null,
     }
   }
 

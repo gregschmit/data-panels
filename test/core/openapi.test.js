@@ -162,12 +162,14 @@ test("reads the associations of Rails REST Framework", () => {
     pk: "id",
     // The model takes the attributes of a manager with those of the user.
     nested: { param: "manager_attributes", destroyKey: "_destroy" },
+    fields: ["id", "login"],
   })
   assert.deepEqual(schema.fields.movies.association, {
     many: true,
     param: "movie_ids",
     pk: "id",
     nested: null,
+    fields: ["id", "name"],
   })
   assert.equal(schema.fields.phone_number.association.param, null, "a has-one has no key")
   assert.equal(schema.anyQuery, true)
