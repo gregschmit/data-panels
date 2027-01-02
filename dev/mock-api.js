@@ -112,7 +112,7 @@ const SCHEMAS = {
     properties: {
       id: { title: "ID", type: "integer", readOnly: true },
       user_id: { title: "User ID", type: "integer" },
-      email: { title: "Email", type: "string", default: "" },
+      email: { title: "Email", type: "string", format: "email", default: "" },
       is_primary: { title: "Is Primary", type: "boolean" },
     },
   },
