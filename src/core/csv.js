@@ -1,10 +1,11 @@
 // The records of a list as a CSV file (RFC 4180), for a spreadsheet.
 
-import { formatValue, isBlank } from "./format.js"
+import { formatValue, humanize, isBlank } from "./format.js"
 
-// A spreadsheet reads a cell that starts with one of these as a formula. The text of an API
-// must not run there, so it gets a quote before it. A number stays a number.
-const FORMULA = /^[=+\-@\t\r]/
+// A spreadsheet reads a cell that starts with one of these as a formula, also after spaces that
+// it takes away. The text of an API must not run there, so it gets a quote before it. A number
+// stays a number.
+const FORMULA = /^[\t\r]|^[\s\u0000-\u001f]*[=+\-@]/
 
 /**
  * The text of one cell: the value as the API gave it, so that a spreadsheet can count with a
@@ -38,7 +39,10 @@ export function toCsv(resource, records, names = resource.exportFields ?? resour
   const fields = names
     .map((name) => resource.fields[name])
     .filter((field) => field && field.type !== "virtual")
-  const head = fields.map((field) => csvCell({ ...field, options: null }, field.label))
+  // A label can be a template of the page, which has no text.
+  const head = fields.map((field) =>
+    csvCell({}, typeof field.label === "string" ? field.label : humanize(field.name)),
+  )
   const rows = records.map((record) => fields.map((field) => csvCell(field, record[field.name])))
 
   return [head, ...rows].map((row) => row.join(",")).join("\r\n") + "\r\n"

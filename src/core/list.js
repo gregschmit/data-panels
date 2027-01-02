@@ -368,6 +368,14 @@ function matchesFilter(field, value, raw, resource) {
   if (field.filter === "range") {
     return inRange(field, value, raw)
   }
+  // The filter of an association holds the key of a record, when the panel has a list of them.
+  if (field.association && !field.options) {
+    const { pk } = field.association
+    const keys = [].concat(value ?? []).map((item) => String(item?.[pk] ?? item))
+    if (keys.includes(raw)) {
+      return true
+    }
+  }
   if (field.options) {
     return [].concat(value ?? []).some((item) => optionIndex(field, item) === Number(raw))
   }

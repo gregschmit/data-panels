@@ -88,6 +88,7 @@ export const WORDS = {
   deletedSome: ({ done, count, error }) => `Deleted ${done} of ${records(count)}. ${error}`,
   doneSome: "Done for {done} of {count} records. {error}",
   recordsChanged: "The records changed, so nothing was done.",
+  listChanged: "The list changed during the export. Records can be missing from the file.",
   tooMany: "Too many records: only the first {count} are here.",
 
   // Problems.

@@ -187,6 +187,10 @@ function compare(a, b) {
   return Number(a) - Number(b)
 }
 
+// The filter of an association: `manager=1` in both frameworks, `teams=1` in Django REST
+// Framework, and `teams.id=1` in Rails REST Framework.
+const ASSOCIATIONS = { manager: "manager_id", teams: "team_ids", "teams.id": "team_ids" }
+
 // A number for a value of a range: the number itself, or the time of a date.
 function rank(value) {
   const number = Number(value)
@@ -209,8 +213,12 @@ function query(rows, params, { searchFields = [], searchParam = "search" } = {})
     if (RESERVED.includes(key) || !rows[0]) {
       continue
     }
-    if (key in rows[0]) {
-      list = list.filter((row) => String(row[key]) === value)
+    // An association has the name that each framework takes for it.
+    const column = ASSOCIATIONS[key] ?? key
+    if (column in rows[0]) {
+      list = list.filter((row) =>
+        [].concat(row[column] ?? []).some((item) => String(item) === value),
+      )
       continue
     }
 

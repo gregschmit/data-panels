@@ -10,12 +10,14 @@ import {
   count,
   footer,
   header,
+  hold,
   mock,
   mount,
   rows,
   sent,
   settle,
   text,
+  tick,
   wait,
 } from "../support/panel.js"
 
@@ -655,4 +657,132 @@ test("finds the input of a new filter in a shadow tree", async () => {
   panel.querySelector("[data-action=remove-filter]").click()
   await settle(panel)
   assert.equal(root.activeElement, panel.querySelector(".dp-filter-add input"))
+})
+
+// The rows of the file that the panel gave, without the row of the names.
+const exported = async (file) => (await file.blob.text()).trim().split("\r\n").slice(1)
+
+test("stops the export at the last page of an API that pages in its own way", async (t) => {
+  const files = downloads(t)
+  // The API does not know this parameter, so each of its pages has 10 records.
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    canExport: true,
+    fields: ["id", "login"],
+    pagination: { pageSize: 5, params: { pageSize: "per" } },
+  })
+  mock.calls.length = 0
+  await click(panel, header(panel), "Export")
+
+  assert.equal(mock.calls.length, 6, "no request past the last page")
+  assert.equal((await exported(files[0])).length, 57)
+})
+
+test("tells the user that the list changed between two pages of the export", async (t) => {
+  const files = downloads(t)
+  // A record comes in before the second page: one record shows twice, and the count grows.
+  const pages = { 1: [1, 2], 2: [2, 3], 3: [4] }
+  const moving = async (url) => {
+    const page = Number(new URL(url, location.href).searchParams.get("page")) || 1
+    const body = {
+      count: page === 1 ? 4 : 5,
+      next: page < 3 ? "more" : null,
+      results: pages[page].map((id) => ({ id })),
+    }
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) }
+  }
+  const panel = await mount("/things", { schema: false, canExport: true, fetch: moving })
+  await click(panel, header(panel), "Export")
+
+  assert.deepEqual(await exported(files[0]), ["1", "2", "3", "4"], "each record once")
+  assert.equal(
+    text(panel.querySelector(".dp-alert-warning span")),
+    "The list changed during the export. Records can be missing from the file.",
+  )
+})
+
+test("exports the list of a load in progress, with the filters that it ends with", async (t) => {
+  const files = downloads(t)
+  history.replaceState(null, "", "/?p.search=zzzzz&p.filter.age=30..40")
+  t.after(() => history.replaceState(null, "", "/"))
+  const panel = await mount("/api/users", {
+    schema: false,
+    urlState: "p",
+    canExport: true,
+    searchable: true,
+    fields: ["id", "login", "age"],
+    filterFields: ["age"],
+    fieldConfig: { age: { filter: "range" } },
+  })
+  assert.equal(rows(panel).length, 0, "no record, so the range still waits for the type")
+
+  const release = hold((call) => call.path === "/api/users")
+  const search = panel.querySelector(".dp-search")
+  search.value = ""
+  search.dispatchEvent(new Event("change", { bubbles: true }))
+  await tick(panel)
+  button(header(panel), "Export").click()
+  await tick(panel)
+  assert.equal(files.length, 0)
+  assert.equal(button(header(panel), "Export").disabled, true, "one export at a time")
+
+  release()
+  await settle(panel)
+  const ages = (await exported(files[0])).map((line) => Number(line.split(",")[2]))
+  assert.ok(ages.length > 0 && ages.length < 57)
+  assert.ok(
+    ages.every((age) => age >= 30 && age <= 40),
+    String(ages),
+  )
+  assert.equal(button(header(panel), "Export").disabled, false)
+})
+
+test("drops an export when the panel gets another source", async (t) => {
+  const files = downloads(t)
+  const panel = await mount("/api/users", { canExport: true, pagination: { pageSize: 5 } })
+  const release = hold((call) => call.path.startsWith("/api/users?page=1"))
+
+  button(header(panel), "Export").click()
+  await tick(panel)
+  panel.src = "/api/teams"
+  release()
+  await settle(panel)
+
+  assert.equal(files.length, 0)
+  const later = mock.calls.filter((call) => call.path.startsWith("/api/users?page=2"))
+  assert.equal(later.length, 0, "no more pages of the old source")
+  assert.equal(button(header(panel), "Export").disabled, false)
+})
+
+test("reports an export that fails, and is ready for the next one", async (t) => {
+  const files = downloads(t)
+  let fail = false
+  const panel = await mount("/api/users", {
+    canExport: true,
+    headers: () => {
+      if (fail) {
+        throw new Error("No token")
+      }
+      return {}
+    },
+  })
+
+  fail = true
+  await click(panel, header(panel), "Export")
+  assert.equal(text(panel.querySelector(".dp-alert-error span")), "No token")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+
+  fail = false
+  await click(panel, header(panel), "Export")
+  assert.equal(files.length, 1)
+})
+
+test("keeps the count of filter uses of two versions of an API apart", async () => {
+  const empty = async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "[]" })
+  const config = { schema: false, fields: ["id", "login"], filterFields: ["login"], fetch: empty }
+  await addFilter(await mount("/api/v1/users", config), "Login")
+  await addFilter(await mount("/api/v2/users", config), "Login")
+
+  const keys = [localStorage.key(0), localStorage.key(1)].sort()
+  assert.deepEqual(keys, ["data-panels:filters:/api/v1/users", "data-panels:filters:/api/v2/users"])
 })

@@ -270,3 +270,19 @@ test("holds a range of the address until a record tells the type of its field", 
   await panel.refresh()
   assert.equal(mock.calls.at(-1).path, mock.calls.at(-2).path)
 })
+
+test("cleans a value of the address when a record makes its filter a range", async () => {
+  history.replaceState(null, "", "/?p.filter.age=bad..30")
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    urlState: "p",
+    clientSide: true,
+    fields: ["id", "age"],
+    filterFields: ["age"],
+  })
+
+  const ends = [...panel.querySelectorAll("[data-filter=age] input")].map((input) => input.value)
+  assert.deepEqual(ends, ["", "30"])
+  assert.ok(rows(panel).length > 0)
+  assert.equal(location.search, "?p.filter.age=..30")
+})

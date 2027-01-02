@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import {
+  addFilter,
   button,
   cells,
   change,
@@ -862,4 +863,58 @@ test("asks for an associated record that the first page of its source does not h
     ["/api/drf/users/37/"],
     "one request, for the one record that the list does not have",
   )
+})
+
+test("filters by an associated record that the user chooses from a list", async () => {
+  const panel = await mount("/api/users", {
+    filterFields: ["manager", "teams"],
+    fieldConfig: {
+      manager: { association: { src: "/api/users" } },
+      teams: { association: { src: "/api/teams" } },
+    },
+  })
+
+  await addFilter(panel, "Teams")
+  const teams = panel.querySelector("[data-filter=teams] select")
+  assert.deepEqual(optionsOf(teams), ["Any", "Support", "Sales", "Engineering", "Design"])
+  // Rails REST Framework filters a list of records by a field of them.
+  await change(panel, teams, "3")
+  assert.equal(sent(), "GET /api/users?teams.id=3")
+  const column = [...panel.querySelectorAll("thead th")].findIndex((th) => text(th) === "Teams")
+  assert.ok(rows(panel).length > 0)
+  assert.ok(rows(panel).every((row) => cells(row)[column].includes("Engineering")))
+
+  // A list that is too long for a choice keeps a box for the key of the record.
+  await addFilter(panel, "Manager")
+  const manager = panel.querySelector("[data-filter=manager] input")
+  assert.equal(panel.querySelector("[data-filter=manager] select"), null)
+  await change(panel, manager, "1")
+  assert.equal(sent(), "GET /api/users?manager=1&teams.id=3")
+})
+
+test("filters by an associated record in the browser, and with keys only", async () => {
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    clientSide: true,
+    filterFields: ["teams"],
+    fieldConfig: { teams: { association: { kind: "habtm", src: "/api/drf/teams/" } } },
+  })
+  const requests = () => mock.calls.filter((call) => call.path.startsWith("/api/plain")).length
+  const before = requests()
+
+  await addFilter(panel, "Teams")
+  await change(panel, panel.querySelector("[data-filter=teams] select"), "3")
+  assert.equal(requests(), before, "no request for the list")
+  assert.equal(count(panel), "28 Total")
+
+  // Django REST Framework takes the name of the field.
+  panel.remove()
+  const drf = await mount("/api/drf/users/", {
+    filterFields: ["teams"],
+    fieldConfig: { teams: { association: { kind: "habtm", src: "/api/drf/teams/" } } },
+  })
+  await addFilter(drf, "Teams")
+  await change(drf, drf.querySelector("[data-filter=teams] select"), "3")
+  assert.equal(sent(), "GET /api/drf/users/?teams=3")
+  assert.equal(count(drf), "10 of 28 Total")
 })

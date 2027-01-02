@@ -12,8 +12,8 @@ The first version for use. Version 0.0.1 only held the name on npm.
 - The description that the API gives of the resource shows below the title (`description`).
 - Sort, search, filter and page, on the server or in the browser (`clientSide`).
 - Filters that the user adds from a list of the fields, pinned filters, filters that show from
-  the start when the user adds them often, ranges for numbers and dates, and a place beside the
-  records for a wide panel (`filterPlace`).
+  the start when the user adds them often, ranges for numbers and dates, a choice of the records
+  of an association, and a place beside the records for a wide panel (`filterPlace`).
 - Keep the page, the order, the search and the filters in the address of the page (`urlState`).
 - Export the list as a CSV file (`canExport`).
 - Extra actions on a record, on the selected records and on the collection, with a question

@@ -453,6 +453,7 @@ function mergeActions(configured, discovered) {
  *   pkField: string,
  *   title: string,
  *   recordTitle: string,
+ *   description: *,
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -461,7 +462,8 @@ function mergeActions(configured, discovered) {
  *   filterFields: string[],
  *   sortable: boolean,
  *   searchable: boolean,
- *   can: {show: boolean, create: boolean, update: boolean, delete: boolean, refresh: boolean},
+ *   can: {show: boolean, create: boolean, update: boolean, delete: boolean, refresh: boolean,
+ *     export: boolean},
  * }} Resource
  */
 
@@ -487,6 +489,7 @@ export function buildResource(config, schema = null, sample = null) {
     showFields: config.showFields,
     createFields: config.createFields,
     updateFields: config.updateFields,
+    exportFields: config.exportFields,
   }
 
   // A field that only a list names must still exist.
@@ -555,6 +558,10 @@ export function buildResource(config, schema = null, sample = null) {
   }
 
   for (const field of Object.values(fields)) {
+    // Rails REST Framework filters a list of associated records by a field of them.
+    if (field.association?.many && schema?.anyQuery && !field.filterParam) {
+      field.filterParam = `${field.name}.${field.association.pk}`
+    }
     if (field.filter === "range" && !Array.isArray(field.filterParam)) {
       // One name is the start of both parameters.
       const start = field.filterParam || field.name

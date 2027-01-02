@@ -622,8 +622,10 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  *   types, and false when the value is complete.
  * @param {object} [words]  The `words` of the panel.
  * @param {*} [remove]  A button that takes the filter away.
+ * @param {Array<{value: string, label: string}>|null} [given]  The choices of the filter, when
+ *   the field itself has none: the records of an association.
  */
-export function renderFilter(field, id, raw, onChange, words, remove = nothing) {
+export function renderFilter(field, id, raw, onChange, words, remove = nothing, given = null) {
   const changed = (event) => onChange(event.target.value, false)
   const wrap = (control) =>
     html`<div class="dp-filter" data-filter=${field.name}>
@@ -658,7 +660,7 @@ export function renderFilter(field, id, raw, onChange, words, remove = nothing) 
     )
   }
 
-  let choices = null
+  let choices = given
   if (field.options) {
     choices = field.options
       .map((option, i) => ({ value: String(i), label: option.label }))

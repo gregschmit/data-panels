@@ -238,6 +238,7 @@ export class DataPanel extends LitElement {
     _filterAdd: { state: true },
     _selected: { state: true },
     _busy: { state: true },
+    _exporting: { state: true },
     _alert: { state: true },
     _view: { state: true },
     _rowViews: { state: true },
@@ -287,6 +288,7 @@ export class DataPanel extends LitElement {
     this._selected = new Set()
 
     this._busy = false
+    this._exporting = false
     /** @type {Alert|null} */
     this._alert = null
     /** @type {View|null} */
@@ -482,6 +484,7 @@ export class DataPanel extends LitElement {
     this._seenPageSize = null
     this._resource = buildResource(config)
     this._busy = true
+    this._exporting = false
     // The connection starts first, so that no change comes between the load and the connection.
     this._startLive()
 
@@ -810,7 +813,6 @@ export class DataPanel extends LitElement {
    * @returns {Promise<import("../core/list.js").ListResult & {partial?: boolean}>}
    */
   async _loadList(resource, state, stale) {
-    const url = collectionUrl(resource)
     let query
     try {
       query = listQuery(resource, state)
@@ -818,137 +820,178 @@ export class DataPanel extends LitElement {
       // The `sortParam` option can be a function of the page.
       return { error: error?.message || String(error) }
     }
-    const result = await this._request(url, { query })
-    if (!result.ok) {
-      return { error: result.error }
+
+    if (resource.clientSide) {
+      // The page of the state is that of the list in the browser: the API gets its own pages.
+      const { page } = resource.pagination.params
+      const queryOf = (number) => (number === 1 ? query : [...query, [page, number]])
+      const list = await this._loadPages(resource, queryOf, stale)
+
+      return "records" in list ? { ...list, page: null } : list
     }
 
-    if (!resource.clientSide) {
-      return parseList(result.data, resource, state)
-    }
+    const result = await this._request(collectionUrl(resource), { query })
+    return result.ok ? parseList(result.data, resource, state) : { error: result.error }
+  }
 
-    // The page and the page size of the state are those of the list in the browser. The pages
-    // of the server start at 1, and the first of them shows their size.
-    const server = { ...state, page: 1, pageSize: null, seenPageSize: null }
-    const list = parseList(result.data, resource, server)
-    if (!("records" in list)) {
-      return list
-    }
+  /**
+   * Ask the API for every page of a list.
+   *
+   * @param {import("../core/resource.js").Resource} resource
+   * @param {(number: number) => Array<[string, *]>} queryOf  The query of a page.
+   * @param {() => boolean} stale  True when nobody waits for the list any more.
+   * @returns {Promise<{records: object[], partial?: boolean, changed?: boolean}
+   *   | {record: object} | {error: string}>}  `partial`: the list has more pages than the panel
+   *   takes. `changed`: the list changed between two requests, so records can be missing.
+   */
+  async _loadPages(resource, queryOf, stale) {
+    const url = collectionUrl(resource)
+    const pk = resource.pkField
+    const keys = new Set()
+    const records = []
+    // The pages of the server start at 1. The first of them shows their size, and the count.
+    let size = null
+    let count = null
+    let received = 0
+    let changed = false
+    for (let number = 1; number <= MAX_PAGES; number++) {
+      let query
+      try {
+        query = queryOf(number)
+      } catch (error) {
+        return { error: error?.message || String(error) }
+      }
+      const result = await this._request(url, { query })
+      if (stale()) {
+        return { records, changed }
+      }
+      // The list got shorter between two requests: this page is past its end.
+      if (number > 1 && result.status === 404) {
+        return { records, changed: true }
+      }
+      if (!result.ok) {
+        return { error: result.error }
+      }
 
-    let { records, page } = list
-    const size = records.length
-    while (page && !stale()) {
-      const more = page.count === null ? page.hasNext : records.length < page.count
-      if (!more) {
-        break
-      }
-      const number = page.page + 1
-      if (number > MAX_PAGES) {
-        return { records, page: null, partial: true }
-      }
-
-      const response = await this._request(url, {
-        query: [...query, [resource.pagination.params.page, number]],
-      })
-      // The list can get shorter between two requests: then a page is past its end.
-      if (response.status === 404) {
-        break
-      }
-      if (!response.ok) {
-        return { error: response.error }
-      }
-      const next = parseList(response.data, resource, {
-        ...server,
+      const list = parseList(result.data, resource, {
+        sort: [],
         page: number,
+        pageSize: null,
         seenPageSize: size,
       })
-      if (!("records" in next) || !next.records.length) {
-        break
+      if (!("records" in list)) {
+        return number === 1 ? list : { records, changed }
       }
-      records = records.concat(next.records)
-      page = next.page
+      if (number > 1 && !list.records.length) {
+        return { records, changed }
+      }
+
+      for (const record of list.records) {
+        const key = isBlank(record?.[pk]) ? null : String(record[pk])
+        // A record that a write moved to a later page comes a second time.
+        if (key !== null && keys.has(key)) {
+          changed = true
+          continue
+        }
+        keys.add(key)
+        records.push(record)
+      }
+      const page = list.page
+      changed ||= count !== null && page?.count != null && page.count !== count
+      count ??= page?.count ?? null
+      size ??= list.records.length
+      received += list.records.length
+      const more = page && (page.count === null ? page.hasNext : received < page.count)
+      if (!more) {
+        return { records, changed }
+      }
     }
 
-    return { records, page: null }
+    return { records, changed, partial: true }
   }
 
   /**
    * Every record of the list with its search, its filters and its order: those of all pages.
    *
-   * @returns {Promise<{records: object[], partial?: boolean} | {error: string}>}
+   * @param {() => boolean} stale
    */
-  async _loadAll() {
+  _loadAll(stale) {
     const resource = this._resource
-    const state = { ...this._listState(), page: 1, seenPageSize: null }
+    const state = { ...this._listState(), page: 1 }
     if (resource.clientSide) {
-      return { records: localList(this._all, resource, { ...state, pageSize: null }).records }
+      const all = localList(this._all || [], resource, { ...state, pageSize: null })
+
+      return { records: all.records }
     }
 
     // The largest page that the panel offers, for the fewest requests.
     const sizes = resource.pagination.pageSize
-    state.pageSize = sizes.length ? Math.max(...sizes) : null
-    const url = collectionUrl(resource)
-    let records = []
-    for (let number = 1; number <= MAX_PAGES; number++) {
-      const paged = { ...state, page: number }
-      let query
-      try {
-        query = listQuery(resource, paged)
-      } catch (error) {
-        return { error: error?.message || String(error) }
-      }
-      const result = await this._request(url, { query })
-      if (!result.ok) {
-        return { error: result.error }
-      }
-      const list = parseList(result.data, resource, paged)
-      if (!("records" in list)) {
-        return { error: list.error ?? this._t("expectedList") }
-      }
+    const pageSize = sizes.length ? Math.max(...sizes) : null
+    const queryOf = (number) => listQuery(resource, { ...state, page: number, pageSize })
 
-      records = records.concat(list.records)
-      if (!list.page?.hasNext || !list.records.length) {
-        return { records }
-      }
-    }
-
-    return { records, partial: true }
+    return this._loadPages(resource, queryOf, stale)
   }
 
   // Give the list to the user as a CSV file.
   async _export() {
-    const setupId = this._setupId
-    const resource = this._resource
-    this._busy = true
-    const list = await this._loadAll()
-    if (setupId !== this._setupId) {
+    if (this._exporting) {
       return
-    }
-    this._busy = false
-    if ("error" in list) {
-      this._alert = { type: "error", message: list.error }
-      return
-    }
-    if (list.partial) {
-      const message = this._t("tooMany", { count: list.records.length })
-      this._alert = { type: "warning", message }
     }
 
-    // The mark at the start tells a spreadsheet that the text is UTF-8.
-    const file = new Blob(["\uFEFF", toCsv(resource, list.records)], {
-      type: "text/csv;charset=utf-8",
-    })
-    const name = String(resource.title)
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "-")
-      .replace(/^-|-$/g, "")
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(file)
-    link.download = `${name || "records"}.csv`
-    link.click()
-    // The browser has the file by the time that it is idle again.
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-    this._emit("dp-export", { records: list.records })
+    const setupId = this._setupId
+    const stale = () => setupId !== this._setupId
+    this._exporting = true
+    try {
+      // A load in progress can still change the filters (see `_takeHeld`). The file is of the
+      // list that the user sees after it.
+      if (this._loading) {
+        await this.refresh({ quiet: true })
+      }
+      if (stale()) {
+        return
+      }
+
+      const resource = this._resource
+      const list = await this._loadAll(stale)
+      if (stale()) {
+        return
+      }
+      if (!("records" in list)) {
+        this._alert = { type: "error", message: list.error ?? this._t("expectedList") }
+        return
+      }
+      if (list.changed) {
+        this._alert = { type: "warning", message: this._t("listChanged") }
+      } else if (list.partial) {
+        const message = this._t("tooMany", { count: list.records.length })
+        this._alert = { type: "warning", message }
+      }
+
+      // The mark at the start tells a spreadsheet that the text is UTF-8.
+      const file = new Blob(["\uFEFF", toCsv(resource, list.records)], {
+        type: "text/csv;charset=utf-8",
+      })
+      const name = String(resource.title)
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/^-|-$/g, "")
+      const link = document.createElement("a")
+      link.href = URL.createObjectURL(file)
+      link.download = `${name || "records"}.csv`
+      link.click()
+      // The browser has the file by the time that it is idle again.
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      this._emit("dp-export", { records: list.records })
+    } catch (error) {
+      // An option of the page, such as `headers`, can be a function that fails.
+      if (!stale()) {
+        this._alert = { type: "error", message: error?.message || String(error) }
+      }
+    } finally {
+      if (!stale()) {
+        this._exporting = false
+      }
+    }
   }
 
   // With `clientSide`, a change of the sort order, the search, a filter or the page needs no
@@ -975,6 +1018,12 @@ export class DataPanel extends LitElement {
 
     this._sampled = true
     this._resource = buildResource(this._config, this._schema, records[0])
+    // The record can make the filter of a field a range: the value must be one of a range then.
+    this._filters = Object.fromEntries(
+      this._cleanFilters(
+        Object.entries(this._filters).filter(([name]) => name in this._resource.fields),
+      ),
+    )
     this._openPinned()
     return this._takeHeld()
   }
@@ -1457,7 +1506,7 @@ export class DataPanel extends LitElement {
     const name = typeof this._config.urlState === "string" ? this._config.urlState : this.id
     // The key of a record in the path is no part of the name: each record of a nested resource
     // would have a count of its own.
-    const path = this._resource.url.replace(/\/[^/]*\d[^/]*(?=\/|$)/g, "/*")
+    const path = this._resource.url.replace(/\/(\d+|[\da-f]{8}-[\da-f-]{27})(?=\/|$)/gi, "/*")
     const key = `data-panels:filters:${name || path}`
     // A browser can refuse the store, for example in a private window.
     try {
@@ -3099,7 +3148,9 @@ export class DataPanel extends LitElement {
     const listed = sortable.some((field) => [field.name, `-${field.name}`].includes(sorted))
 
     return html`<div class="dp-header">
-        <span class="dp-title">${resource.title} ${this._busy ? this._spinner() : nothing}</span>
+        <span class="dp-title"
+          >${resource.title} ${this._busy || this._exporting ? this._spinner() : nothing}</span
+        >
         <span class="dp-toolbar">
           ${
             loaded && resource.searchable && !this._isSingular
@@ -3203,6 +3254,7 @@ export class DataPanel extends LitElement {
                   label: this._t("export"),
                   icon: "download",
                   action: "export",
+                  disabled: this._exporting,
                   onClick: () => this._export(),
                 })
               : nothing
@@ -3287,6 +3339,7 @@ export class DataPanel extends LitElement {
             change,
             resource.words,
             remove,
+            this._filterChoices(field, raw),
           )
         },
       )}
@@ -3305,6 +3358,34 @@ export class DataPanel extends LitElement {
           : nothing
       }
     </div>`
+  }
+
+  /**
+   * The records that the filter of an association offers. A list that the API gives in one page
+   * is a choice. A longer list keeps the box for the key of a record.
+   *
+   * @returns {Array<{value: string, label: string}>|null}
+   */
+  _filterChoices(field, raw) {
+    const association = field.association
+    if (!association?.src || !association.select || field.options || field.filter === "range") {
+      return null
+    }
+
+    const list = this._loadOptions(field)
+    if (list.failed || this._optionsOf(association.src).long) {
+      return null
+    }
+
+    const choices = list.records.map((item) => ({
+      value: String(item[association.pk]),
+      label: summarize(field, item),
+    }))
+    // The choice of the address shows while the list loads.
+    if (!isBlank(raw) && !choices.some((choice) => choice.value === raw)) {
+      choices.unshift({ value: raw, label: String(this._optionLabel(field, raw) ?? raw) })
+    }
+    return choices
   }
 
   // A box that lists the fields with no filter yet. The user chooses one, or types its name.

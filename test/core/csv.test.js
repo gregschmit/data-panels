@@ -64,3 +64,26 @@ test("keeps a spreadsheet from running the text of the API as a formula", () => 
   assert.equal(csvCell(text, "-12.50"), "-12.50")
   assert.equal(csvCell(text, " padded "), '" padded "')
 })
+
+test("finds a formula after the spaces that a spreadsheet takes away", () => {
+  const text = resource.fields.name
+  assert.equal(csvCell(text, " =1+1"), "' =1+1")
+  assert.equal(csvCell(text, "\n@cmd"), '"\'\n@cmd"')
+  assert.equal(csvCell(text, "\tname"), "'\tname")
+  assert.equal(csvCell(text, " -5"), '" -5"', "a number stays a number")
+})
+
+test("names a column by its field when the label is no text", () => {
+  const labeled = {
+    ...resource,
+    fields: { ...resource.fields, id: { ...resource.fields.id, label: {} } },
+  }
+  assert.equal(toCsv(labeled, [], ["id", "name"]), "ID,Name\r\n")
+})
+
+test("takes a field that only the list of the export names", () => {
+  const extra = buildResource(
+    mergeConfig({ src: "/a", fields: ["id"], exportFields: ["id", "login"] }),
+  )
+  assert.equal(toCsv(extra, [{ id: 1, login: "bob" }]), "ID,Login\r\n1,bob\r\n")
+})
