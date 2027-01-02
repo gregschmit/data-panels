@@ -112,7 +112,48 @@ test("puts the label above the first value when no column is free", async () => 
   assert.ok(labeled.querySelector("th") === null)
   assert.deepEqual(cellsOf(labeled), ["Totals 170", "", ""])
   assert.equal(text(labeled.querySelector("td[data-field=age] > .dp-summary-label")), "Totals")
-  assert.deepEqual(cellsOf(plain), ["max 48", "", ""])
+  // A screen reader still gets a name for the row.
+  assert.deepEqual(cellsOf(plain), ["Summary max 48", "", ""])
+  assert.ok(plain.querySelector("td[data-field=age] > .dp-sr"))
+})
+
+test("keeps the label out of the column of the boxes, which is too narrow for it", async () => {
+  const panel = await mount("/api/users", {
+    ...config,
+    listFields: ["age", "login"],
+    selectable: true,
+    summary: [
+      { label: "All records", fields: { age: "sum" } },
+      { label: "Gone", src: "/api/nothing", fields: { age: true } },
+    ],
+  })
+  const [row, failed] = summary(panel)
+
+  assert.ok(row.querySelector("th") === null)
+  assert.deepEqual(cellsOf(row), ["", "All records 170", "", ""])
+  assert.equal(row.children.length, rows(panel)[0].children.length)
+  assert.deepEqual(cellsOf(failed), ["", "Gone [404] Not found. (3)"])
+})
+
+test("follows the columns as the user arranged them", async () => {
+  localStorage.setItem(
+    "data-panels:columns:/api/users",
+    JSON.stringify({ order: ["is_admin", "balance", "login", "age"], hidden: ["age"], shown: [] }),
+  )
+  const panel = await mount("/api/users", {
+    ...config,
+    summary: [
+      { label: "Page", fields: { age: "sum", balance: "sum" } },
+      { label: "Ages", fields: { age: "max" } },
+      { label: "Admins", fields: { is_admin: "count" } },
+    ],
+  })
+
+  // The column of the ages is out, and so is the row that has only a value for it.
+  assert.deepEqual(summary(panel).map(cellsOf), [
+    ["Page", "1,373.1", "", ""],
+    ["Admins 1", "", "", ""],
+  ])
 })
 
 test("leaves out a row that has no column in the table, and the foot with no row", async () => {
@@ -219,6 +260,91 @@ test("shows the list before the answer of a slow endpoint, and drops a late answ
   assert.deepEqual(cellsOf(summary(panel)[0]), ["All", "59", "", "", ""])
 })
 
+test("shows no answer of another list while the endpoint is slow", async () => {
+  const errors = []
+  const panel = await mount(
+    "/api/users",
+    {
+      ...config,
+      summary: [
+        { label: "All", src: "/api/users/summary", fields: { age: { key: "age.max" } } },
+        { label: "Gone", src: "/api/nothing", fields: { age: true } },
+      ],
+    },
+    (node) => node.addEventListener("dp-error", (event) => errors.push(event.detail.error)),
+  )
+  const shown = () => summary(panel).map(cellsOf)
+  assert.deepEqual(shown(), [
+    ["All", "69", "", "", ""],
+    ["Gone", "[404] Not found. (4)"],
+  ])
+
+  // The same list again: the values stay until the new ones come.
+  let release = hold((call) => !call.path.startsWith("/api/users?"))
+  panel.refresh()
+  await tick(panel, 10)
+  assert.deepEqual(shown()[0], ["All", "69", "", "", ""])
+  release()
+  await settle(panel)
+
+  // Another list: its rows are empty until their own values come.
+  release = hold((call) => !call.path.startsWith("/api/users?"))
+  const input = header(panel).querySelector("input[type=search]")
+  input.value = "alice"
+  input.dispatchEvent(new Event("change", { bubbles: true }))
+  await tick(panel, 10)
+  assert.equal(rows(panel).length, 5)
+  assert.deepEqual(shown(), [
+    ["All", "", "", "", ""],
+    ["Gone", "", "", "", ""],
+  ])
+
+  release()
+  await settle(panel)
+  assert.deepEqual(shown(), [
+    ["All", "59", "", "", ""],
+    ["Gone", "[404] Not found. (4)"],
+  ])
+  assert.equal(errors.length, 3)
+})
+
+test("takes no answer while the panel is out of the page, and asks when it returns", async () => {
+  const errors = []
+  const panel = await mount(
+    "/api/users",
+    {
+      ...config,
+      summary: [
+        { label: "All", src: "/api/users/summary", fields: { age: { key: "age.max" } } },
+        { label: "Gone", src: "/api/nothing", fields: { age: true } },
+      ],
+    },
+    (node) => node.addEventListener("dp-error", (event) => errors.push(event.detail.error)),
+  )
+  assert.equal(errors.length, 1)
+
+  const release = hold((call) => !call.path.startsWith("/api/users?"))
+  panel.refresh()
+  await tick(panel, 10)
+  panel.remove()
+  release()
+  await tick(panel, 10)
+  assert.equal(errors.length, 1, "no event from a panel that is out of the page")
+
+  const requests = asked().length
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(asked().length, requests + 1)
+  assert.equal(errors.length, 2)
+  assert.deepEqual(cellsOf(summary(panel)[0]), ["All", "69", "", "", ""])
+
+  // A panel that had all of its answers asks nothing when it returns.
+  panel.remove()
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(asked().length, requests + 1)
+})
+
 // Put a panel in the page, and wait for its list, but not for a response that the test holds.
 async function mountHeld(options) {
   const panel = place("/api/users", options)
@@ -250,6 +376,63 @@ test("says in the row that its endpoint failed, and tells the page", async () =>
   // The list itself is good.
   assert.ok(panel.querySelector(".dp-alert") === null)
   assert.equal(rows(panel).length, 5)
+})
+
+test("says in the row that the address of its endpoint is no address", async () => {
+  const errors = []
+  const panel = await mount(
+    "/api/users",
+    { ...config, summary: { label: "Bad", src: "http://[invalid", fields: { age: true } } },
+    (node) => node.addEventListener("dp-error", (event) => errors.push(event.detail.error)),
+  )
+
+  assert.equal(errors.length, 1)
+  assert.deepEqual(cellsOf(summary(panel)[0]), ["Bad", `${errors[0]} (4)`])
+  assert.equal(rows(panel).length, 5)
+})
+
+test("asks no endpoint for a list with no records", async () => {
+  const panel = await mount("/api/users", {
+    ...config,
+    summary: { label: "All", src: "/api/users/summary", fields: { age: { key: "age.max" } } },
+  })
+  assert.equal(asked().length, 1)
+
+  await search(panel, "nobody")
+  assert.equal(rows(panel).length, 0)
+  assert.equal(asked().length, 1)
+
+  await search(panel, "alice")
+  assert.deepEqual(asked().slice(1), ["/api/users/summary?search=alice"])
+  assert.deepEqual(cellsOf(summary(panel)[0]), ["All", "59", "", "", ""])
+})
+
+test("shows no label for a cell that has nothing to show", async () => {
+  const { nothing } = await import("../../src/index.js")
+  const panel = await mount("/api/users", {
+    ...config,
+    summary: {
+      label: "All",
+      fields: {
+        age: { key: "missing", label: "avg" },
+        balance: { calc: "sum", label: "none", render: () => nothing },
+        is_admin: { calc: "count", label: "null", render: () => null },
+      },
+    },
+  })
+
+  assert.deepEqual(cellsOf(summary(panel)[0]), ["All", "", "", "", ""])
+})
+
+test("keeps the label of a row that failed when no column is free for it", async () => {
+  const panel = await mount("/api/users", {
+    ...config,
+    summary: { label: "All", src: "/api/nothing", fields: { login: true } },
+  })
+  const [row] = summary(panel)
+
+  assert.deepEqual(cellsOf(row), ["All [404] Not found. (5)"])
+  assert.equal(text(row.querySelector("td.dp-summary-error > .dp-summary-label")), "All")
 })
 
 test("calculates from every record of a list in the browser with `all`", async () => {
@@ -364,7 +547,7 @@ test("says the names of the calculations in the words of the panel", async () =>
   })
 
   assert.deepEqual(cellsOf(summary(panel)[0]), [
-    "Anzahl 5",
+    "Zusammenfassung Anzahl 5",
     "Durchschnitt 34",
     "Summe 1.373,1",
     "Anzahl 1",

@@ -80,22 +80,25 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-// A number of a record. A text can be a number: APIs send decimals that way.
+// A number of a record, or NaN. A text can be a number: APIs send decimals that way. A text
+// of spaces is no zero, and a number with no end is none to calculate with.
 function toNumber(value) {
-  return isBlank(value) || typeof value === "object" ? NaN : Number(value)
+  if (isBlank(value) || typeof value === "object" || String(value).trim() === "") {
+    return NaN
+  }
+
+  const number = Number(value)
+  return Number.isFinite(number) ? number : NaN
 }
 
 function numbers(values) {
   return values.map(toNumber).filter((number) => !Number.isNaN(number))
 }
 
-// Amounts such as 0.1 and 0.2 do not add up to 0.3 in binary.
+// Amounts such as 0.1 and 0.2 do not add up to 0.3 in binary. A number of JavaScript is good
+// for 15 digits.
 function round(number) {
-  return Number(number.toFixed(10))
-}
-
-function total(values) {
-  return numbers(values).reduce((sum, number) => sum + number, 0)
+  return Number(number.toPrecision(15))
 }
 
 const TIMES = ["date", "datetime", "time"]
@@ -106,8 +109,9 @@ function rank(field, value) {
     return toNumber(value)
   }
 
-  // A time of day has no date.
-  const text = /^\d{2}:\d{2}/.test(value) ? `2000-01-01T${value}Z` : value
+  // A time of day has no date, and most have no zone.
+  const zone = /(Z|[-+]\d{2}(:?\d{2})?)$/i.test(value) ? "" : "Z"
+  const text = /^\d{2}:\d{2}/.test(value) ? `2000-01-01T${value}${zone}` : value
   return new Date(text).getTime()
 }
 
@@ -129,11 +133,13 @@ function extreme(values, field, sign) {
 
 /** @type {Record<SummaryCalc, (values: *[], field: Field) => *>} */
 const CALCS = {
-  sum: (values) => round(total(values)),
+  sum: (values) => round(numbers(values).reduce((sum, number) => sum + number, 0)),
   average: (values) => {
-    const count = numbers(values).length
+    const list = numbers(values)
+    // Step by step, so that large numbers do not add up to more than a number can hold.
+    const mean = list.reduce((before, number, i) => before + (number - before) / (i + 1), 0)
 
-    return count ? round(total(values) / count) : null
+    return list.length ? round(mean) : null
   },
   min: (values, field) => extreme(values, field, -1),
   max: (values, field) => extreme(values, field, 1),
@@ -240,6 +246,8 @@ export function summaryValue(cell, context) {
 }
 
 const NUMBERS = ["integer", "number", "decimal"]
+// A number that an API sends as text, as it does for a decimal.
+const NUMERIC = /^-?(\d+|\d*\.\d+)([eE][-+]?\d+)?$/
 
 /**
  * The text of a value of a summary cell.
@@ -258,7 +266,10 @@ export function summaryText(cell, field, value, resource) {
     return String(value)
   }
 
-  if (typeof value === "number") {
+  // The first or the last moment of a column is a moment, also when the API counts its time.
+  const moment = TIMES.includes(field.type) && (cell.calc === "min" || cell.calc === "max")
+  const numeric = typeof value === "number" || (typeof value === "string" && NUMERIC.test(value))
+  if (numeric && !moment && (typeof value === "number" || !TIMES.includes(field.type))) {
     // The format of the field is for its amounts: a count of dollars is no dollars, and a
     // number below a column of names has no format of that column.
     const amount = cell.calc !== "count" && NUMBERS.includes(field.type)
@@ -270,8 +281,17 @@ export function summaryText(cell, field, value, resource) {
       resource?.locale,
     )
   }
+  // The field shows a value of its own type: an amount, a moment, a box that is on or off, a
+  // record. Other words below the column show as they are.
+  const own =
+    NUMBERS.includes(field.type) ||
+    TIMES.includes(field.type) ||
+    typeof value === "object" ||
+    (field.type === "boolean" && typeof value === "boolean")
+  if (!own) {
+    return String(value)
+  }
 
-  // The value is one of the column, or the API gave it as the column has its values.
   return formatValue(
     { ...field, options: null, format: cell.format ?? field.format },
     value,

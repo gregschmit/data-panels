@@ -339,10 +339,12 @@ panel.config = {
 A scope with no `filters` sends its name in the parameter of `scopeParam` (`scope`). A name has
 no comma: the comma parts the names of a list. A scope with `filters` sets a filter for each
 field that it names, with the value as the API takes it. A list of two values, `[from, to]`, is
-always a range, and `null` leaves one end open. The user gets no filter of these fields, so that
-a filter cannot go against a scope: the Filters button does not offer them, and the address of
-the page cannot set them. A name in `filters` that is no field is a query parameter, which the
-panel sends as it is (a range as `name_gte` and `name_lte`). A blank value sets nothing.
+always a range, and `null` leaves one end open. Only for a field with a fixed set of choices,
+a list is a list of choices, and goes to the API as it is. The user gets no filter of these
+fields, so that a filter cannot go against a scope: the Filters button does not offer them, and
+the address of the page cannot set them. A name in `filters` that is no field is a query
+parameter, which the panel sends as it is (a range as `name_gte` and `name_lte`). A blank value
+sets nothing.
 
 An entry with a list of `scopes` is a group. The user chooses one scope of a group, or with
 `multiple` any number of them, and the scopes of all the groups go into one request. Scopes with
@@ -394,13 +396,15 @@ The name of a calculation gives its value from the records of the page: `sum`, `
 `max` or `count`. A count is of the values that are not blank, not false and not an empty list,
 so the count of a column of checkboxes is the count of the boxes that are on. The value shows as
 the column shows its values: the sum of a column of dollars is in dollars, and the last day of a
-column of dates is a date.
+column of dates is a date. The calculations are in the numbers of JavaScript, which are good for
+about 15 digits.
 
 A value of all the records comes from the API. An API can send it with each page, at the top
 level of the response, and a cell with a `key` reads it there. A row with `src` asks an endpoint
 of its own after each load of the list, and `key` then reads the answer of that endpoint. The
 request has the search, the filters and the scopes of the list (not its order or its page), so
-the values are of the same records.
+the values are of the same records. While the answer for another list is on its way, the row is
+empty.
 
 ```js
 panel.config = {
@@ -456,9 +460,13 @@ panel.config = {
 }
 ```
 
-The label of a row takes the columns before its first value. A row shows when one of its cells
-has a column in the table, and the page has records. When the endpoint of a row fails, the row
-says why, and the panel sends `dp-error`. The file of an export has no summary.
+The label of a row takes the columns before its first value. With no such column, it is above
+the first value. A row shows when one of its cells has a column in the table, and the page has
+records: a list with no records asks no endpoint. When the endpoint of a row fails, the row says
+why, and the panel sends `dp-error`. The file of an export has no summary.
+
+With `live`, a change of one record loads the whole list when a row reads the response of the
+list, or has a function: the load of one record does not give those values again.
 
 ### Columns
 

@@ -797,6 +797,10 @@ const CSS = `
     font-weight: 400;
     white-space: normal;
   }
+  data-panel td.dp-summary-error > .dp-summary-label {
+    color: var(--_dp-fg);
+    font-weight: 600;
+  }
 
   /* The button is as wide as the column: the name at its start, and the arrows at its end,
      with some room before the next column. */

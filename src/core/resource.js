@@ -234,8 +234,9 @@ import { phrase } from "./words.js"
  * @property {string} [label]  Default: made from the name.
  * @property {Record<string, *>} [filters]  The filters that the scope sets, by field, with
  *   values as the API takes them. A range takes `[from, to]`. A name that is no field is a
- *   query parameter (and `[from, to]` makes `name_gte` and `name_lte` of it). A scope with
- *   filters sends no scope parameter, and the user gets no filter of these fields.
+ *   query parameter (and `[from, to]` makes `name_gte` and `name_lte` of it). For a field with
+ *   a fixed set of choices, a list is a list of choices, which goes to the API as it is. A
+ *   scope with filters sends no scope parameter, and the user gets no filter of these fields.
  */
 
 /**
@@ -1354,7 +1355,7 @@ export function buildResource(config, schema = null, sample = null) {
       const association = fields[name].association
       const param = association?.param
       const pair = association && association.input !== "form" && param !== name
-      return taken.includes(pair && param in schemaFields ? param : name)
+      return taken.includes(pair && Object.hasOwn(schemaFields, param) ? param : name)
     }
 
     return names.filter((name) => !keys.has(name) && inBody(name))

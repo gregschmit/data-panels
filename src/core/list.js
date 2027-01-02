@@ -397,8 +397,13 @@ export function summaryQuery(resource, state) {
     ...filterPairs(resource, state, scoped.filters),
     ...scoped.query,
   ]
+  // `src` and the `query` option can set the order and the page too.
+  const { page, pageSize, offset, cursor } = resource.pagination.params
+  const place = [page, pageSize, offset, cursor, resource.sortParam]
 
-  return mergePairs(resource.baseQuery, own, Object.entries(resource.query))
+  return mergePairs(resource.baseQuery, own, Object.entries(resource.query)).filter(
+    ([name]) => !place.includes(name),
+  )
 }
 
 /**

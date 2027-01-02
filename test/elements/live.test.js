@@ -449,6 +449,30 @@ test("loads only the record that a message names", async () => {
   assert.deepEqual(requests(before + 1), ["GET /api/users/2"])
 })
 
+test("loads the list for one record when a summary row reads the response of the list", async () => {
+  const totals = (given) => ({ live: named, summary: { label: "All", fields: { age: given } } })
+  const foot = (panel) => text(panel.querySelector("tfoot td[data-field=age]"))
+  const panel = await mount("/api/users?totals=1", totals({ key: "totals.age.max" }))
+  await open(panel)
+  const before = mock.calls.length
+
+  // The load of one record would leave the value of the whole list as it was.
+  mock.api.users[1].age = 99
+  await say(panel, { id: 2 })
+  assert.deepEqual(requests(before), ["GET /api/users?totals=1"])
+  assert.equal(foot(panel), "99")
+
+  // A row of the page follows the record with no load of the list.
+  panel.remove()
+  const page = await mount("/api/users", totals("max"))
+  await open(page)
+  const start = mock.calls.length
+  mock.api.users[1].age = 98
+  await say(page, { id: 2 })
+  assert.deepEqual(requests(start), ["GET /api/users/2"])
+  assert.equal(foot(page), "98")
+})
+
 test("takes the record from the message, with no request", async () => {
   const panel = await mount("/api/users", { live: named })
   await open(panel)

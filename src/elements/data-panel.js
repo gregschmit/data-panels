@@ -418,6 +418,8 @@ export class DataPanel extends LitElement {
     /** The query of those answers, and the number of the last request for them. */
     this._summaryQuery = null
     this._summaryId = 0
+    /** A request for those answers is on its way. */
+    this._summaryBusy = false
     /** @type {import("../core/list.js").SortKey[]} */
     this._sort = []
     this._search = ""
@@ -599,6 +601,9 @@ export class DataPanel extends LitElement {
           this._wantPage = 1
         }
         this.refresh()
+      } else {
+        // An answer for a summary row that was on its way is lost.
+        this._loadSummary(false)
       }
     }
     this.updateComplete.then(back, back)
@@ -618,6 +623,13 @@ export class DataPanel extends LitElement {
       if (this._loading) {
         this._busy = false
       }
+    }
+    // The answer for a summary row must not come to a panel that is out of the page. The
+    // panel asks again when it returns.
+    if (this._summaryBusy) {
+      this._summaryBusy = false
+      this._summaryId++
+      this._summaryQuery = null
     }
     this._endLoad()
     // An export stops with the leave (see `_export`).
@@ -824,20 +836,30 @@ export class DataPanel extends LitElement {
   _request(url, options = {}) {
     const config = this._config
     const method = (options.method || "GET").toUpperCase()
-    const target = new URL(url, location.href)
+    // An option of the page failed: no request goes, and each caller shows the reason.
+    const failed = (error) =>
+      Promise.resolve({ ok: false, status: 0, data: null, error: error?.message || String(error) })
+
+    let target
+    let own
+    try {
+      target = new URL(url, location.href)
+      own = target.origin === new URL(config.src, location.href).origin
+    } catch (error) {
+      // An address that is no URL.
+      return failed(error)
+    }
 
     // The headers can hold a secret, so only the API of this panel gets them.
     let extra = null
-    if (target.origin === new URL(config.src, location.href).origin) {
+    if (own) {
       try {
         extra =
           typeof config.headers === "function"
             ? config.headers({ url: target.href, method })
             : config.headers
       } catch (error) {
-        // An option of the page failed: no request goes, and each caller shows the reason.
-        const message = error?.message || String(error)
-        return Promise.resolve({ ok: false, status: 0, data: null, error: message })
+        return failed(error)
       }
     }
     const csrf = config.csrf && !SAFE_METHODS.includes(method) ? csrfHeaders(target) : {}
@@ -1046,8 +1068,9 @@ export class DataPanel extends LitElement {
    */
   async _loadSummary(again = true) {
     const resource = this._resource
-    const rows = [...resource.summary.entries()].filter(([, row]) => row.src)
-    if (!rows.length || this._isSingular) {
+    const rows = [...(resource?.summary ?? []).entries()].filter(([, row]) => row.src)
+    // A list with no records shows no summary.
+    if (!rows.length || this._isSingular || !this._records?.length) {
       return
     }
 
@@ -1056,14 +1079,19 @@ export class DataPanel extends LitElement {
     if (!again && text === this._summaryQuery) {
       return
     }
+    // The answers of another query are of other records: the rows wait for their own.
+    if (text !== this._summaryQuery) {
+      this._summaryData = new Map()
+    }
     this._summaryQuery = text
 
     const id = ++this._summaryId
     const setupId = this._setupId
+    this._summaryBusy = true
     await Promise.all(
       rows.map(async ([place, row]) => {
         const result = await this._request(row.src, { query })
-        // A newer request, or a new configuration, makes this answer stale.
+        // A newer request, a new configuration, or a leave of the page makes this answer stale.
         if (id !== this._summaryId || setupId !== this._setupId) {
           return
         }
@@ -1075,6 +1103,18 @@ export class DataPanel extends LitElement {
         }
       }),
     )
+    if (id === this._summaryId) {
+      this._summaryBusy = false
+    }
+  }
+
+  // The response of the list has values that the load of one record does not give: those of
+  // a summary row that reads it. A function of a row can read it too.
+  _readsList() {
+    const reads = (cell) =>
+      cell.key !== null || cell.content || cell.render || typeof cell.calc === "function"
+
+    return this._resource.summary.some((row) => !row.src && Object.values(row.cells).some(reads))
   }
 
   // The prefix of this panel's parameters in the address of the page. Null: not in the address.
@@ -1763,7 +1803,7 @@ export class DataPanel extends LitElement {
     const id = isObject(change) && !isBlank(change.id) ? String(change.id) : null
     const room = this._liveOnes.size < LIVE_ONES || this._liveOnes.has(id)
     // One record is the whole of a singular resource.
-    if (id === null || this._isSingular || !room) {
+    if (id === null || this._isSingular || !room || this._readsList()) {
       this._liveWhole = true
     } else {
       // The parts of a record that came in one burst add up. A message with no record asks for
@@ -5534,19 +5574,25 @@ export class DataPanel extends LitElement {
   }
 
   _renderSummaryRow(resource, row, place, columns) {
-    // The columns before the first value, with that of the checkboxes, are free for the label.
+    // The columns before the first value are free for the label, and the column of the
+    // checkboxes goes with them. That column alone is too narrow for a label.
     const lead = columns.findIndex((field) => Object.hasOwn(row.cells, field.name))
-    const free = lead + (resource.selectable ? 1 : 0)
+    const boxes = resource.selectable ? 1 : 0
     const name = row.label
       ? html`<span class="dp-summary-label">${row.label}</span>`
       : html`<span class="dp-sr">${this._t("Summary")}</span>`
-    const head = free ? html`<th scope="row" colspan=${free}>${name}</th>` : nothing
+    let head = boxes ? html`<td></td>` : nothing
+    if (lead) {
+      head = html`<th scope="row" colspan=${lead + boxes}>${name}</th>`
+    }
 
     const answer = row.src ? this._summaryData.get(place) : null
     if (answer?.error) {
       return html`<tr class="dp-summary" data-summary=${place}>
         ${head}
-        <td class="dp-summary-error" colspan=${columns.length - lead + 1}>${answer.error}</td>
+        <td class="dp-summary-error" colspan=${columns.length - lead + 1}>
+          ${lead ? nothing : name} ${answer.error}
+        </td>
       </tr>`
     }
 
@@ -5559,9 +5605,7 @@ export class DataPanel extends LitElement {
         : nothing
 
       // With no free column, the label goes above the first value.
-      return html`<td data-field=${field.name}>
-        ${!free && !i && row.label ? name : nothing} ${content}
-      </td>`
+      return html`<td data-field=${field.name}>${!lead && !i ? name : nothing} ${content}</td>`
     })
 
     return html`<tr class="dp-summary" data-summary=${place}>
@@ -5585,7 +5629,8 @@ export class DataPanel extends LitElement {
     const content = cell.render
       ? cell.render(value, context)
       : summaryText(cell, context.field, value, resource)
-    if (content === "") {
+    // A cell with nothing to show has no label.
+    if (isBlank(content) || content === nothing) {
       return nothing
     }
 
