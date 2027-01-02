@@ -183,8 +183,16 @@ An API can take the place of the first record of a page in place of the number o
 panel.config = { pagination: { params: { offset: "offset", pageSize: "limit" } } }
 ```
 
-The panel does this by itself when the OpenAPI document lists `offset` and no page number, as
-the `LimitOffsetPagination` of Django REST Framework does.
+An API can also give a cursor for the next page, in the `next` of each page: a link with the
+cursor in its query, or the cursor itself. Name the parameter, and the panel sends the cursor
+back. The user then goes one page on or one page back, because such a list has no page numbers.
+
+```js
+panel.config = { pagination: { params: { cursor: "cursor" } } }
+```
+
+The panel does both by itself when the OpenAPI document lists `offset` or `cursor` and no page
+number, as the `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework do.
 
 The Filter button opens the filters. The user adds a filter from a box that lists the fields of
 `filterFields`: a click shows them all, and the letters that the user types find one. Each filter

@@ -20,6 +20,7 @@ import {
   formatSort,
   listQuery,
   localList,
+  nextCursor,
   pageWindow,
   parseList,
   parseSort,
@@ -294,6 +295,10 @@ export class DataPanel extends LitElement {
     this._wantPage = null
     this._wantPageSize = null
     this._seenPageSize = null
+    /** For an API that pages by a cursor: the cursor of each page that the panel knows, by the
+     * number of the page, and the list (its order, search and filters) that they belong to. */
+    this._cursors = new Map()
+    this._cursorList = null
     /** @type {Set<*>} The keys of the selected rows. */
     this._selected = new Set()
 
@@ -531,6 +536,8 @@ export class DataPanel extends LitElement {
     this._wantPage = config.pagination.initialPage
     this._wantPageSize = config.pagination.pageSize[0] ?? null
     this._seenPageSize = null
+    this._cursors = new Map()
+    this._cursorList = null
     this._resource = buildResource(config)
     this._busy = true
     this._exporting = false
@@ -899,17 +906,39 @@ export class DataPanel extends LitElement {
 
     if (resource.clientSide) {
       // The page of the state is that of the list in the browser: the API gets its own pages.
-      const { page, offset } = resource.pagination.params
-      const queryOf = (number, received) =>
-        number === 1 ? query : [...query, offset ? [offset, received] : [page, number]]
+      const { page, offset, cursor } = resource.pagination.params
+      const queryOf = (number, received, next) => {
+        if (number === 1) {
+          return query
+        }
+        if (cursor) {
+          return [...query, [cursor, next]]
+        }
+
+        return [...query, offset ? [offset, received] : [page, number]]
+      }
       const list = await this._loadPages(resource, queryOf, stale)
 
       return "records" in list ? { ...list, page: null } : list
     }
 
+    const { offset, cursor } = resource.pagination.params
+    if (cursor) {
+      // A cursor is a place in one list: another order, search or filter starts at the first
+      // page. So does a page that no page before it gave the cursor of.
+      const list = JSON.stringify(listQuery(resource, { ...state, page: 1, cursor: null }))
+      if (list !== this._cursorList) {
+        this._cursorList = list
+        this._cursors = new Map()
+      }
+      const page = this._cursors.has(state.page) ? state.page : 1
+      this._wantPage = page
+      state = { ...state, page, cursor: this._cursors.get(page) ?? null }
+      query = listQuery(resource, state)
+    }
+
     // The place of a later page is a count of records. With no size for the pages, only the
     // first page can show it.
-    const { offset } = resource.pagination.params
     if (offset && (state.page || 1) > 1 && !(state.seenPageSize ?? state.pageSize)) {
       const start = { ...state, page: 1 }
       const result = await this._request(collectionUrl(resource), {
@@ -931,15 +960,28 @@ export class DataPanel extends LitElement {
     }
 
     const result = await this._request(collectionUrl(resource), { query })
-    return result.ok ? parseList(result.data, resource, state) : { error: result.error }
+    const list = result.ok ? parseList(result.data, resource, state) : { error: result.error }
+    if (cursor && list.page && !stale()) {
+      // The page has no number for the API: the user goes on, or back, one page at a time.
+      const next = nextCursor(result.data, cursor)
+      if (next) {
+        this._cursors.set(list.page.page + 1, next)
+      } else {
+        this._cursors.delete(list.page.page + 1)
+      }
+      list.page = { ...list.page, totalPages: null, hasNext: Boolean(next) }
+    }
+
+    return list
   }
 
   /**
    * Ask the API for every page of a list.
    *
    * @param {import("../core/resource.js").Resource} resource
-   * @param {(number: number, received: number) => Array<[string, *]>} queryOf  The query of a
-   *   page, from its number and from the count of the records that came before it.
+   * @param {(number: number, received: number, cursor: string|null) => Array<[string, *]>}
+   *   queryOf  The query of a page, from its number, from the count of the records that came
+   *   before it, and from the cursor that the page before it gave.
    * @param {() => boolean} stale  True when nobody waits for the list any more.
    * @returns {Promise<{records: object[], partial?: boolean, changed?: boolean}
    *   | {record: object} | {error: string}>}  `partial`: the list has more pages than the panel
@@ -956,10 +998,12 @@ export class DataPanel extends LitElement {
     let received = 0
     let changed = false
     let before = null
+    const cursorParam = resource.pagination.params.cursor
+    let cursor = null
     for (let number = 1; number <= MAX_PAGES; number++) {
       let query
       try {
-        query = queryOf(number, received)
+        query = queryOf(number, received, cursor)
       } catch (error) {
         return { error: error?.message || String(error) }
       }
@@ -1019,7 +1063,12 @@ export class DataPanel extends LitElement {
       received += list.records.length
       // The last page can come with no count of its own.
       const total = page?.count ?? count
-      const more = page && (total === null ? page.hasNext : received < total)
+      let more = page && (total === null ? page.hasNext : received < total)
+      if (cursorParam) {
+        // Only the cursor of the next page leads to it.
+        cursor = nextCursor(result.data, cursorParam)
+        more = Boolean(cursor)
+      }
       if (!more) {
         return { records, changed: changed || (total !== null && received < total) }
       }
@@ -1045,8 +1094,8 @@ export class DataPanel extends LitElement {
     // The largest page that the panel offers, for the fewest requests.
     const sizes = resource.pagination.pageSize
     const pageSize = sizes.length ? Math.max(...sizes) : null
-    const queryOf = (number, offset) =>
-      listQuery(resource, { ...state, page: number, pageSize, offset })
+    const queryOf = (number, offset, cursor) =>
+      listQuery(resource, { ...state, page: number, pageSize, offset, cursor })
 
     return this._loadPages(resource, queryOf, stale)
   }

@@ -8,6 +8,7 @@ import {
   formatSort,
   listQuery,
   localList,
+  nextCursor,
   pageWindow,
   parseList,
   parseSort,
@@ -66,6 +67,31 @@ test("gives the place of the first record to an API that pages by an offset", ()
   )
   assert.equal(query({ page: null, pageSize: null }), "is_admin=true&team=3")
   assert.equal(query({ page: 9, pageSize: 5, offset: 7 }), "is_admin=true&offset=7&limit=5&team=3")
+})
+
+test("gives the cursor of the page to an API that pages by a cursor", () => {
+  const params = { ...resource.pagination.params, cursor: "cursor" }
+  const paged = { ...resource, pagination: { ...resource.pagination, params } }
+  const query = (state) => new URLSearchParams(listQuery(paged, { sort: [], ...state })).toString()
+
+  assert.equal(
+    query({ page: 3, pageSize: 5, cursor: "abc" }),
+    "is_admin=true&cursor=abc&page_size=5&team=3",
+  )
+  assert.equal(query({ page: 1, pageSize: null, cursor: null }), "is_admin=true&team=3")
+})
+
+test("finds the cursor of the next page in a link, or takes it as it is", () => {
+  const next = (value) => nextCursor({ next: value }, "cursor")
+
+  assert.equal(next("http://api.test/users/?cursor=cD0x&page_size=5"), "cD0x")
+  assert.equal(next("/users/?cursor=a%3D%3D"), "a==", "decoded, for the next query")
+  assert.equal(next("?after=1&cursor=abc"), "abc")
+  assert.equal(next("YWJj=="), "YWJj==", "the cursor itself")
+  assert.equal(next("http://api.test/users/"), null)
+  assert.equal(next("/users/?page=2"), null)
+  assert.equal(next(null), null)
+  assert.equal(nextCursor([], "cursor"), null)
 })
 
 test("reads a Rails REST Framework page", () => {

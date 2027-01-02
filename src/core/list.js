@@ -64,6 +64,7 @@ export function cycleSort(keys, field) {
  * @property {number|null} [seenPageSize]  The size of a full page in an earlier response.
  * @property {number} [offset]  For an API that pages by an offset: the place of the first
  *   record, when the sizes of the pages before do not give it.
+ * @property {string|null} [cursor]  For an API that pages by a cursor: the cursor of the page.
  */
 
 /**
@@ -218,7 +219,12 @@ export function listQuery(resource, state) {
   // can give smaller pages than the panel asks for, so the size that it used counts first.
   const size = state.seenPageSize ?? state.pageSize
   const offset = state.offset ?? (size ? ((state.page || 1) - 1) * size : 0)
-  const place = params.offset ? [params.offset, offset || null] : [params.page, state.page]
+  let place = [params.page, state.page]
+  if (params.cursor) {
+    place = [params.cursor, state.cursor]
+  } else if (params.offset) {
+    place = [params.offset, offset || null]
+  }
 
   const own = resource.clientSide
     ? []
@@ -244,6 +250,31 @@ export function listQuery(resource, state) {
  * @property {boolean} hasPrevious
  * @property {boolean} hasNext
  */
+
+/**
+ * The cursor of the next page, from the `next` of a response: a link with the cursor in its
+ * query, or the cursor itself.
+ *
+ * @param {*} payload  The response of a list request.
+ * @param {string} param  The name of the query parameter of the cursor.
+ * @returns {string|null}
+ */
+export function nextCursor(payload, param) {
+  const next = payload?.next
+  if (typeof next !== "string" || !next) {
+    return null
+  }
+  if (!next.includes("?")) {
+    // A link with no query has no cursor.
+    return /^([a-z]+:)?\//i.test(next) ? null : next
+  }
+
+  try {
+    return new URL(next, "http://localhost").searchParams.get(param) || null
+  } catch {
+    return null
+  }
+}
 
 function toInt(value) {
   const number = parseInt(value, 10)

@@ -228,8 +228,9 @@ export const DEFAULTS = {
 
   pagination: {
     /** The names of the query parameters. With `offset`, the panel sends the place of the
-     * first record of the page in place of the number of the page. */
-    params: { page: "page", pageSize: "page_size", offset: null },
+     * first record of the page in place of the number of the page. With `cursor`, it sends
+     * the cursor that the `next` of the page before gave. */
+    params: { page: "page", pageSize: "page_size", offset: null, cursor: null },
     /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`. */
     keys: {
       results: "results",
@@ -463,7 +464,7 @@ function mergeActions(configured, discovered) {
  *   recordTitle: string,
  *   description: *,
  *   inflections: Record<string, string|null>,
- *   givenPageParams: {page: string, pageSize: string, offset: string|null},
+ *   givenPageParams: {page: string, pageSize: string, offset: string|null, cursor: string|null},
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -716,16 +717,19 @@ function fieldFilter(name, type, options, fromConfig, config, schema, associatio
   return known ? "range" : "value"
 }
 
-// An API that lists `limit` and `offset`, and no page number, pages by an offset: the
-// `LimitOffsetPagination` of Django REST Framework, for one.
+// An API that lists `offset` (or `cursor`) and no page number pages in that way: the
+// `LimitOffsetPagination` and the `CursorPagination` of Django REST Framework, for two.
 function pageParams(params, schema) {
   const known = schema?.queryParams || []
-  if (params.offset || known.includes(params.page) || !known.includes("offset")) {
+  if (params.offset || params.cursor || known.includes(params.page)) {
     return params
   }
+  if (known.includes("offset")) {
+    const limit = !known.includes(params.pageSize) && known.includes("limit")
+    return { ...params, offset: "offset", pageSize: limit ? "limit" : params.pageSize }
+  }
 
-  const limit = !known.includes(params.pageSize) && known.includes("limit")
-  return { ...params, offset: "offset", pageSize: limit ? "limit" : params.pageSize }
+  return known.includes("cursor") ? { ...params, cursor: "cursor" } : params
 }
 
 /**

@@ -7,6 +7,7 @@ from api import views
 router = DefaultRouter()
 router.register("users", views.UserViewSet)
 router.register("offset-users", views.OffsetUserViewSet, basename="offset-user")
+router.register("cursor-users", views.CursorUserViewSet, basename="cursor-user")
 router.register("teams", views.TeamViewSet)
 router.register("emails", views.EmailViewSet)
 

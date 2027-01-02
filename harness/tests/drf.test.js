@@ -141,6 +141,7 @@ test("pages by an offset when the document of the API lists one", async () => {
     page: "page",
     pageSize: "limit",
     offset: "offset",
+    cursor: null,
   })
   assert.equal(sent(), "GET /api/offset-users/?limit=10")
   assert.equal(count(panel), "10 of 57 Total")
@@ -152,6 +153,25 @@ test("pages by an offset when the document of the API lists one", async () => {
   await click(panel, panel, "6")
   assert.equal(sent(), "GET /api/offset-users/?offset=50&limit=10")
   assert.equal(rows(panel).length, 7)
+})
+
+test("pages by a cursor when the document of the API lists one", async () => {
+  const panel = await mount("/api/cursor-users/", { schema: SCHEMA })
+  const page = () => text(panel.querySelector("[aria-current=page]"))
+
+  assert.equal(panel.resource.pagination.params.cursor, "cursor")
+  assert.equal(count(panel), "10 Total")
+
+  await click(panel, panel, "Next")
+  assert.match(sent(), /^GET \/api\/cursor-users\/\?cursor=[\w%]+$/)
+  assert.deepEqual([value(panel, 0, "ID"), page()], ["11", "2"])
+  await click(panel, panel, "Next")
+  assert.deepEqual([value(panel, 0, "ID"), page()], ["21", "3"])
+  await click(panel, panel, "Previous")
+  assert.deepEqual([value(panel, 0, "ID"), page()], ["11", "2"])
+  await click(panel, panel, "Previous")
+  assert.equal(sent(), "GET /api/cursor-users/")
+  assert.deepEqual([value(panel, 0, "ID"), page()], ["1", "1"])
 })
 
 test("works from the configuration only, without a question to the API", async () => {

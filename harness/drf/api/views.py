@@ -7,7 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from .models import Email, Team, User
-from .pagination import OffsetPagination
+from .pagination import ByCursorPagination, OffsetPagination
 from .serializers import (
     AccountSerializer,
     EmailSerializer,
@@ -51,6 +51,14 @@ class OffsetUserViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = UserSerializer
     pagination_class = OffsetPagination
     ordering_fields = ["id", "login"]
+
+
+# The same users, in pages that a cursor leads to. This pagination sets the order by itself.
+class CursorUserViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = User.objects.all()
+    serializer_class = UserSerializer
+    pagination_class = ByCursorPagination
+    filter_backends = []
 
 
 class TeamViewSet(viewsets.ModelViewSet):

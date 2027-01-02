@@ -256,6 +256,24 @@ function rrfPage(list, params) {
 
 // A page in the format of Django REST Framework.
 function drfPage(list, url) {
+  // Its `CursorPagination` gives no count, and a cursor for the page after and the page
+  // before. The tests ask for it with `?paging=cursor`.
+  if (url.searchParams.get("paging") === "cursor") {
+    const size = Number(url.searchParams.get("page_size")) || 10
+    const start = Number((url.searchParams.get("cursor") || "").slice(1)) || 0
+    const link = (place) => {
+      const other = new URL(url)
+      other.searchParams.set("cursor", `o${place}`)
+      return other.toString()
+    }
+
+    return {
+      next: start + size < list.length ? link(start + size) : null,
+      previous: start > 0 ? link(Math.max(start - size, 0)) : null,
+      results: list.slice(start, start + size),
+    }
+  }
+
   // Its `LimitOffsetPagination` takes the place of the first record in place of a page.
   if (url.searchParams.has("limit") || url.searchParams.has("offset")) {
     const limit = Math.min(Number(url.searchParams.get("limit")) || 10, 50)

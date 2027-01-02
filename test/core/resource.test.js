@@ -532,12 +532,15 @@ test("pages by an offset when the API lists that parameter and no page", () => {
     page: "page",
     pageSize: "limit",
     offset: "offset",
+    cursor: null,
   })
+  assert.equal(params(["cursor", "ordering"]).cursor, "cursor")
+  assert.equal(params(["cursor", "page"]).cursor, null, "a page number comes first")
   assert.equal(params(["page", "page_size"]).offset, null)
   assert.equal(params(["page", "offset"]).offset, null, "a page number comes first")
   assert.equal(params(["offset", "page_size"]).pageSize, "page_size")
   const own = params(["limit", "offset"], { pagination: { params: { offset: "skip" } } })
-  assert.deepEqual(own, { page: "page", pageSize: "page_size", offset: "skip" })
+  assert.deepEqual(own, { page: "page", pageSize: "page_size", offset: "skip", cursor: null })
 })
 
 test("keeps the page parameters that a description gave out of the resources of the fields", () => {

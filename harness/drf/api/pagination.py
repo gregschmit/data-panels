@@ -1,7 +1,11 @@
 # In its own module, because the settings name this class and `views` cannot be imported
 # while Django REST Framework reads them.
 
-from rest_framework.pagination import LimitOffsetPagination, PageNumberPagination
+from rest_framework.pagination import (
+    CursorPagination,
+    LimitOffsetPagination,
+    PageNumberPagination,
+)
 
 
 class Pagination(PageNumberPagination):
@@ -13,3 +17,8 @@ class Pagination(PageNumberPagination):
 class OffsetPagination(LimitOffsetPagination):
     default_limit = 10
     max_limit = 50
+
+
+class ByCursorPagination(CursorPagination):
+    page_size = 10
+    ordering = "id"

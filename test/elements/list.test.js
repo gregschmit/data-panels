@@ -1096,3 +1096,58 @@ test("takes the warning of an export of kept records away with the next load", a
   assert.equal(panel.querySelector(".dp-alert-warning"), null)
   assert.equal(rows(panel).length, 2)
 })
+
+test("pages by a cursor for an API that gives one", async (t) => {
+  const files = downloads(t)
+  const panel = await mount("/api/drf/users/?paging=cursor", {
+    schema: false,
+    canExport: true,
+    sortable: true,
+    fields: ["id", "login"],
+    pagination: { params: { cursor: "cursor" } },
+  })
+  const page = () => text(panel.querySelector("[aria-current=page]"))
+  assert.equal(count(panel), "10 Total")
+  assert.equal(button(footer(panel), "Previous"), undefined)
+
+  await click(panel, footer(panel), "Next")
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor&cursor=o10")
+  assert.deepEqual([cells(rows(panel)[0])[0], page()], ["11", "2"])
+  await click(panel, footer(panel), "Next")
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor&cursor=o20")
+  await click(panel, footer(panel), "Previous")
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor&cursor=o10")
+  assert.deepEqual([cells(rows(panel)[0])[0], page()], ["11", "2"])
+
+  // Another order is another list: its first page has no cursor.
+  await click(panel, panel.querySelector("thead"), "Login")
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor&ordering=login")
+  assert.equal(page(), "1")
+  await click(panel, footer(panel), "Next")
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor&ordering=login&cursor=o10")
+
+  // The export goes from cursor to cursor, to the end.
+  mock.calls.length = 0
+  await click(panel, header(panel), "Export")
+  assert.equal(mock.calls.length, 6)
+  assert.equal(mock.calls.at(-1).path, "/api/drf/users/?paging=cursor&ordering=login&cursor=o50")
+  assert.equal((await exported(files[0])).length, 57)
+  assert.equal(panel.querySelector(".dp-alert-warning"), null)
+})
+
+test("goes to the first page when the address names a page that no cursor leads to", async (t) => {
+  history.replaceState(null, "", "/?p.page=3")
+  t.after(() => history.replaceState(null, "", "/"))
+  const config = { schema: false, fields: ["id"], pagination: { params: { cursor: "cursor" } } }
+  const panel = await mount("/api/drf/users/?paging=cursor", { ...config, urlState: "p" })
+
+  assert.equal(sent(), "GET /api/drf/users/?paging=cursor")
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "1")
+  assert.equal(location.search, "")
+
+  // In the browser, the panel loads every page of the cursors.
+  panel.remove()
+  const local = await mount("/api/drf/users/?paging=cursor", { ...config, clientSide: true })
+  assert.equal(mock.calls.length, 6)
+  assert.equal(count(local), "57 Total")
+})
