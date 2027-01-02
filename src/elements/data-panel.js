@@ -293,6 +293,9 @@ export class DataPanel extends LitElement {
     this._rowIds = new Map()
     /** The description of the records of each subform, by field name. */
     this._subResources = new Map()
+    /** With `fetchRecord`: what the API said of the record of each open row, by row key. */
+    this._full = new Map()
+    this._fullId = 0
 
     this._setupId = 0
     this._ready = false
@@ -426,6 +429,7 @@ export class DataPanel extends LitElement {
     this._pickers = new Map()
     this._rowIds = new Map()
     this._subResources = new Map()
+    this._full = new Map()
     this._watchWidth()
 
     if (!config.src) {
@@ -607,6 +611,7 @@ export class DataPanel extends LitElement {
       this._show(list.records, list.page)
     }
 
+    this._reloadFull()
     this._emit("dp-load", { records: this._records, page: this._page })
   }
 
@@ -689,6 +694,7 @@ export class DataPanel extends LitElement {
     const gone = [...this._rowViews.keys()].filter((key) => !kept.has(key))
     if (gone.length) {
       gone.forEach((key) => this._dropPickers(key))
+      gone.forEach((key) => this._full.delete(key))
       this._rowViews = new Map([...this._rowViews].filter(([key]) => kept.has(key)))
     }
     if ([...this._selected].some((key) => !kept.has(key))) {
@@ -860,8 +866,54 @@ export class DataPanel extends LitElement {
       views.set(key, view)
     } else {
       views.delete(key)
+      this._full.delete(key)
     }
     this._rowViews = views
+    if (view && !this._full.has(key)) {
+      this._loadFull(key)
+    }
+  }
+
+  /**
+   * With `fetchRecord`, the list has only some fields of a record. Ask for the record itself.
+   *
+   * @param {*} key  The key of the row.
+   * @param {boolean} [quiet]  Keep the record that is there until the new one comes.
+   */
+  async _loadFull(key, quiet = false) {
+    const resource = this._resource
+    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
+    if (!resource.fetchRecord || this._isSingular || !listed || !this._reachable(listed)) {
+      return
+    }
+
+    const id = ++this._fullId
+    const old = quiet ? this._full.get(key)?.record : null
+    this._full.set(key, { id, record: old || null, error: null })
+    this.requestUpdate()
+
+    const result = await this._request(this._recordUrl(listed))
+    const entry = this._full.get(key)
+    if (entry?.id !== id) {
+      return
+    }
+
+    if (result.ok && isObject(result.data)) {
+      entry.record = { ...listed, ...result.data }
+    } else if (!old) {
+      entry.error = result.ok ? "Expected one record" : result.error
+    }
+    this.requestUpdate()
+  }
+
+  // The list came again, so the records of the open detail views can be old too. A form keeps
+  // its record, because new values would replace what the user typed.
+  _reloadFull() {
+    for (const [key, view] of this._rowViews) {
+      if (view.kind === "show" && !view.editing && !view.busy && this._full.has(key)) {
+        this._loadFull(key, true)
+      }
+    }
   }
 
   // Open the view, or close it when it is open already.
@@ -1166,6 +1218,12 @@ export class DataPanel extends LitElement {
 
     if (open) {
       this._setView(key, { kind: "show" })
+    }
+    // Show the new value at once. The record comes again after the list does.
+    const full = this._full.get(key)
+    const pk = resource.pkField
+    if (full?.record && isObject(result.data) && result.data[pk] === full.record[pk]) {
+      full.record = { ...full.record, ...result.data }
     }
     this._emit("dp-change", { action: "update", record: result.data })
     await this.refresh()
@@ -2899,16 +2957,31 @@ export class DataPanel extends LitElement {
                     key,
                     `${view.kind === "show" ? "Show" : "Edit"} ${resource.recordTitle}`,
                   )}
-                  ${
-                    view.kind === "show"
-                      ? this._renderDetail(resource, record, key)
-                      : this._renderForm(resource, record, key)
-                  }
+                  ${this._renderRowView(resource, record, key, view)}
                 </div>
               </td>
             </tr>`
           : nothing
       }`
+  }
+
+  _renderRowView(resource, record, key, view) {
+    const full = this._full.get(key)
+    if (full && !full.record) {
+      return full.error
+        ? html`<div class="dp-alert dp-alert-error" role="alert">
+            <span>${full.error}</span>
+            <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
+              Try again
+            </button>
+          </div>`
+        : html`<div class="dp-loading" role="status">${SPINNER}</div>`
+    }
+
+    const whole = full ? full.record : record
+    return view.kind === "show"
+      ? this._renderDetail(resource, whole, key)
+      : this._renderForm(resource, whole, key)
   }
 
   _renderFooter(resource) {

@@ -156,6 +156,9 @@ export const DEFAULTS = {
   inlineEdit: false,
   /** Give each row a checkbox, to delete (or act on) several records at once. */
   selectable: false,
+  /** Ask the API for the record when the user opens Show or Edit, for a list that leaves
+   * fields out. */
+  fetchRecord: false,
 
   /** How to do each write. `path` goes after the URL of the record (of the list, for create). */
   endpoints: {

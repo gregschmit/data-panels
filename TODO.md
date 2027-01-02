@@ -41,7 +41,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       tests use a fake socket, and the demo uses server-sent events.
 - [ ] Words in other languages: every word of the panel from one table that the page can
       change, and a `locale` option for numbers and dates.
-- [ ] Load the full record for Show and Edit, for an API whose list leaves fields out.
 - [ ] More filters: a range for numbers and dates, and a choice of records for an association.
 - [ ] File inputs (attachments), and an editor for rich text.
 - [ ] Delete several records in one request, for an API that can.
