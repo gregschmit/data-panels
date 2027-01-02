@@ -33,7 +33,7 @@ export function context(panel, field, record) {
   return { field, record, value: record?.[field.name], panel, html }
 }
 
-function renderBoolean(field, value, words) {
+function renderBoolean(field, value, words, name) {
   const style = field.format?.style
   if (style === "text") {
     return booleanText(field, value, words)
@@ -43,12 +43,7 @@ function renderBoolean(field, value, words) {
     return html`<span class="dp-badge dp-badge-${kind}">${booleanText(field, value, words)}</span>`
   }
 
-  return html`<input
-    type="checkbox"
-    disabled
-    aria-label=${field.label}
-    .checked=${Boolean(value)}
-  />`
+  return html`<input type="checkbox" disabled aria-label=${name} .checked=${Boolean(value)} />`
 }
 
 // Name the first few associated records, then count the rest.
@@ -109,7 +104,7 @@ export function renderValue(panel, resource, field, record, detail = false) {
 
   const value = ctx.value
   if (field.type === "boolean" && !field.options) {
-    return renderBoolean(field, value, resource.words)
+    return renderBoolean(field, value, resource.words, panel._labelText(field))
   }
   if (Array.isArray(value) && !field.options && (field.type === "array" || field.association)) {
     return renderList(panel, field, value, record, detail)
@@ -256,7 +251,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
     class="dp-picker dp-record-select"
     id=${many ? id : nothing}
     role="group"
-    aria-label=${field.label}
+    aria-label=${panel._labelText(field)}
     data-dp-set=${many ? field.name : nothing}
     @focusout=${(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -299,7 +294,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       id=${many ? nothing : id}
       placeholder=${panel._t("Search")}
       role="combobox"
-      aria-label=${panel._t("Search {field}", { field: field.label })}
+      aria-label=${panel._t("Search {field}", { field: panel._labelText(field) })}
       aria-expanded=${String(state.open)}
       aria-controls=${listId}
       aria-autocomplete="list"
@@ -323,7 +318,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
             class="dp-options"
             id=${listId}
             role="listbox"
-            aria-label=${field.label}
+            aria-label=${panel._labelText(field)}
             aria-multiselectable=${String(many)}
             @mousedown=${
               // The search box keeps the focus, so that the results stay open.
@@ -379,7 +374,7 @@ function renderPicker(panel, field, id, value, extra, record) {
         autocorrect="off"
         spellcheck="false"
         placeholder=${panel._t("Search")}
-        aria-label=${panel._t("Search {field}", { field: field.label })}
+        aria-label=${panel._t("Search {field}", { field: panel._labelText(field) })}
         .value=${state.text}
         @input=${(event) => panel._searchPicker(id, event.target.value)}
         @keydown=${keepEnter}
@@ -412,7 +407,7 @@ function renderPicker(panel, field, id, value, extra, record) {
       class="dp-checklist"
       id=${id}
       role="group"
-      aria-label=${field.label}
+      aria-label=${panel._labelText(field)}
       data-dp-set=${field.name}
       @change=${note}
       ${extra}
@@ -493,7 +488,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
   }
 
   const attributes = {
-    ...(labelled ? { "aria-label": field.label } : {}),
+    ...(labelled ? { "aria-label": panel._labelText(field) } : {}),
     ...field.inputOptions,
     "aria-invalid": invalid ? "true" : false,
     "aria-describedby": invalid ? `${id}-errors` : false,
@@ -510,7 +505,7 @@ function renderControl(panel, field, id, value, invalid, record, options) {
       class="dp-checklist"
       id=${id}
       role="group"
-      aria-label=${field.label}
+      aria-label=${panel._labelText(field)}
       data-dp-set=${field.name}
       ${extra}
     >
@@ -750,6 +745,9 @@ export function renderFields(panel, resource, list, options, groupName = null) {
  * @param {*} [remove]  A button that takes the filter away.
  * @param {Array<{value: string, label: string}>|null} [given]  The choices of the filter, when
  *   the field itself has none: the records of an association.
+ * @param {*} [picker]  An input that searches the records of an association.
+ * @param {boolean} [blank]  The list has a choice for the records with no value.
+ * @param {string} [name]  The label of the field as text, for the names of the two ends.
  */
 export function renderFilter(
   field,
@@ -761,6 +759,7 @@ export function renderFilter(
   given = null,
   picker = null,
   blank = false,
+  name = field.label,
 ) {
   const changed = (event) => onChange(event.target.value, false)
   const wrap = (control) =>
@@ -789,7 +788,7 @@ export function renderFilter(
         step=${numeric ? "any" : nothing}
         class="dp-control"
         id=${i ? nothing : id}
-        aria-label=${phrase(words, i ? "{field} to" : "{field} from", { field: field.label })}
+        aria-label=${phrase(words, i ? "{field} to" : "{field} from", { field: name })}
         .value=${
           // "12." is "12" for the input: to write "12" into it again would take the point away.
           live(ends[i])

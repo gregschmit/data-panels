@@ -165,10 +165,38 @@ test("leaves a value with no nested panel, and one with a renderer, as they are"
 })
 
 test("does not open the input of a value for a click on its link", async () => {
-  const panel = await mount("/api/users", { ...USERS, inlineEdit: true })
-  await press(panel, link(panel, 1))
+  // The user can choose the records of this association in place, and it has a panel too.
+  const config = {
+    listFields: ["login", "teams"],
+    fieldConfig: { teams: { association: { src: "/api/teams", panel: {} } } },
+    inlineEdit: true,
+  }
+  const panel = await mount("/api/users", config)
+  const cell = () => rows(panel)[1].querySelector(':scope > td[data-inline="teams"]')
+  const form = () => panel.querySelector("form.dp-inline")
+  assert.ok(cell().contains(link(panel, 1, "teams")))
+
+  await press(panel, link(panel, 1, "teams"))
   assert.ok(viewOf(panel, 1).classList.contains("dp-nested"))
-  none(panel.querySelector("form.dp-inline"))
+  none(form())
+
+  // A click beside the link opens the input, and the focus comes back to the value.
+  await press(panel, cell())
+  assert.ok(form())
+  button(form(), "Cancel").focus()
+  await click(panel, form(), "Cancel")
+  none(form())
+  assert.ok(document.activeElement === cell())
+
+  // With a pencil, the focus comes back to the pencil: the link is a button too.
+  const pencil = await mount("/api/users", { ...config, inlinePencil: true })
+  const edit = () => button(rows(pencil)[1], "Edit Teams")
+  edit().focus()
+  await click(pencil, rows(pencil)[1], "Edit Teams")
+  const open = pencil.querySelector("form.dp-inline")
+  button(open, "Cancel").focus()
+  await click(pencil, open, "Cancel")
+  assert.ok(document.activeElement === edit())
 })
 
 test("gives a resource what the page registered for it, in every panel", async (t) => {

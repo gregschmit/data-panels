@@ -622,6 +622,15 @@ export class DataPanel extends LitElement {
     if (changed.has("src") || changed.has("config") || changed.has("singular")) {
       this._setup()
     }
+
+    // A record can refuse its update from one load to the next. Its input then has no place,
+    // and what the user typed there must not keep the other values closed.
+    const inline = this._inline
+    if (inline && !inline.busy && this._resource && !this._inlinePermits(inline)) {
+      this._dropInlinePickers(inline.key)
+      this._inline = null
+      this._inlineDirty = false
+    }
   }
 
   // A dialog can open, and an input can take the focus, only when it is in the page.
@@ -1602,7 +1611,7 @@ export class DataPanel extends LitElement {
   _working() {
     const views = [this._view, ...this._rowViews.values()]
 
-    return this._busy || this._loading || views.some((view) => view?.busy)
+    return this._busy || this._loading || this._inline?.busy || views.some((view) => view?.busy)
   }
 
   /**
@@ -2013,8 +2022,9 @@ export class DataPanel extends LitElement {
         ? findAll(this._rowOf(key), ":scope > td[data-inline]")
         : findAll(view, ":scope > dl > dd[data-inline]")
     const holder = holders.find((item) => item.dataset.inline === field)
+    // Not any button: the value of an association can be a link that opens a panel.
     ;(
-      find(holder, ":scope > [data-action]") ||
+      find(holder, ":scope > .dp-pencil") ||
       holder ||
       find(this, ":scope > .dp-header button")
     )?.focus()
@@ -2470,6 +2480,19 @@ export class DataPanel extends LitElement {
     )
   }
 
+  // The record of an open input still lets the user change the field.
+  _inlinePermits(open) {
+    const resource = this._resource
+    const record = this._inlineRecord(open)
+
+    return (
+      Boolean(record) &&
+      this._inlineNames(resource).has(open.field) &&
+      this._reachable(record) &&
+      recordPermits(resource, record, "update")
+    )
+  }
+
   // The record of a value that the user changes in place, as the place shows it.
   _inlineRecord({ key, place }) {
     const records = this._records || []
@@ -2572,7 +2595,10 @@ export class DataPanel extends LitElement {
     let fields = [field]
     // An API that replaces the record needs the other values too.
     if (endpoint.method === "PUT") {
-      fields = formFields(resource, resource.updateFields)
+      // The records of a subform go only with the full form, which has their inputs.
+      fields = formFields(resource, resource.updateFields).filter(
+        (other) => other.association?.input !== "form",
+      )
       for (const other of fields) {
         inputs[other.name] ??= toInput(other, record[other.name])
       }
@@ -3451,7 +3477,7 @@ export class DataPanel extends LitElement {
 
     return layerConfig(
       inheritedConfig(this._resource, src),
-      { recordTitle: field.label },
+      { recordTitle: this._labelText(field) },
       registered(this._resource.resources, src),
       association.create,
       { src, mode: "create" },
@@ -3475,7 +3501,7 @@ export class DataPanel extends LitElement {
     const config = mergeConfig(
       defaults,
       inheritedConfig(this._resource, src),
-      { recordTitle: field.label },
+      { recordTitle: this._labelText(field) },
       // With no URL of its own, only the API of this record says what an associated record has.
       !association.src && association.fields ? { fields: association.fields } : {},
       // The key tells the records apart: the form does not ask for it. The API at a URL of
@@ -3624,7 +3650,7 @@ export class DataPanel extends LitElement {
       class="dp-subform"
       id=${id}
       role="group"
-      aria-label=${field.label}
+      aria-label=${this._labelText(field)}
       data-dp-sub=${field.name}
     >
       ${
@@ -4618,7 +4644,7 @@ export class DataPanel extends LitElement {
                 class="dp-btn dp-icon-only"
                 data-action="remove-filter"
                 title=${this._t("Remove")}
-                aria-label=${this._t("Remove filter {field}", { field: field.label })}
+                aria-label=${this._t("Remove filter {field}", { field: this._labelText(field) })}
                 @click=${() => this._removeFilter(name)}
               >
                 ${icon("close")}
@@ -4637,6 +4663,7 @@ export class DataPanel extends LitElement {
             picker ? null : this._filterChoices(field, raw),
             picker,
             resource.clientSide,
+            this._labelText(field),
           )
         },
       )}
@@ -4985,7 +5012,7 @@ export class DataPanel extends LitElement {
     const pencil =
       field.inlinePencil || detail
         ? this._button({
-            label: this._t("Edit {field}", { field: field.label }),
+            label: this._t("Edit {field}", { field: this._labelText(field) }),
             icon: "pencil",
             iconOnly: true,
             action: `edit-${name}`,
@@ -5044,7 +5071,7 @@ export class DataPanel extends LitElement {
 
     const id = `${this._idOf(open.key)}-inline`
     const message = this._renderInlineMessage(field, record, `${id}-message`)
-    const title = this._t("Edit {field}", { field: field.label })
+    const title = this._t("Edit {field}", { field: this._labelText(field) })
 
     return html`<dialog
       class="dp-dialog dp-inline-dialog"
@@ -5084,7 +5111,7 @@ export class DataPanel extends LitElement {
     })
     return html`<form
       class="dp-inline ${input.invalid ? "dp-invalid" : ""}"
-      aria-label=${this._t("Edit {field}", { field: field.label })}
+      aria-label=${this._t("Edit {field}", { field: this._labelText(field) })}
       @submit=${(event) => this._submitInline(event, record, field)}
       @input=${() => (this._inlineDirty = true)}
       @change=${() => (this._inlineDirty = true)}
@@ -5364,7 +5391,7 @@ export class DataPanel extends LitElement {
               const part = this._inlinePart(resource, field, record, key, "cell", editable)
 
               return html`<td
-                data-label=${field.label}
+                data-label=${this._labelText(field)}
                 class=${part.classes ?? nothing}
                 data-inline=${part.name ?? nothing}
                 tabindex=${part.tabindex ?? nothing}

@@ -543,6 +543,22 @@ test("leaves the table alone when a write needs more of the record than the list
   assert.equal(write.body.login, "bob2")
 })
 
+test("leaves the records of a subform out of a write of the whole record", async () => {
+  const emails = { input: "form", src: "/api/emails", foreignKey: "user_id", panel: false }
+  const panel = await mount("/api/users", {
+    inlineEdit: true,
+    endpoints: { update: { method: "PUT" } },
+    updateFields: ["login", "name", "emails"],
+    fieldConfig: { emails: { association: emails } },
+  })
+
+  await press(panel, cell(panel, 1, "name"))
+  fill(form(panel), "name", "Bobby")
+  await submit(panel, form(panel))
+  // The full form sends the records of a subform only when the user changed them.
+  assert.deepEqual(writes().at(-1).body, { login: "bob2", name: "Bobby" })
+})
+
 test("closes the input of a record that leaves the list", async () => {
   mock.api = createMockApi()
   const panel = await mount("/api/users", { inlineEdit: true })
@@ -559,6 +575,52 @@ test("closes the input of a record that leaves the list", async () => {
   await press(panel, cell(panel, 1, "name"))
   assert.equal(form(panel).querySelector("[name=name]").value, "Carol Nguyen")
   mock.api = null
+})
+
+test("closes the input of a record that refuses the update after a load", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", { inlineEdit: true, inlineModal: false })
+
+  // What the user typed keeps the input open, but not when the input has no place.
+  await press(panel, cell(panel, 1, "name"))
+  fill(form(panel), "name", "Bobby")
+  mock.api.users[1]["can_update?"] = false
+  await panel.refresh()
+  await settle(panel)
+  none(form(panel))
+  none(rows(panel)[1].querySelector("td[data-inline]"))
+
+  // The other values open as before.
+  await press(panel, cell(panel, 0, "name"))
+  assert.equal(form(panel).querySelector("[name=name]").value, "Alice Smith")
+  await click(panel, form(panel), "Cancel")
+
+  // The same for an input in a dialog.
+  const modal = await mount("/api/users", { inlineEdit: true, inlineModal: true })
+  await press(modal, cell(modal, 0, "name"))
+  fill(dialog(modal), "name", "Alicia")
+  mock.api.users[0]["can_update?"] = false
+  await modal.refresh()
+  await settle(modal)
+  none(dialog(modal))
+  mock.api = null
+})
+
+test("names the input by the text of a label that is a template", async () => {
+  const label = html`<i>Full</i> name`
+  const config = { inlineEdit: true, inlinePencil: true, fieldConfig: { name: { label } } }
+  const panel = await mount("/api/users", config)
+
+  assert.equal(cell(panel, 1, "name").dataset.label, "Full name")
+  assert.equal(button(rows(panel)[1], "Edit Full name").title, "Edit Full name")
+  await click(panel, rows(panel)[1], "Edit Full name")
+  assert.equal(form(panel).getAttribute("aria-label"), "Edit Full name")
+  assert.equal(form(panel).querySelector("[name=name]").getAttribute("aria-label"), "Full name")
+
+  const modal = await mount("/api/users", { ...config, inlineModal: true })
+  await click(modal, rows(modal)[1], "Edit Full name")
+  assert.equal(dialog(modal).getAttribute("aria-label"), "Edit Full name")
+  assert.equal(text(dialog(modal).querySelector(".dp-view-title")), "Edit Full name")
 })
 
 test("changes a boolean and a choice in place", async () => {

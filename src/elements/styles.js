@@ -1170,12 +1170,17 @@ const CSS = `
       width: 100%;
       margin: 0;
     }
-    /* The table scrolls sideways: each column keeps the width of its values, up to a limit. */
-    :scope td[data-label] {
+    /* The table scrolls sideways: each column keeps the width of its values, up to a limit.
+       An open input has no limit: it would cut the list of a search, or the buttons. */
+    :scope td[data-label]:not(.dp-editing) {
       max-width: 16em;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    /* The two buttons are as large as a finger here, so the input needs more room beside them. */
+    :scope td.dp-editing {
+      min-width: 18em;
     }
     /* A narrow table has no room for a column that stays in sight. Only the Columns button of
        its heading stays: the heading lets the headings below it show, and takes no click of

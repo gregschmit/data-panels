@@ -70,6 +70,8 @@
   table.
 - The arrows of a column that sorts stand at the end of the heading, and they are wider.
 - `pinnedFilters: false` pins no filter. The panel failed with it before.
+- A label that is a template gives its text to the names of the inputs and the buttons of its
+  field. Such a name was "[object Object]" before.
 - The `headers` of `defaults` do not go to a nested panel, or to the form of a new associated
   record, of an API at another origin. Give such a panel its own `headers`.
 - A record makes no nested panel when a value that the address needs is blank, or when it has
