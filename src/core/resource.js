@@ -44,9 +44,11 @@ import { phrase } from "./words.js"
  *   a nested panel and of a subform do not ask for it.
  * @property {string|null} nestedSrc  The URL of a nested resource, such as
  *   `/api/users/{id}/emails`. Gives a nested panel.
- * @property {Record<string, *>|null} panel  The configuration of the nested panel in the detail
- *   view, or
- *   null for no nested panel.
+ * @property {Record<string, *>|null} panel  The configuration of the nested panel, or null for
+ *   no nested panel. The detail view shows the panel. In the table, the value of the field is a
+ *   link that opens the panel below the row.
+ * @property {number} limit  The number of associated records that a cell of the table names.
+ *   The cell counts the rest. The default is 3.
  */
 
 /**
@@ -192,8 +194,11 @@ import { phrase } from "./words.js"
  *   this record.
  * @property {string} [nestedSrc]  The URL of a nested resource, such as
  *   `/api/users/{id}/emails`.
- * @property {Config|boolean} [panel]  A panel in the detail view, with the associated records.
- *   An object is its configuration. False: no such panel.
+ * @property {Config|boolean} [panel]  A panel of the associated records: in the detail view,
+ *   and below a row of the table, where the value of the field is a link that opens it. An
+ *   object is its configuration. False: no such panel.
+ * @property {number} [limit]  The number of associated records that a cell of the table names.
+ *   The cell counts the rest. Default 3.
  * @property {Partial<NestedWrite>} [nested]  With a subform: how the records go in a write.
  * @property {Config} [form]  With a subform: the configuration of the associated resource.
  */
@@ -298,6 +303,15 @@ export const DEFAULTS = {
   inflections: {},
   /** False: only the words of `inflections` have a form of their own. */
   defaultInflections: true,
+  /**
+   * A registry: the configuration of each resource of the API, by its address, such as
+   * `{ "/api/emails": { recordTitle: "Email" } }`. A panel of that address starts from it, and
+   * so does each panel that a panel makes for an association. `{id}` in an address stands for
+   * any one part of a path: `/api/users/{id}/emails`.
+   *
+   * @type {Record<string, Record<string, *>>}
+   */
+  resources: {},
 
   /**
    * The names of the fields, in order. Default: from the API, else from the first record.
@@ -595,7 +609,8 @@ export const DEFAULTS = {
  * Everything that a page can set: the `config` of a panel, and `defaults`. `DEFAULTS` has each
  * option. A set of named parts, such as `pagination`, takes only the parts that change.
  *
- * @typedef {Partial<Omit<typeof DEFAULTS, "pagination"|"endpoints">> & {
+ * @typedef {Partial<Omit<typeof DEFAULTS, "pagination"|"endpoints"|"resources">> & {
+ *   resources?: Record<string, Config>,
  *   pagination?: Partial<Omit<typeof DEFAULTS["pagination"], "params"|"keys">> & {
  *     params?: Partial<typeof DEFAULTS["pagination"]["params"]>,
  *     keys?: Partial<typeof DEFAULTS["pagination"]["keys"]>,
@@ -632,6 +647,7 @@ const MERGED = {
   inflections: 1,
   query: 1,
   createValues: 1,
+  resources: 1,
 }
 
 // Lay `over` on `base`, down to `depth` levels of plain objects.
@@ -647,6 +663,20 @@ function layer(base, over, depth) {
   return result
 }
 
+// The association of a field is a set of parts too: a panel can change one part of an
+// association that the page registered, and keep its address.
+function layerFields(base, over) {
+  const result = layer(base, over, MERGED.fieldConfig)
+  for (const [name, field] of Object.entries(over)) {
+    const under = base[name]?.association
+    if (isObject(under) && isObject(field?.association)) {
+      result[name].association = { ...under, ...field.association }
+    }
+  }
+
+  return result
+}
+
 /**
  * The options of a panel with a value for each: `DEFAULTS`, with what the page gave over them.
  *
@@ -656,13 +686,15 @@ function layer(base, over, depth) {
  */
 
 /**
- * Lay the given configurations over `DEFAULTS`. Later ones win.
+ * Lay the given configurations on each other. Later ones win. The result has only the options
+ * that they give: `mergeConfig` gives one with every option. An option that the panel does not
+ * know stays, for `mergeConfig` to report.
  *
  * @param {...(Config|null|undefined)} configs
- * @returns {Merged}
+ * @returns {Config}
  */
-export function mergeConfig(...configs) {
-  const merged = { ...DEFAULTS }
+export function layerConfig(...configs) {
+  const merged = {}
 
   for (const config of configs) {
     for (const [key, value] of Object.entries(config || {})) {
@@ -670,21 +702,110 @@ export function mergeConfig(...configs) {
         continue
       }
 
-      if (!(key in DEFAULTS)) {
-        console.warn(`data-panels: unknown option "${key}"`)
-        continue
-      }
-
       if (key in MERGED) {
         // Anything but an object leaves the set as it is.
         if (isObject(value)) {
-          merged[key] = layer(merged[key], value, MERGED[key])
+          const base = merged[key] ?? {}
+          merged[key] =
+            key === "fieldConfig" ? layerFields(base, value) : layer(base, value, MERGED[key])
         }
       } else {
         merged[key] = value
       }
     }
   }
+
+  return merged
+}
+
+// The place of a resource: its address with no query and no slash at the end. An address of
+// the page's own origin is only a path, so `/api/users` and the full URL of it are one place.
+function placeOf(src) {
+  try {
+    const here = globalThis.location?.href ?? "http://localhost"
+    const url = new URL(src, here)
+    const path = url.pathname.replace(/\/+$/, "")
+
+    return url.origin === new URL(here).origin ? path : url.origin + path
+  } catch {
+    return null
+  }
+}
+
+// A text that no address has, and that a URL keeps as it is: it takes the place of a `{name}`
+// mark while the address is read.
+const MARK = "~dp-any~"
+
+/**
+ * What the page registered for a resource (see the `resources` option).
+ *
+ * @param {Record<string, Record<string, *>>|null|undefined} resources
+ * @param {string|null|undefined} src  The address of the resource.
+ * @returns {Config|null}
+ */
+export function registered(resources, src) {
+  const place = src ? placeOf(src) : null
+  if (place === null || !isObject(resources)) {
+    return null
+  }
+
+  // An address with no mark goes first: `/api/users/new` is not `/api/users/{id}`.
+  const entries = Object.entries(resources).filter(([, config]) => isObject(config))
+  const exact = entries.find(([address]) => placeOf(address) === place)
+  const found =
+    exact ??
+    entries.find(([address]) => {
+      const pattern = placeOf(address.replace(/\{[^/{}]*\}/g, MARK))
+      const parts = pattern?.split(MARK).map(escapeRegExp)
+
+      return parts?.length > 1 && new RegExp(`^${parts.join("[^/]+")}$`).test(place)
+    })
+  if (!found) {
+    return null
+  }
+
+  // The entry of a resource is not a place for another registry.
+  const { resources: _resources, ...config } = found[1]
+
+  return config
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+/**
+ * The configuration of a panel, with every option: the shared configurations (such as
+ * `defaults`), then what the page registered for the resource, then the panel's own.
+ *
+ * @param {Array<Config|null|undefined>} shared
+ * @param {Config|null|undefined} own
+ * @returns {Merged}
+ */
+export function panelConfig(shared, own) {
+  const given = layerConfig(...shared, own)
+
+  return mergeConfig(...shared, registered(given.resources, given.src), own)
+}
+
+/**
+ * Lay the given configurations over `DEFAULTS`. Later ones win.
+ *
+ * @param {...(Config|null|undefined)} configs
+ * @returns {Merged}
+ */
+export function mergeConfig(...configs) {
+  const known = configs.map((config) => {
+    const unknown = Object.keys(config || {}).filter((key) => !(key in DEFAULTS))
+    if (!unknown.length) {
+      return config
+    }
+
+    unknown.forEach((key) => console.warn(`data-panels: unknown option "${key}"`))
+
+    return Object.fromEntries(Object.entries(config).filter(([key]) => key in DEFAULTS))
+  })
+  const merged = { ...DEFAULTS, ...layerConfig(DEFAULTS, ...known) }
 
   merged.pagination = {
     ...merged.pagination,
@@ -840,6 +961,7 @@ function buildAssociation(name, type, found, given, sample) {
     foreignKey,
     nestedSrc,
     panel: isObject(panel) ? panel : null,
+    limit: Number.isInteger(given.limit) && given.limit >= 0 ? given.limit : 3,
   }
 }
 
@@ -1044,7 +1166,8 @@ export function buildResource(config, schema = null, sample = null) {
   }
 
   const readable = names.filter((name) => !fields[name].writeOnly)
-  // A field that exists only to open a nested panel has nothing to show in a table cell.
+  // A field that exists only to open a nested panel is in the table when the page lists it:
+  // by default its link would take a column of each list.
   const listable = readable.filter((name) => {
     const field = fields[name]
     return !(field.type === "virtual" && field.association?.panel && !field.render)
@@ -1314,6 +1437,7 @@ export function inheritedConfig(resource, src) {
     compact: resource.compact,
     compactWidth: resource.compactWidth,
     chooseColumns: resource.chooseColumns,
+    resources: resource.resources,
   }
 }
 
@@ -1354,13 +1478,18 @@ export function nestedConfig(resource, field, record) {
     return null
   }
 
-  return {
-    ...inheritedConfig(resource, src),
-    title: field.label,
-    ...base,
-    ...given,
-    src,
-    query: { ...base.query, ...fillTemplate(given.query || {}, record) },
-    createValues: { ...base.createValues, ...fillTemplate(given.createValues || {}, record) },
-  }
+  // What the page registered for the resource goes over what this panel hands down, and below
+  // what the association says of its own panel.
+  return layerConfig(
+    inheritedConfig(resource, src),
+    { title: field.label },
+    registered(resource.resources, src),
+    base,
+    given,
+    {
+      src,
+      query: fillTemplate(given.query || {}, record),
+      createValues: fillTemplate(given.createValues || {}, record),
+    },
+  )
 }

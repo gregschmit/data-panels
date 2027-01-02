@@ -10,10 +10,13 @@ import {
   DEFAULTS,
   fillTemplate,
   inheritedConfig,
+  layerConfig,
   memberUrl,
   mergeConfig,
   nestedConfig,
+  panelConfig,
   recordPermits,
+  registered,
 } from "../../src/core/resource.js"
 
 test("merges options over the defaults", (t) => {
@@ -786,4 +789,166 @@ test("gives each field its answer to the options of the edit in place", () => {
   assert.deepEqual(modal(template), { message: template, alert: null })
   assert.equal(modal(null), null)
   assert.equal(modal(""), null)
+})
+
+test("lays configurations on each other, with only the options that they give", (t) => {
+  const warn = t.mock.method(console, "warn", () => {})
+  const layered = layerConfig(
+    { title: "A", pagination: { pageSize: 5, params: { page: "p" } }, bogus: 1 },
+    null,
+    { title: undefined, pagination: { params: { pageSize: "size" } }, fieldConfig: { a: {} } },
+  )
+  assert.deepEqual(layered, {
+    title: "A",
+    pagination: { pageSize: 5, params: { page: "p", pageSize: "size" } },
+    fieldConfig: { a: {} },
+    bogus: 1,
+  })
+  assert.equal(warn.mock.callCount(), 0, "the merge with the defaults reports it")
+
+  // The merge reports the option once, and leaves it out.
+  const merged = mergeConfig(layered)
+  assert.equal(warn.mock.callCount(), 1)
+  assert.equal("bogus" in merged, false)
+  assert.equal(merged.pagination.params.page, "p")
+})
+
+test("changes parts of the association of a field, not the whole association", () => {
+  const base = {
+    fieldConfig: {
+      emails: { label: "Emails", association: { src: "/api/emails", foreignKey: "user_id" } },
+      teams: { association: { src: "/api/teams" } },
+      manager: { association: { src: "/api/users" } },
+    },
+  }
+  const layered = layerConfig(base, {
+    fieldConfig: {
+      emails: { association: { limit: 0, panel: false } },
+      teams: { association: false },
+      manager: { label: "Boss" },
+      notes: { association: { src: "/api/notes" } },
+    },
+  })
+
+  assert.deepEqual(layered.fieldConfig, {
+    emails: {
+      label: "Emails",
+      association: { src: "/api/emails", foreignKey: "user_id", limit: 0, panel: false },
+    },
+    teams: { association: false },
+    manager: { label: "Boss", association: { src: "/api/users" } },
+    notes: { association: { src: "/api/notes" } },
+  })
+  // The configuration below is as it was.
+  assert.deepEqual(base.fieldConfig.emails.association, {
+    src: "/api/emails",
+    foreignKey: "user_id",
+  })
+})
+
+test("finds what the page registered for a resource, by its address", () => {
+  const resources = {
+    "/api/users": { recordTitle: "User" },
+    "/api/users/{id}/emails": { recordTitle: "Email of a user" },
+    "/api/users/new": { recordTitle: "New" },
+    "/api/teams/": { recordTitle: "Team", resources: { "/api/x": {} } },
+    "https://other.example/api/users": { recordTitle: "Other user" },
+    "/api/broken": "no configuration",
+  }
+  const title = (src) => registered(resources, src)?.recordTitle ?? null
+
+  assert.equal(title("/api/users"), "User")
+  assert.equal(title("/api/users/"), "User", "a slash at the end is no other place")
+  assert.equal(title("/api/users?is_admin=true"), "User", "a query is a filter of the same place")
+  assert.equal(title("http://localhost/api/users"), "User", "the origin of the page")
+  assert.equal(title("https://other.example/api/users/"), "Other user")
+  assert.equal(title("https://third.example/api/users"), null)
+  assert.equal(title("/api/users/3/emails"), "Email of a user")
+  assert.equal(title("/api/users/new"), "New", "an address with no mark goes first")
+  assert.equal(title("/api/users/3"), null)
+  assert.equal(title("/api/users/3/4/emails"), null, "a mark is one part of a path")
+  assert.equal(title("/api/user"), null)
+  assert.equal(title("/api/broken"), null)
+  assert.equal(title(""), null)
+  assert.equal(registered(null, "/api/users"), null)
+  assert.deepEqual(registered(resources, "/api/teams"), { recordTitle: "Team" })
+})
+
+test("puts what the page registered below the configuration of the panel", () => {
+  const shared = {
+    recordTitle: "Record",
+    canDelete: false,
+    resources: { "/api/users": { recordTitle: "User", title: "People", canDelete: true } },
+  }
+  const config = panelConfig([shared], { src: "/api/users?is_admin=true", title: "Admins" })
+  assert.equal(config.title, "Admins", "the panel's own")
+  assert.equal(config.recordTitle, "User", "what the page registered")
+  assert.equal(config.canDelete, true, "over the shared configuration")
+
+  // A panel can have a registry of its own. Another resource gets nothing.
+  const own = { src: "/api/teams", resources: { "/api/teams": { recordTitle: "Team" } } }
+  assert.equal(panelConfig([shared], own).recordTitle, "Team")
+  assert.equal(panelConfig([shared], { src: "/api/emails" }).recordTitle, "Record")
+  assert.equal(panelConfig([shared], { src: "/api/emails" }).canDelete, false)
+})
+
+test("gives a nested panel what the page registered for its resource", () => {
+  const config = mergeConfig({
+    src: "/api/users",
+    compact: true,
+    pagination: { params: { page: "p" } },
+    resources: {
+      "/api/emails": {
+        recordTitle: "Mail",
+        title: "Mail addresses",
+        compact: false,
+        listFields: ["email"],
+        pagination: { pageSize: 3 },
+      },
+    },
+    fieldConfig: {
+      emails: { association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" } },
+      notes: {
+        association: {
+          kind: "hasMany",
+          src: "/api/emails",
+          foreignKey: "user_id",
+          panel: { title: "Notes", listFields: ["id"] },
+        },
+      },
+    },
+  })
+  const resource = buildResource(config, null, { id: 1, emails: [], notes: [] })
+  const nested = nestedConfig(resource, resource.fields.emails, { id: 7 })
+
+  assert.equal(nested.title, "Mail addresses", "over the label of the field")
+  assert.equal(nested.recordTitle, "Mail")
+  assert.equal(nested.compact, false, "over what the panel hands down")
+  assert.deepEqual(nested.listFields, ["email"])
+  assert.deepEqual(nested.pagination.pageSize, 3)
+  assert.equal(nested.pagination.params.page, "p", "the parts that the panel hands down stay")
+  assert.deepEqual(nested.query, { user_id: 7 })
+  assert.deepEqual(nested.createValues, { user_id: 7 })
+  assert.deepEqual(nested.resources, resource.resources, "the registry goes on to the next panel")
+
+  // The association's own panel goes over it.
+  const notes = nestedConfig(resource, resource.fields.notes, { id: 7 })
+  assert.equal(notes.title, "Notes")
+  assert.deepEqual(notes.listFields, ["id"])
+  assert.equal(notes.recordTitle, "Mail")
+})
+
+test("takes the number of records that a cell names from the association", () => {
+  const limit = (given) => {
+    const association = { kind: "hasMany", src: "/api/emails", foreignKey: "user_id", ...given }
+    const config = mergeConfig({ src: "/api/users", fieldConfig: { emails: { association } } })
+
+    return buildResource(config, null, { id: 1, emails: [] }).fields.emails.association.limit
+  }
+
+  assert.equal(limit({}), 3)
+  assert.equal(limit({ limit: 1 }), 1)
+  assert.equal(limit({ limit: 0 }), 0)
+  assert.equal(limit({ limit: -1 }), 3)
+  assert.equal(limit({ limit: "2" }), 3)
 })

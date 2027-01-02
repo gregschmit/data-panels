@@ -18,7 +18,10 @@ export {
   fillTemplate,
   inheritedConfig,
   inflectionsOf,
+  layerConfig,
   nestedConfig,
+  panelConfig,
+  registered,
 } from "./resource.js"
 export {
   parseSort,
