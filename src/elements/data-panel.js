@@ -2497,8 +2497,14 @@ export class DataPanel extends LitElement {
       },
       state: (state) => {
         const back = state === "open" && this._liveState === "lost"
+        const lost = state === "lost" && this._liveState !== "lost"
         this._liveState = state
         this._emit("dp-live", { state })
+        // The connection can go away with its server, and a panel with no other automatic
+        // load would not learn of that. The list also misses the changes from now on.
+        if (lost && current() && this._ready && !this._paused && !document.hidden) {
+          this.refresh({ quiet: true })
+        }
         if (state !== "open" || !current()) {
           return
         }

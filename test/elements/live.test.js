@@ -207,14 +207,49 @@ test("says that the connection is lost, and loads the records when it is back", 
   newest().onclose()
   await settle(panel)
   assert.equal(text(status), "Reconnecting…")
+  // The server can be gone with the connection. The answer says that it is not.
+  assert.equal(loads(), before + 1)
 
   await wait(850)
   assert.equal(FakeSocket.all.length, 2)
   await open(panel)
   assert.ok(panel.querySelector(".dp-status-text") === status)
   assert.equal(text(status), "Connected again.")
-  assert.equal(loads(), before + 1, "a change can be lost with the connection")
+  assert.equal(loads(), before + 2, "a change can be lost with the connection")
   assert.deepEqual(states, ["open", "lost", "open"])
+})
+
+test("finds out that the server is gone when the connection for updates goes", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  const events = []
+  panel.addEventListener("dp-connection", (event) => events.push(event.detail.up))
+
+  mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
+  newest().onclose()
+  await settle(panel)
+  mock.gate = null
+  assert.ok(status(panel).classList.contains("dp-status-down"))
+  assert.deepEqual(events, [false])
+  assert.ok(button(rows(panel)[0], "Edit").disabled)
+
+  // The server is back: a try finds it.
+  status(panel).click()
+  await settle(panel)
+  assert.deepEqual(events, [false, true])
+  assert.ok(!button(rows(panel)[0], "Edit").disabled)
+})
+
+test("does not ask for the records when the connection goes during a pause", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+  status(panel).click()
+  await settle(panel)
+  const before = loads()
+
+  newest().onclose()
+  await settle(panel)
+  assert.equal(loads(), before)
 })
 
 test("loads the records when the connection opens after the first load", async () => {

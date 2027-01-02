@@ -122,6 +122,9 @@
       document.querySelector("#users").config = {
         recordTitle: "User",
         pagination: { pageSize: [5, 10, 20, 50] },
+        // The records load again at this interval, and the head of the last column shows the
+        // state of the server (see Advanced, at the top of the page).
+        autoRefreshSeconds: 10,
         live: server
           ? {
               url: "/api/events",
