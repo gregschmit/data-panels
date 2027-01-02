@@ -87,7 +87,7 @@ export default {
 
   // The detail view of a record.
   "Details": "Details",
-  "Meta": "Meta",
+  "Meta": "Metadaten",
   "Section": "Abschnitt",
   "Empty": "Leer",
 

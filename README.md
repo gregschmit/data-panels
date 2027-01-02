@@ -571,7 +571,10 @@ and so does the `--dp-show-width` property. The default is `76em`.
 With `urlState`, the address of the page names the record of the dialog: `?users.show=7`. A
 link with that address opens the record, also when the record is not on the page of the list
 that shows: the panel then asks the API for the record. A record below its row is not in the
-address.
+address. A link opens no record that refuses Show (see `actionPermissionField`).
+
+The messages of the panel show in the dialog while it is open. When the list loads again with
+no such record, the dialog keeps the record, and a form in it keeps what the user typed.
 
 ### Edit in place
 

@@ -78,7 +78,7 @@ export default {
 
   // The detail view of a record.
   "Details": "詳細",
-  "Meta": "メタ",
+  "Meta": "メタデータ",
   "Section": "セクション",
   "Empty": "空",
 

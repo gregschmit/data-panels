@@ -89,7 +89,7 @@ function boxesOf(detail, sections, untitled) {
         continue
       }
       // A section that is one panel gives its title to the panel.
-      const own = !values.length && nested.length === 1 ? title : null
+      const own = !values.length && nested.length === 1 ? section.title : null
       boxes.push({
         title: own ?? panelTitle(field, config),
         // The box has the title.
@@ -122,6 +122,10 @@ const STEPS = /** @type {Record<string, (at: number, count: number) => number>} 
   ArrowLeft: (at, count) => (at + count - 1) % count,
   Home: () => 0,
   End: (at, count) => count - 1,
+})
+const TURNED = /** @type {Record<string, string>} */ ({
+  ArrowRight: "ArrowLeft",
+  ArrowLeft: "ArrowRight",
 })
 
 /**
@@ -173,14 +177,16 @@ export function renderDetail(panel, resource, record, key) {
   const at = items.findIndex((item) => item.name === (active ?? ""))
   const show = (/** @type {string} */ name) => panel._showTab(key, name || null)
   const onKey = (/** @type {KeyboardEvent} */ event) => {
-    const step = STEPS[event.key]
+    const list = /** @type {HTMLElement} */ (event.currentTarget)
+    // In a text from right to left, the next tab is on the left.
+    const rtl = getComputedStyle(list).direction === "rtl"
+    const step = STEPS[(rtl && TURNED[event.key]) || event.key]
     if (!step) {
       return
     }
 
     event.preventDefault()
     const to = step(at, items.length)
-    const list = /** @type {HTMLElement} */ (event.currentTarget)
     ;/** @type {HTMLElement} */ (list.children[to]).focus()
     show(items[to].name)
   }

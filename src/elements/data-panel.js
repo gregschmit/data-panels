@@ -2186,8 +2186,7 @@ export class DataPanel extends LitElement {
     // it. A record with no key cannot be asked for.
     const opened = this._opened
     const was = before.find((record, i) => this._keyOf(record, i) === opened)
-    const pk = /** @type {Resource} */ (this._resource).pkField
-    const pinned = opened !== undefined && !(was && isBlank(was[pk]))
+    const pinned = opened !== undefined && !(was && !this._reachable(was))
     const stays = (/** @type {*} */ key) => kept.has(key) || (pinned && key === opened)
     // The dialog keeps the record as the list had it, with its form, until the API gives the
     // record again.
@@ -2712,11 +2711,18 @@ export class DataPanel extends LitElement {
    * @param {*} key  The key of the row, or `PANEL`.
    * @param {View["kind"]} kind
    */
-  _toggleView(key, kind) {
+  async _toggleView(key, kind) {
     if (this._getView(key)?.kind === kind) {
       this._closeView(key)
-    } else {
-      this._setView(key, { kind })
+      return
+    }
+
+    const inside = this.contains(focused(this))
+    this._setView(key, { kind })
+    // The button that opened the form of the show dialog goes away with the values.
+    if (inside && this._opened === key) {
+      await this.updateComplete
+      this._focusDialog()
     }
   }
 
@@ -2789,11 +2795,16 @@ export class DataPanel extends LitElement {
     if (want === null || !resource.showModal || !resource.can.show || this._isSingular) {
       return
     }
+    // A part of a path that is a step to another place is no key.
+    if (DOTS.includes(want)) {
+      return
+    }
 
     const pk = resource.pkField
     // With `clientSide`, the panel has the records of every page.
     const list = (resource.clientSide && this._all) || this.records
-    const listed = list.find((record) => String(record[pk]) === want)
+    // A record with no key is not the record that the text "null" names.
+    const listed = list.find((record) => !isBlank(record[pk]) && String(record[pk]) === want)
     if (listed) {
       if (recordPermits(resource, listed, "show")) {
         this._openRecord(listed[pk])
@@ -2930,9 +2941,31 @@ export class DataPanel extends LitElement {
       return
     }
 
+    if (this._opened !== undefined) {
+      this._focusDialog()
+      return
+    }
+
     const first =
       find(this, ":scope > .dp-body > .dp-table-wrapper th.dp-select input:enabled") ||
       find(this, ":scope > .dp-header button")
+    first?.focus()
+  }
+
+  // The rest of the panel is out of reach behind the show dialog, so the focus goes to the
+  // first input of its form, or to its first button.
+  _focusDialog() {
+    const dialog = find(this, ":scope > dialog.dp-show-dialog")
+    const now = focused(this)
+    // Some browsers give the focus to the dialog itself when its button goes away.
+    if (!dialog || (now !== dialog && dialog.contains(now))) {
+      return
+    }
+
+    const inputs = ":is(input:not([type=hidden]), select, textarea)"
+    const first =
+      find(dialog, `:scope > .dp-view > form ${inputs}:not(:disabled)`) ||
+      find(dialog, ":scope > .dp-view > .dp-view-head button:not(:disabled)")
     first?.focus()
   }
 
@@ -6596,7 +6629,16 @@ export class DataPanel extends LitElement {
         this._submitInline(event, record, field)}
       @input=${() => (this._inlineDirty = true)}
       @change=${() => (this._inlineDirty = true)}
-      @keydown=${(/** @type {KeyboardEvent} */ event) => event.key === "Escape" && stop()}
+      @keydown=${(/** @type {KeyboardEvent} */ event) => {
+        if (event.key !== "Escape") {
+          return
+        }
+
+        // The key closes the input, and not a dialog that the input is in.
+        event.preventDefault()
+        event.stopPropagation()
+        stop()
+      }}
     >
       <span class="dp-inline-row">
         ${input.control}

@@ -311,6 +311,9 @@ const CSS = `
   data-panel .dp-view-title {
     /* In line with the button, which is the taller of the two when the title has one line. */
     align-self: center;
+    /* A title can be one long word, such as an address. */
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: 1.1em;
     font-weight: 600;
   }
@@ -345,6 +348,7 @@ const CSS = `
     border-bottom: 1px solid var(--_dp-border);
     border-radius: var(--_dp-radius) var(--_dp-radius) 0 0;
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   data-panel .dp-section > .dp-nested {
     margin: 0;
@@ -357,8 +361,12 @@ const CSS = `
     margin: 0;
     padding: 0.15em 1em;
   }
-  data-panel .dp-detail-side dl {
-    grid-template-columns: minmax(6em, 42%) minmax(0, 1fr);
+  /* The side panel is narrow beside the values. Below them, its labels are in line with
+     theirs. */
+  @container dp-detail (min-width: 56em) {
+    data-panel .dp-detail-side dl {
+      grid-template-columns: minmax(6em, 42%) minmax(0, 1fr);
+    }
   }
   data-panel .dp-detail dt,
   data-panel .dp-detail dd {
@@ -1369,6 +1377,8 @@ const CSS = `
     position: sticky;
     top: 0;
     z-index: 2;
+    /* A long title has a line of its own, above the buttons. */
+    flex-wrap: wrap;
     align-items: center;
     margin: 0 -1.1em 1em;
     padding: 0.7em 1.1em;
@@ -1378,12 +1388,16 @@ const CSS = `
   data-panel .dp-show-dialog .dp-view-head > .dp-view-title {
     font-size: 1.3em;
   }
+  data-panel .dp-show-dialog > .dp-view > .dp-alert {
+    margin-bottom: 0.9em;
+  }
   data-panel .dp-show-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     align-items: center;
     gap: 0.3em 0.6em;
+    margin-inline-start: auto;
   }
   /* An editor of rich text needs the room of a page of text. */
   data-panel .dp-inline-dialog:has(.dp-editor) {

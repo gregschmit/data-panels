@@ -949,3 +949,139 @@ test("starts a singular resource at its first tab after its form", async () => {
   await click(panel, panel, "Cancel")
   assert.equal(selected(), "Details")
 })
+
+test("closes the input of one value with the Escape key, and not the dialog", async () => {
+  const panel = await mount("/api/users", { showModal: true, inlineEdit: true })
+  await click(panel, rows(panel)[1], "Show")
+  dialog(panel).querySelector('dd[data-inline="name"] [data-action=edit-name]').click()
+  await settle(panel)
+
+  // The browser closes a dialog for an Escape key that nothing took.
+  const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+  dialog(panel).querySelector("form.dp-inline [name=name]").dispatchEvent(key)
+  await settle(panel)
+  assert.equal(key.defaultPrevented, true)
+  none(dialog(panel).querySelector("form.dp-inline"))
+  assert.equal(valueOf(dialog(panel), "Name"), "Bob Jones")
+})
+
+test("keeps the focus in the dialog", async () => {
+  const panel = await mount("/api/users", { showModal: true, confirm: null })
+  await click(panel, rows(panel)[1], "Show")
+  const head = () => dialog(panel).querySelector(".dp-view-head")
+
+  // The Edit button goes away with the values: the form takes the focus.
+  button(head(), "Edit").focus()
+  await click(panel, head(), "Edit")
+  assert.ok(document.activeElement === dialog(panel).querySelector("form [name=login]"))
+  await click(panel, dialog(panel), "Cancel")
+
+  // The panel behind the dialog cannot take the focus after a question.
+  button(head(), "Delete").focus()
+  await click(panel, head(), "Delete")
+  const question = panel.querySelector(":scope > dialog.dp-confirm")
+  button(question, "Cancel").focus()
+  // The browser gives the focus back. This page does not.
+  document.activeElement.blur()
+  button(question, "Cancel").click()
+  await settle(panel)
+  assert.ok(dialog(panel).open)
+  assert.ok(document.activeElement === button(head(), "Edit"))
+})
+
+test("opens no record for a text of the address that is no key", async () => {
+  for (const want of ["..", "."]) {
+    history.replaceState(null, "", `/people?users.show=${want}`)
+    const panel = await mount("/api/users", { showModal: true, urlState: true }, named)
+    none(dialog(panel))
+    assert.deepEqual(gets(), ["/api/users"], want)
+  }
+
+  // A record with no key is not the record that the text "null" names: the API tells if
+  // it has a record with that key.
+  history.replaceState(null, "", "/people?users.show=null")
+  const keyless = answering(
+    (path) => path === "/api/users",
+    (body) => ({
+      ...body,
+      results: body.results.map((user) => (user.id === 2 ? { ...user, id: null } : user)),
+    }),
+  )
+  const panel = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, fetch: keyless },
+    named,
+  )
+  assert.equal(panel._opened, "null")
+  assert.equal(gets().at(-1), "/api/users/null")
+  assert.equal(valueOf(dialog(panel), "Login"), null)
+})
+
+test("closes the dialog of a record with no key when the list has it no more", async () => {
+  const keyless = answering(
+    (path) => path === "/api/users",
+    (body) => ({
+      ...body,
+      results: body.results.map((user) => (user.id === 2 ? { ...user, id: null } : user)),
+    }),
+  )
+  const panel = await mount("/api/users", {
+    showModal: true,
+    fetch: keyless,
+    pagination: { pageSize: 4 },
+  })
+  await click(panel, rows(panel)[1], "Show")
+  assert.equal(valueOf(dialog(panel), "Login"), "bob2")
+
+  panel._wantPage = 2
+  await panel.refresh()
+  await settle(panel)
+  none(dialog(panel))
+})
+
+test("moves from tab to tab with the arrow keys, also from right to left", async () => {
+  const panel = await mount("/api/users", {
+    showTabs: ["emails", "notes"],
+    fieldConfig: {
+      ...EMAILS,
+      notes: {
+        label: "Notes",
+        type: "virtual",
+        association: { kind: "hasMany", src: "/api/emails", foreignKey: "user_id" },
+      },
+    },
+  })
+  await click(panel, rows(panel)[1], "Show")
+  const list = below(panel).querySelector("[role=tablist]")
+  const selected = () => text(list.querySelector("[aria-selected=true]"))
+  const press = async (key) => {
+    list.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+    await settle(panel)
+  }
+
+  await press("ArrowRight")
+  assert.equal(selected(), "Emails")
+  await press("ArrowLeft")
+  assert.equal(selected(), "Details")
+
+  // The second tab is on the left of the first.
+  list.style.direction = "rtl"
+  await press("ArrowLeft")
+  assert.equal(selected(), "Emails")
+  await press("ArrowRight")
+  assert.equal(selected(), "Details")
+  await press("End")
+  assert.equal(selected(), "Notes")
+})
+
+test("gives a panel of the side panel its own title", async () => {
+  const panel = await mount("/api/users", {
+    showSide: ["emails"],
+    fieldConfig: {
+      emails: { label: "Mail addresses", association: EMAILS.emails.association },
+    },
+  })
+
+  await click(panel, rows(panel)[1], "Show")
+  assert.deepEqual(texts(below(panel), ".dp-detail-side .dp-section-title"), ["Mail addresses"])
+})
