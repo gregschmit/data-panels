@@ -41,7 +41,8 @@ import "data-panels"
 - **Small screens.** A narrow panel shows its buttons as icons, and its table scrolls sideways. A
   long press on an icon shows its name. The page can name the columns that a narrow panel leaves
   out. On a touch screen the text of an input is 16 pixels at least, so that Safari on a phone
-  does not zoom in on it.
+  does not zoom in on it, and the inputs, the checkboxes and the page numbers are larger, for a
+  finger.
 
 ## APIs
 

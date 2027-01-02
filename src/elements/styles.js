@@ -633,6 +633,7 @@ const CSS = `
   }
   data-panel .dp-footer select,
   data-panel .dp-footer input {
+    box-sizing: border-box;
     padding: 0.15em 0.3em;
     background-color: var(--_dp-bg);
     border: 1px solid var(--_dp-control-border);
@@ -641,7 +642,7 @@ const CSS = `
     font: inherit;
   }
   data-panel .dp-jump {
-    width: 4.5em;
+    width: 5.2em;
   }
 
   data-panel .dp-field {
@@ -674,14 +675,31 @@ const CSS = `
     color: var(--_dp-fg);
     font: inherit;
   }
+  /* Safari gives a select no padding above and below, and takes only a height for it: this is
+     the height of an input. */
   data-panel select.dp-control {
     width: auto;
     min-width: 10em;
+    height: calc(1lh + 0.9em + 2px);
   }
-  /* Safari on a phone zooms the page in when an input has text smaller than 16 pixels. */
+  /* A finger needs more room than a mouse. Safari on a phone also zooms the page in when an
+     input has text smaller than 16 pixels. */
   @media (pointer: coarse) {
     data-panel :is(input, select, textarea):not([type="checkbox"], [type="radio"]) {
+      min-height: 36px;
       font-size: max(1em, 16px);
+    }
+    data-panel .dp-footer select {
+      height: 36px;
+    }
+    data-panel input:is([type="checkbox"], [type="radio"]) {
+      width: 20px;
+      height: 20px;
+    }
+    data-panel .dp-pages .dp-btn,
+    data-panel .dp-pages [aria-current="page"] {
+      min-width: 36px;
+      min-height: 36px;
     }
   }
   data-panel .dp-invalid .dp-control,
