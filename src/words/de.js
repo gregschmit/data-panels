@@ -48,6 +48,7 @@ export default {
   "Edit {field}": "{field} bearbeiten",
   "Add {record}": "{record} hinzufügen",
   "Remove {record}": "{record} entfernen",
+  "Undo: {record}": "Rückgängig: {record}",
   "Select {record} {id}": "{record} {id} auswählen",
   "Select row {number}": "Zeile {number} auswählen",
   "Select all records": "Alle Datensätze auswählen",

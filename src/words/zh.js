@@ -45,6 +45,7 @@ export default {
   "Edit {field}": "编辑{field}",
   "Add {record}": "添加{record}",
   "Remove {record}": "移除{record}",
+  "Undo: {record}": "撤销：{record}",
   "Select {record} {id}": "选择{record} {id}",
   "Select row {number}": "选择第 {number} 行",
   "Select all records": "选择所有记录",

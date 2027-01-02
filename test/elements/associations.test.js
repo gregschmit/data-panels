@@ -1578,8 +1578,101 @@ test("shows the errors of a record of a subform in a record of a subform", async
   // An error of the list of the labels is below the list, in the record of the email.
   const list = subItems(form)[0].querySelector("[data-dp-sub=labels]").parentElement
   assert.equal(text(list.querySelector(":scope > .dp-invalid-text")), "has too many")
+  // It marks no input: those of the list are of the fields of its records.
+  const marked = (item, name) => item.querySelector(`[name=${name}]`).closest(".dp-invalid")
+  assert.ok(marked(labels()[1], "name") === null)
+  assert.ok(marked(labels()[2], "name") !== null)
+  assert.ok(marked(notes[0], "text") === null)
   // No error shows twice, and none is left at the top of the form.
   assert.equal(form.querySelectorAll(".dp-invalid-text").length, 4)
+})
+
+test("names the fields on the way to an error that names no record", async () => {
+  const refuse = () => ({
+    ok: false,
+    status: 422,
+    statusText: "Unprocessable Content",
+    text: async () =>
+      JSON.stringify({
+        errors: { "emails.labels.name": ["can't be blank"], "emails.labels.0.other": ["is odd"] },
+      }),
+  })
+  const panel = await mount("/api/users", { ...DEEP, fetch: deepFetch(refuse) })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  fill(subItems(form)[0], "email", "one@example.com")
+  fill(subItems(form)[1], "email", "two@example.com")
+  await submit(panel, form)
+
+  // The user changed two records, so the errors are above them.
+  const above = form.querySelector("[data-dp-sub=emails] > .dp-invalid-text")
+  assert.deepEqual([...above.children].map(text), [
+    "Labels: Name: can't be blank",
+    "Labels: other: is odd",
+  ])
+})
+
+// The button of a record itself, not one of a record inside it.
+const own = (item, label) =>
+  [...item.querySelectorAll(":scope > button, :scope > .dp-subform-note > button")].find(
+    (one) => text(one) === label,
+  )
+
+test("gives the focus to an input that the user can use after a record returns", async () => {
+  const config = structuredClone(DEEP)
+  config.fieldConfig.emails.association.form.fields = ["id", "labels", "email"]
+  const panel = await mount("/api/users", { ...config, fetch: deepFetch() })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const email = () => subItems(form)[0]
+  const labels = () => deepItems(email(), "labels")
+  const press = async (button) => {
+    button.click()
+    await settle(panel)
+  }
+
+  // The first label is removed: its inputs stay, out of sight.
+  await press(own(labels()[0], "Remove"))
+  assert.ok(document.activeElement === own(labels()[0], "Undo"))
+  assert.equal(own(labels()[0], "Undo").getAttribute("aria-label"), "Undo: Home")
+
+  await press(own(email(), "Remove"))
+  assert.ok(document.activeElement === own(email(), "Undo"))
+  await press(own(email(), "Undo"))
+  assert.ok(document.activeElement === labels()[1].querySelector("[name=name]"))
+})
+
+test("gives the focus to a button of a new record that has only a subform", async () => {
+  const panel = await mount("/api/users", {
+    updateFields: ["login", "manager"],
+    fieldConfig: {
+      manager: {
+        association: {
+          input: "form",
+          form: {
+            recordTitle: "Manager",
+            fields: ["id", "emails"],
+            fieldConfig: {
+              emails: {
+                association: {
+                  kind: "hasMany",
+                  input: "form",
+                  form: { recordTitle: "Email", fields: ["id", "email"] },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  await click(panel, form, "Add Manager")
+  assert.equal(text(document.activeElement), "Add Email")
 })
 
 test("sends the file of a record two levels down in the form of its field", async () => {

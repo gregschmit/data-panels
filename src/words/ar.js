@@ -60,6 +60,7 @@ export default {
   "Edit {field}": "تعديل {field}",
   "Add {record}": "إضافة {record}",
   "Remove {record}": "إزالة {record}",
+  "Undo: {record}": "تراجع: {record}",
   "Select {record} {id}": "تحديد {record} {id}",
   "Select row {number}": "تحديد الصف {number}",
   "Select all records": "تحديد كل السجلات",

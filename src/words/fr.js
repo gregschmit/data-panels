@@ -47,6 +47,7 @@ export default {
   "Edit {field}": "Modifier {field}",
   "Add {record}": "Ajouter {record}",
   "Remove {record}": "Retirer {record}",
+  "Undo: {record}": "Restaurer : {record}",
   "Select {record} {id}": "Sélectionner {record} {id}",
   "Select row {number}": "Sélectionner la ligne {number}",
   "Select all records": "Sélectionner tous les enregistrements",

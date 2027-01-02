@@ -810,7 +810,10 @@ export function renderField(panel, field, options) {
     label = html`<span class="dp-field-label ${required}">${field.label}</span>`
   }
 
-  return html`<div class="dp-field dp-field-${kind} ${invalid ? "dp-invalid" : ""}">
+  // The mark colors the inputs of the field. Those of a subform are of other fields.
+  const marked = invalid && field.association?.input !== "form"
+
+  return html`<div class="dp-field dp-field-${kind} ${marked ? "dp-invalid" : ""}">
     ${label} ${checkbox ? html`<label>${control}<span>${field.label}?</span></label>` : control}
     ${errors}
   </div>`

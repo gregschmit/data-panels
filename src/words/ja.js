@@ -44,6 +44,7 @@ export default {
   "Edit {field}": "{field}を編集",
   "Add {record}": "{record}を追加",
   "Remove {record}": "{record}を外す",
+  "Undo: {record}": "元に戻す: {record}",
   "Select {record} {id}": "{record} {id} を選択",
   "Select row {number}": "{number} 行目を選択",
   "Select all records": "すべてのレコードを選択",

@@ -46,6 +46,7 @@ export default {
   "Edit {field}": "Editar {field}",
   "Add {record}": "Añadir {record}",
   "Remove {record}": "Quitar {record}",
+  "Undo: {record}": "Deshacer: {record}",
   "Select {record} {id}": "Seleccionar {record} {id}",
   "Select row {number}": "Seleccionar la fila {number}",
   "Select all records": "Seleccionar todos los registros",

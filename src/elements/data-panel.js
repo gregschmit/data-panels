@@ -4093,26 +4093,33 @@ export class DataPanel extends LitElement {
     const title = sub.recordTitle
     const active = items.some((item) => !item.removed)
 
-    // Change the records, then give the focus to what the change left in its place.
-    const change = async (next, focus) => {
+    // Change the records, then give the focus to what the change left in its place: the
+    // first of the given elements that the user can use. A record that is removed keeps its
+    // inputs, out of sight.
+    const change = async (next, ...selectors) => {
       picker.items = next
       this.requestUpdate()
       await this.updateComplete
       const root = [...this.querySelectorAll("[data-dp-sub]")].find((item) => item.id === id)
-      root?.querySelector(focus)?.focus()
+      const found = selectors.flatMap((selector) => [...(root?.querySelectorAll(selector) ?? [])])
+      const usable = (node) => !node.disabled && !node.closest("[hidden], fieldset[disabled]")
+      found.find(usable)?.focus()
     }
+    // The first input of a record, else its first button: a record can have only subforms.
+    const inputs = (uid) => [
+      `:scope > [data-dp-item="${uid}"] :is(${CONTROLS})`,
+      `:scope > [data-dp-item="${uid}"] button`,
+    ]
     const add = () => {
       const uid = ++picker.count
-      change(
-        [...items, { uid, record: null, removed: false }],
-        `:scope > [data-dp-item="${uid}"] :is(${CONTROLS})`,
-      )
+      change([...items, { uid, record: null, removed: false }], ...inputs(uid))
     }
     const remove = (item) =>
       item.record
         ? change(
             items.map((other) => (other === item ? { ...item, removed: true } : other)),
             `:scope > [data-dp-item="${item.uid}"] button`,
+            ":scope > .dp-subform-add button",
           )
         : change(
             items.filter((other) => other !== item),
@@ -4121,7 +4128,7 @@ export class DataPanel extends LitElement {
     const restore = (item) =>
       change(
         items.map((other) => (other === item ? { ...item, removed: false } : other)),
-        `:scope > [data-dp-item="${item.uid}"] :is(${CONTROLS})`,
+        ...inputs(item.uid),
       )
 
     // The API names the field of a record, but not always the record.
@@ -4129,9 +4136,8 @@ export class DataPanel extends LitElement {
     const problems = loose
       .filter(([key]) => !key.startsWith(`${field.name}.#`))
       .flatMap(([key, messages]) => {
-        const name = key.split(".").at(-1)
-        const named = sub.fields[name]
-        return messages.map((message) => `${named ? this._labelText(named) : name}: ${message}`)
+        const where = this._errorLabels(place, key.slice(field.name.length + 1).split("."))
+        return messages.map((message) => `${where}: ${message}`)
       })
 
     return html`<div
@@ -4200,6 +4206,7 @@ export class DataPanel extends LitElement {
                       many || !active
                         ? this._button({
                             label: this._t("Undo"),
+                            ariaLabel: this._t("Undo: {record}", { record: name }),
                             onClick: () => restore(item),
                           })
                         : nothing
@@ -4207,7 +4214,12 @@ export class DataPanel extends LitElement {
                   </div>`
                 : nothing
             }
-            <fieldset class="dp-subform-fields" ?hidden=${item.removed} ?disabled=${item.removed}>
+            <fieldset
+              class="dp-subform-fields"
+              role="none"
+              ?hidden=${item.removed}
+              ?disabled=${item.removed}
+            >
               ${
                 // The inputs stay while the record is removed, so that Undo brings back what
                 // the user typed.
@@ -4251,6 +4263,35 @@ export class DataPanel extends LitElement {
           : nothing
       }
     </div>`
+  }
+
+  /**
+   * The labels of the fields that an error names, from a record of a subform down. An API can
+   * name a field of a record inside that record: `labels.name` is "Labels: Name".
+   *
+   * @param {SubformPlace} place  The place of the record.
+   * @param {string[]} names
+   */
+  _errorLabels(place, names) {
+    /** @type {SubformPlace|null} */
+    let at = place
+    const labels = []
+    for (const name of names) {
+      // The place of a record in the write says nothing to the user.
+      if (/^\d+$/.test(name)) {
+        continue
+      }
+
+      const from = at
+      const fields = from ? Object.values(from.resource.fields) : []
+      const field = fields.find(
+        (one) => one.name === name || one.association?.nested?.param === name,
+      )
+      at = field?.association?.input === "form" ? this._subPlace(field, from) : null
+      labels.push(field ? this._labelText(field) : name)
+    }
+
+    return labels.join(": ")
   }
 
   /**
