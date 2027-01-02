@@ -3669,6 +3669,10 @@ export class DataPanel extends LitElement {
               ? html`<input
                   type="search"
                   class="dp-search"
+                  autocapitalize="off"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint="search"
                   placeholder=${this._t("search")}
                   aria-label=${this._t("search")}
                   .value=${this._search}
@@ -4102,6 +4106,9 @@ export class DataPanel extends LitElement {
         aria-controls=${state.open ? listId : nothing}
         aria-autocomplete="list"
         autocomplete="off"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
         .value=${state.text}
         @input=${(event) => open(event.target.value)}
         @click=${() => open()}
@@ -4616,6 +4623,7 @@ export class DataPanel extends LitElement {
       numbers.includes(null)
         ? html`<input
             type="number"
+            inputmode="numeric"
             class="dp-jump"
             min="1"
             max=${page.totalPages}

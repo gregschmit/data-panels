@@ -249,6 +249,9 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       aria-controls=${listId}
       aria-autocomplete="list"
       autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck="false"
       .value=${state.text}
       @input=${(event) => {
         panel._searchPicker(id, event.target.value)
@@ -317,6 +320,9 @@ function renderPicker(panel, field, id, value, extra, record) {
     ? html`<input
         type="search"
         class="dp-control dp-picker-search"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
         placeholder=${panel._t("search")}
         aria-label=${panel._t("searchField", { field: field.label })}
         .value=${state.text}
@@ -728,6 +734,10 @@ export function renderFilter(
         type=${field.type === "date" ? "date" : "search"}
         class="dp-control"
         id=${id}
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        enterkeyhint="search"
         .value=${raw}
         @input=${(event) => onChange(event.target.value, true)}
         @change=${changed}

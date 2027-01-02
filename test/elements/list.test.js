@@ -322,6 +322,20 @@ test("sorts a compact panel by the headings of its table", async () => {
   assert.equal(cells(rows(panel)[0])[1], "alice1")
 })
 
+test("keeps the keyboard of a phone from changing what the user searches for", async () => {
+  const panel = await mount("/api/users", { filterFields: ["login", "name"] })
+  await addFilter(panel, "Login")
+
+  const search = header(panel).querySelector(".dp-search")
+  const filter = panel.querySelector(".dp-filters [data-filter=login] input")
+  for (const input of [search, filter, panel.querySelector(".dp-filter-add input")]) {
+    assert.equal(input.getAttribute("autocapitalize"), "off")
+    assert.equal(input.getAttribute("autocorrect"), "off")
+    assert.equal(input.getAttribute("spellcheck"), "false")
+  }
+  assert.equal(search.getAttribute("enterkeyhint"), "search")
+})
+
 test("sorts by the heading of the click first, before the sort of the page", async () => {
   const panel = await mount("/api/users", { initialSort: "-id" })
   assert.equal(cells(rows(panel)[0])[1], "carol57")
