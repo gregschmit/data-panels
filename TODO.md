@@ -22,8 +22,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       itself. For a token, set `defaults.headers`.
 - [ ] Check that m8r's error for one field can reach that field. Today the panel shows the
       `description` above the form, because the answer does not name a field.
-- [ ] Look at the panels on a phone. The narrow layout was checked in a narrow window of
-      Chrome and in WebKit as an iPhone (touch, and the viewport of a phone), not on a device.
+- [ ] Look at the panels on a phone. The narrow layout was checked in WebKit as an iPhone and
+      in Chrome as a Pixel (touch, and the viewport of a phone), not on a device.
 
 ## Release
 
