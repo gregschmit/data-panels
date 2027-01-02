@@ -470,6 +470,13 @@ test("makes no nested panel for a record that does not have a value of the URL",
   assert.equal(panelOf(filtered, { id: null }), null)
   assert.equal(panelOf(filtered, {}), null)
 
+  // A nested resource has an address of its own, so a singular owner needs no key.
+  const under = { kind: "hasMany", nestedSrc: "/api/account/emails", foreignKey: "account_id" }
+  const nested = panelOf(under, { name: "Alice" })
+  assert.equal(nested.src, "/api/account/emails")
+  assert.deepEqual(nested.createValues, {})
+  assert.deepEqual(panelOf(under, { id: 7 }).createValues, { account_id: 7 })
+
   // A panel with no key gets only the filter that it names.
   const own = { kind: "hasMany", panel: { src: "/api/emails", query: { owner: "{id}" } } }
   assert.deepEqual(panelOf(own, { id: 7 }).query, { owner: 7 })
@@ -1023,6 +1030,18 @@ test("takes the later of two entries of the registry for one place", () => {
 
   assert.equal(registered(layered.resources, "/api/emails").title, "Panel")
   assert.equal(registered(layered.resources, "/api/teams").title, "Any of panel")
+
+  // The registry of the page spells a place in two ways, and the panel has the first of them.
+  const page = { "/users": { title: "A" }, "/users/": { title: "B" }, "/{kind}": { title: "C" } }
+  const config = { src: "/users", resources: { "/users": { title: "Local" } } }
+  assert.equal(panelConfig([{ resources: page }], config).title, "Local")
+  const any = { src: "/teams", resources: { "/{kind}": { title: "Any" }, "/{a}/": { title: "Z" } } }
+  assert.equal(panelConfig([{ resources: { ...page, "/{b}": { title: "D" } } }], any).title, "Z")
+  const first = { src: "/teams", resources: { "/{kind}": { title: "Any" } } }
+  assert.equal(
+    panelConfig([{ resources: { ...page, "/{b}": { title: "D" } } }], first).title,
+    "Any",
+  )
 })
 
 test("puts what the page registered below the configuration of the panel", () => {

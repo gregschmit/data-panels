@@ -639,13 +639,32 @@ test("gives a record that the API only returns the key that the API only takes",
       // A write takes this record as it is.
       plan: ref("Team"),
       plan_id: { ...key, writeOnly: true },
+      // The names of the records, and a part of a record with no key: neither has the key that
+      // the write takes, so an unchanged value could not go back.
+      labels: { type: "array", items: { type: "string" }, readOnly: true },
+      label_ids: { ...keys, writeOnly: true },
+      owner: { type: "object", properties: { name: {} }, readOnly: true },
+      owner_id: { ...key, writeOnly: true },
+      // A list that does not say what it has can have the records.
+      notes: { type: "array", readOnly: true },
+      note_ids: { ...keys, writeOnly: true },
     },
   }
   const doc = {
     openapi: "3.0.3",
     info: { title: "Shop" },
     components: {
-      schemas: { User, Team: named, Tag: named, City: named, Group: named, Plan: named },
+      schemas: {
+        User,
+        Team: named,
+        Tag: named,
+        City: named,
+        Group: named,
+        Plan: named,
+        Label: named,
+        Owner: named,
+        Note: named,
+      },
     },
     paths: {
       ...resource("User"),
@@ -654,6 +673,9 @@ test("gives a record that the API only returns the key that the API only takes",
       ...resource("City"),
       ...resource("Group"),
       ...resource("Plan"),
+      ...resource("Label"),
+      ...resource("Owner"),
+      ...resource("Note"),
     },
   }
 
@@ -682,12 +704,28 @@ test("gives a record that the API only returns the key that the API only takes",
   assert.equal(fields.group.association, undefined)
   assert.equal(fields.group_id.association.src, "/api/groups/")
   assert.equal(fields.plan.association, undefined)
+  assert.equal(fields.labels.association, undefined)
+  assert.equal(fields.labels.readonly, true)
+  assert.equal(fields.label_ids.association.src, "/api/labels/")
+  assert.equal(fields.owner.association, undefined)
+  assert.equal(fields.notes.association.param, "note_ids")
 
   // A resource with the two fields: the form has the record, and not the key.
   const built = buildResource(mergeConfig({ src: "/api/users/" }), described)
   assert.deepEqual(
     built.updateFields.filter((name) => !built.fields[name].readonly),
-    ["login", "team", "tags", "city_id", "boss_id", "group_id", "plan_id"],
+    [
+      "login",
+      "team",
+      "tags",
+      "city_id",
+      "boss_id",
+      "group_id",
+      "plan_id",
+      "label_ids",
+      "owner_id",
+      "notes",
+    ],
   )
   assert.equal(built.fields.team.readonly, false)
   assert.equal(built.fields.team.association.param, "team_id")
@@ -695,7 +733,7 @@ test("gives a record that the API only returns the key that the API only takes",
 
   // A document with one schema for what the API takes, as drf-spectacular makes with
   // `COMPONENT_SPLIT_REQUEST`.
-  const { team_id, tag_ids, ...given } = User.properties
+  const { team_id, tag_ids, label_ids, owner_id, note_ids, ...given } = User.properties
   const split = {
     ...doc,
     components: {
@@ -718,6 +756,75 @@ test("gives a record that the API only returns the key that the API only takes",
     "team",
     "tags",
   ])
+})
+
+// A document of users and teams, with a schema of the user for the read and for each write.
+function pairDoc({ User, Create = User, Update = User }) {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const ref = (name) => ({ $ref: `#/components/schemas/${name}` })
+  const id = { type: "integer", readOnly: true }
+  const Team = { type: "object", properties: { id, name: { type: "string" } } }
+  const resource = (name, create = name, update = name) => ({
+    [`/api/${name.toLowerCase()}s/`]: {
+      get: { responses: { 200: json({ type: "array", items: ref(name) }) } },
+      post: { requestBody: json(ref(create)), responses: {} },
+    },
+    [`/api/${name.toLowerCase()}s/{id}/`]: {
+      get: { responses: { 200: json(ref(name)) } },
+      patch: { requestBody: json(ref(update)), responses: {} },
+    },
+  })
+
+  return {
+    openapi: "3.0.3",
+    info: { title: "Shop" },
+    components: { schemas: { User, UserCreate: Create, UserUpdate: Update, Team } },
+    paths: { ...resource("User", "UserCreate", "UserUpdate"), ...resource("Team") },
+  }
+}
+
+test("gives the record of a pair what the API says of its key", () => {
+  const team = { allOf: [{ $ref: "#/components/schemas/Team" }], readOnly: true }
+  const key = { type: "integer", writeOnly: true }
+  const user = (required, team_id) => ({
+    type: "object",
+    required,
+    properties: { login: { type: "string" }, team, team_id },
+  })
+
+  // The API always returns the record, and a write can leave the key out.
+  const optional = describeOpenAPI(
+    pairDoc({ User: user(["team"], { ...key, default: 2 }) }),
+    "/api/users/",
+  )
+  assert.equal(optional.fields.team.association.param, "team_id")
+  assert.equal(optional.fields.team.required, undefined)
+  assert.equal(optional.fields.team.default, 2)
+  const built = buildResource(mergeConfig({ src: "/api/users/" }), optional)
+  assert.equal(built.fields.team.required, false)
+  assert.equal(built.fields.team.default, 2)
+
+  // A write must have the key, and a new record starts with no choice.
+  const asked = describeOpenAPI(pairDoc({ User: user(["team", "team_id"], key) }), "/api/users/")
+  assert.equal(asked.fields.team.required, true)
+  assert.equal("default" in asked.fields.team, false)
+})
+
+test("leaves the record of a pair out of a write that does not take its key", () => {
+  const team = { allOf: [{ $ref: "#/components/schemas/Team" }], readOnly: true }
+  const login = { type: "string" }
+  const User = { type: "object", properties: { login, team } }
+  // Only a new record takes the key. Each write names the record that the API returns.
+  const Create = {
+    type: "object",
+    properties: { login, team, team_id: { type: "integer", writeOnly: true } },
+  }
+  const described = describeOpenAPI(pairDoc({ User, Create }), "/api/users/")
+  assert.equal(described.fields.team.association.param, "team_id")
+
+  const built = buildResource(mergeConfig({ src: "/api/users/" }), described)
+  assert.deepEqual(built.createFields, ["login", "team"])
+  assert.deepEqual(built.updateFields, ["login"])
 })
 
 test("reads a type that is one level down in the schema", () => {

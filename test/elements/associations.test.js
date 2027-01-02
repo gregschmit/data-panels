@@ -681,7 +681,17 @@ test("changes a record that the API only gives through the key that the API only
   await click(panel, header(panel), "New")
   const create = panel.querySelector(".dp-new form")
   assert.ok(create.querySelector("[name=team_ids]") === null)
-  assert.ok(create.querySelector("[data-dp-set=teams]"))
+  const chooser = create.querySelector("[data-dp-set=teams]")
+  fill(create, "login", "zed")
+  chooser.querySelector(".dp-picker-search").click()
+  await settle(panel)
+  results(chooser)
+    .find((result) => text(result) === "Support")
+    .click()
+  await settle(panel)
+  await submit(panel, create)
+  assert.equal(sent(-2), "POST /api/users")
+  assert.deepEqual(mock.calls.at(-2).body, { login: "zed", team_ids: [1] })
 })
 
 test("searches for the one record of a belongs-to association", async () => {

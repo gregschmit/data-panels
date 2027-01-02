@@ -285,6 +285,24 @@ test("counts a choice of records as a change of the input", async () => {
   none(form(panel))
 })
 
+test("counts a record that the user makes from the input as a change of the input", async () => {
+  const teams = { association: { src: "/api/teams", create: { recordTitle: "Team" } } }
+  const panel = await mount("/api/users", { inlineEdit: true, fieldConfig: { teams } })
+
+  await press(panel, cell(panel, 1, "teams"))
+  await click(panel, form(panel), "New Team")
+  const made = panel.querySelector("dialog.dp-dialog data-panel")
+  fill(made.querySelector("form"), "name", "Operations")
+  await submit(made, made.querySelector("form"))
+  await settle(panel)
+
+  // A click on another value does not take the place of the input now.
+  await press(panel, cell(panel, 0, "name"))
+  assert.equal(panel.querySelectorAll("form.dp-inline").length, 1)
+  assert.ok(form(panel).closest("td") === cell(panel, 1, "teams"))
+  assert.ok(text(form(panel)).includes("Operations"))
+})
+
 test("edits a value of the detail view after a click on it, or with the pencil of the keyboard", async () => {
   const panel = await mount("/api/users", { inlineEdit: true })
   await click(panel, rows(panel)[1], "Show")
@@ -594,6 +612,17 @@ test("closes the input of a record that refuses the update after a load", async 
   await press(panel, cell(panel, 0, "name"))
   assert.equal(form(panel).querySelector("[name=name]").value, "Alice Smith")
   await click(panel, form(panel), "Cancel")
+
+  // The same for an input of a detail view, which keeps its own copy of the record.
+  const full = await mount("/api/users", { inlineEdit: true, fetchRecord: true })
+  await click(full, rows(full)[2], "Show")
+  await press(full, value(full, "name"))
+  fill(form(full), "name", "Caroline")
+  mock.api.users[2]["can_update?"] = false
+  await full.refresh()
+  await settle(full)
+  none(form(full))
+  assert.ok(detail(full), "the view stays")
 
   // The same for an input in a dialog.
   const modal = await mount("/api/users", { inlineEdit: true, inlineModal: true })

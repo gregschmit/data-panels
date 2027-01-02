@@ -668,6 +668,20 @@ function layer(base, over, depth) {
   return result
 }
 
+// The entries of a later registry go after those of an earlier one, also an entry with an
+// address that the earlier one has: the last entry of a place wins (see `registered`).
+function layerRegistry(base, over) {
+  const result = { ...base }
+  for (const [address, config] of Object.entries(over)) {
+    if (address !== "__proto__") {
+      delete result[address]
+      result[address] = config
+    }
+  }
+
+  return result
+}
+
 // The association of a field is a set of parts too: a panel can change one part of an
 // association that the page registered, and keep its address.
 function layerFields(base, over) {
@@ -712,8 +726,8 @@ export function layerConfig(...configs) {
         // Anything but an object leaves the set as it is.
         if (isObject(value)) {
           const base = merged[key] ?? {}
-          merged[key] =
-            key === "fieldConfig" ? layerFields(base, value) : layer(base, value, MERGED[key])
+          const put = { fieldConfig: layerFields, resources: layerRegistry }[key]
+          merged[key] = put ? put(base, value) : layer(base, value, MERGED[key])
         }
       } else {
         merged[key] = value
@@ -1186,11 +1200,16 @@ export function buildResource(config, schema = null, sample = null) {
   // comes from the configuration, and stays.
   const takenBy = (method) => {
     const taken = schema?.writable?.[method]
-    const inBody = (name) =>
-      !taken ||
-      !(name in schemaFields) ||
-      taken.includes(name) ||
-      taken.includes(fields[name].association?.param)
+    const inBody = (name) => {
+      if (!taken || !(name in schemaFields)) {
+        return true
+      }
+
+      // A write can name the record of a key without taking its key: then the record is not an
+      // input of this write.
+      const param = fields[name].association?.param
+      return taken.includes(keys.has(param) ? param : name)
+    }
 
     return names.filter((name) => !keys.has(name) && inBody(name))
   }
@@ -1524,13 +1543,14 @@ export function nestedConfig(resource, field, record) {
   const pk = record[resource.pkField] ?? ""
   const given = association.panel
   const key = association.foreignKey
-  // A filter with no value would give the records of every owner.
-  if (key && pk === "") {
+  // A filter with no value would give the records of every owner. A nested resource has an
+  // address of its own, and a singular owner can have no key.
+  if (key && pk === "" && !association.nestedSrc) {
     return null
   }
 
   // The URL names the owner already. With the key, the form does not ask for it.
-  const owner = key ? { [key]: pk } : {}
+  const owner = key && pk !== "" ? { [key]: pk } : {}
   // A nested resource is under the record's URL. Else the panel filters a top-level resource.
   const base = association.nestedSrc
     ? { src: association.nestedSrc, singular: association.many ? null : true, createValues: owner }

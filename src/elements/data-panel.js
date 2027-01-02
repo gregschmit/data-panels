@@ -256,6 +256,10 @@ function labelText(label) {
   )
 }
 
+// The text of the label of each field. A resource makes its fields once.
+/** @type {WeakMap<object, string>} */
+const labelTexts = new WeakMap()
+
 function onMenuToggle(event) {
   const menu = event.currentTarget
   const button = menu.previousElementSibling
@@ -2220,9 +2224,13 @@ export class DataPanel extends LitElement {
 
   // The label of a field as text, for a name that must agree with what the user sees.
   _labelText(field) {
-    const text = labelText(field.label).trim().replace(/\s+/g, " ")
+    // Each cell of the table asks, and the text of a template is work.
+    if (!labelTexts.has(field)) {
+      const text = labelText(field.label).trim().replace(/\s+/g, " ")
+      labelTexts.set(field, text || humanize(field.name, this._resource.inflections))
+    }
 
-    return text || humanize(field.name, this._resource.inflections)
+    return labelTexts.get(field)
   }
 
   /**
@@ -2494,12 +2502,15 @@ export class DataPanel extends LitElement {
   _inlinePermits(open) {
     const resource = this._resource
     const record = this._inlineRecord(open)
+    // A detail view keeps its full record while an input is open, so the list can be newer.
+    const listed = (this._records || []).find((item, i) => this._keyOf(item, i) === open.key)
 
     return (
       Boolean(record) &&
       this._inlineNames(resource).has(open.field) &&
       this._reachable(record) &&
-      recordPermits(resource, record, "update")
+      recordPermits(resource, record, "update") &&
+      recordPermits(resource, listed, "update")
     )
   }
 
@@ -3956,6 +3967,10 @@ export class DataPanel extends LitElement {
     await this.updateComplete
 
     const input = findAll(this, "[id]").find((element) => element.id === inputId)
+    // The new record is a change of the input of one value, as a choice of the user is.
+    if (input?.closest("form.dp-inline")) {
+      this._inlineDirty = true
+    }
     if (input?.tagName === "SELECT") {
       ;/** @type {HTMLSelectElement} */ (input).value = value
       input.focus()

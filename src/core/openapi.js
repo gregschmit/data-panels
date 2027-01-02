@@ -478,6 +478,33 @@ function keyTarget(doc, name, property, resources) {
   return target?.kind === kind ? { key: target.key, pk: target.pk, many } : null
 }
 
+/**
+ * Can a value of this schema be a record of the resource, or a list of them? A schema that
+ * names its properties must name the key. A schema that says no more than its type can.
+ *
+ * @param {Record<string, *>} doc
+ * @param {*} property  The schema of the field.
+ * @param {boolean} many
+ * @param {string} pk  The key of the resource.
+ */
+function holdsRecords(doc, property, many, pk) {
+  const schema = unwrap(doc, property)
+  const item = many ? unwrap(doc, schema?.items) : schema
+  // A list that does not say what it has.
+  if (!item || typeof item !== "object" || !Object.keys(item).length) {
+    return many
+  }
+
+  const types = [].concat(item.type ?? [])
+  const named = item.properties && typeof item.properties === "object"
+  // A list of names, as a `StringRelatedField` gives, has no key for the write.
+  if (!named && !types.includes("object")) {
+    return false
+  }
+
+  return !named || pk in item.properties
+}
+
 // The field of a read, as the file that a write says it is.
 function asFile(field, written) {
   if (field.type === "file") {
@@ -640,7 +667,10 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
     const stem = target ? stemOf(name, target.many) : name
     // A key with no mark in its name has no other field for its record.
     const holders = stem === name ? [] : target.many ? pluralsOf(stem) : [stem]
+    const schemaOf = (other) =>
+      [read, ...writes].map((body) => body?.properties?.[other]).find(Boolean)
     const holder = holders
+      .filter((other) => holdsRecords(doc, schemaOf(other), target.many, target.pk))
       .map((other) => fields[other])
       .find(
         (field) =>
@@ -660,10 +690,16 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
       fields: null,
       src: above === null ? target.key.slice(1) : above + target.key,
     }
-    // The form can change the record now, and must when the API asks for the key.
+    // The form can change the record now. The input is that of the key, so the key says if
+    // the API asks for a value, and which value a new record starts with.
     delete holder.readonly
+    delete holder.required
+    delete holder.default
     if (key.required) {
       holder.required = true
+    }
+    if ("default" in key) {
+      holder.default = key.default
     }
   }
 
