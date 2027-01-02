@@ -8,5 +8,5 @@ gem "sqlite3", ">= 2"
 if ENV["RRF_PATH"]
   gem "rest_framework", path: ENV["RRF_PATH"]
 else
-  gem "rest_framework", "~> 2.0"
+  gem "rest_framework", "~> 2.1"
 end

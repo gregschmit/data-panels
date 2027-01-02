@@ -152,16 +152,13 @@ test("creates a record, and shows the validation errors of the server", async ()
   fill(form, "age", "33")
   await submit(panel, form)
   assert.equal(last("POST").status, 201)
-  assert.deepEqual(last("POST").body, {
-    login: "live-create",
-    name: "No Login",
-    is_admin: false,
-    age: 33,
-  })
+  // The API tells the default of `is_admin`, so the server sets the value that the form left.
+  assert.deepEqual(last("POST").body, { login: "live-create", name: "No Login", age: 33 })
   assert.ok(!panel.querySelector(".dp-new"))
 
   const made = await api("/api/users?login=live-create")
   assert.equal(made.results[0].age, 33)
+  assert.equal(made.results[0].is_admin, false)
 })
 
 test("updates a record with only the changed values, and deletes it", async () => {

@@ -42,12 +42,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Test the editors of other projects in a Rails application, with files: Trix and Lexxy
       with Action Text and direct uploads. The demo has no place for a file to go to.
 
-## Frameworks
-
-- [ ] Rails REST Framework: the application must load Active Storage, or each request fails
-      (reported as gregschmit/rails-rest-framework#41). Take the `require` out of
-      `harness/rrf/app.rb` when a release of the gem has the fix.
-
 ## Quality
 
 - [ ] Make the loose types exact, and remove the casts that they need: `ListResult` of

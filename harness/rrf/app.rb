@@ -11,7 +11,7 @@ require "fileutils"
 require "rails"
 require "active_record/railtie"
 require "action_controller/railtie"
-# For the files of a document. Rails REST Framework 2.0 also asks each model for its attachments.
+# For the files of a document.
 require "active_storage/engine"
 require "action_cable/engine"
 require "rest_framework"
