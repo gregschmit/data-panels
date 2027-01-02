@@ -44,6 +44,8 @@ const CSS = `
     font-family: var(--_dp-font-family);
     font-size: var(--_dp-font-size);
     line-height: 1.4;
+    /* Checkboxes and radio buttons take the colour of the theme, not that of the system. */
+    accent-color: var(--_dp-accent);
   }
 
   /* The title and the buttons of the panel are above this box, on the background of the page. */
@@ -281,6 +283,8 @@ const CSS = `
     margin-bottom: 0.5em;
   }
   data-panel .dp-view-title {
+    /* In line with the button, which is the taller of the two when the title has one line. */
+    align-self: center;
     font-size: 1.1em;
     font-weight: 600;
   }
