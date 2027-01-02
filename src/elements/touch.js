@@ -17,9 +17,71 @@ function place(tip, button) {
   const left = rect.left + rect.width / 2 - tip.offsetWidth / 2
   const top = rect.top - tip.offsetHeight - 6
 
-  tip.style.left = `${Math.max(4, Math.min(left, window.innerWidth - tip.offsetWidth - 4))}px`
+  // Not the width of the window: a scroll bar has a part of that.
+  const width = document.documentElement.clientWidth
+  tip.style.left = `${Math.max(4, Math.min(left, width - tip.offsetWidth - 4))}px`
   // Under the button when there is no room above it.
   tip.style.top = `${top < 4 ? rect.bottom + 6 : top}px`
+}
+
+// The tooltip that shows in each panel, with the timer that closes it. One tooltip serves the
+// long presses and the flashes of a panel, so they share this.
+/** @type {WeakMap<HTMLElement, {tip: HTMLElement, timer?: ReturnType<typeof setTimeout>}>} */
+const open = new WeakMap()
+
+/** @param {HTMLElement} host */
+function hideTip(host) {
+  const shown = open.get(host)
+  if (!shown) {
+    return
+  }
+
+  clearTimeout(shown.timer)
+  open.delete(host)
+  try {
+    shown.tip.hidePopover?.()
+  } catch {
+    // The tooltip left the page, so it is closed.
+  }
+}
+
+/**
+ * Close the tooltip that shows after a time. A newer tooltip has its own time.
+ *
+ * @param {HTMLElement} host
+ * @param {number} ms
+ */
+function hideTipAfter(host, ms) {
+  const shown = open.get(host)
+  if (shown) {
+    clearTimeout(shown.timer)
+    shown.timer = setTimeout(() => hideTip(host), ms)
+  }
+}
+
+/**
+ * @param {HTMLElement} host  The panel. It holds an element with the class `dp-tip`.
+ * @param {HTMLElement} button
+ * @param {string} text
+ * @param {number} [ms]  Close after this time. With none, the tooltip stays.
+ * @returns {boolean}  The tooltip shows.
+ */
+function showTip(host, button, text, ms) {
+  hideTip(host)
+  /** @type {HTMLElement|null} */
+  const tip = host.querySelector(":scope > .dp-tip")
+  if (!tip?.showPopover) {
+    return false
+  }
+
+  tip.textContent = text
+  tip.showPopover()
+  place(tip, button)
+  open.set(host, { tip })
+  if (ms) {
+    hideTipAfter(host, ms)
+  }
+  return true
 }
 
 /**
@@ -32,8 +94,6 @@ function place(tip, button) {
 export function watchLongPress(host) {
   const controller = new AbortController()
   const options = { signal: controller.signal }
-  /** @returns {HTMLElement|null} */
-  const tip = () => host.querySelector(":scope > .dp-tip")
 
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer
@@ -42,13 +102,12 @@ export function watchLongPress(host) {
   /** @type {{x: number, y: number}|null} */
   let start = null
 
+  // Also a flash: its button moves away too, and a new press starts with no tooltip.
   const hide = () => {
     clearTimeout(timer)
     timer = undefined
-    if (shown) {
-      shown = false
-      tip()?.hidePopover?.()
-    }
+    shown = false
+    hideTip(host)
   }
 
   host.addEventListener(
@@ -70,16 +129,10 @@ export function watchLongPress(host) {
       start = { x: event.clientX, y: event.clientY }
       timer = setTimeout(() => {
         timer = undefined
-        const element = tip()
-        if (!element?.showPopover) {
-          return
+        if (showTip(host, button, button.dataset.tip ?? "")) {
+          swallow = true
+          shown = true
         }
-
-        swallow = true
-        shown = true
-        element.textContent = button.dataset.tip ?? ""
-        element.showPopover()
-        place(element, button)
       }, HOLD_MS)
     },
     options,
@@ -89,7 +142,7 @@ export function watchLongPress(host) {
     clearTimeout(timer)
     timer = undefined
     if (shown) {
-      timer = setTimeout(hide, LINGER_MS)
+      hideTipAfter(host, LINGER_MS)
     }
     // When no click comes (the finger left the button), the next click is a new one.
     if (swallow) {
@@ -145,9 +198,6 @@ export function watchLongPress(host) {
   }
 }
 
-/** @type {WeakMap<HTMLElement, ReturnType<typeof setTimeout>>} */
-const flashes = new WeakMap()
-
 /**
  * Show a text at a button for a moment, in the tooltip of the panel.
  *
@@ -157,27 +207,7 @@ const flashes = new WeakMap()
  * @param {number} ms  How long the text shows.
  */
 export function flashTip(host, button, text, ms) {
-  /** @type {HTMLElement|null} */
-  const tip = host.querySelector(":scope > .dp-tip")
-  if (!tip?.showPopover) {
-    return
-  }
-
-  tip.textContent = text
-  // The tooltip can be open for a press, or for the click before this one. Some browsers
-  // refuse to close what is not open.
-  try {
-    tip.hidePopover()
-  } catch {
-    // It was not open.
-  }
-  tip.showPopover()
-  place(tip, button)
-  clearTimeout(flashes.get(tip))
-  flashes.set(
-    tip,
-    setTimeout(() => tip.hidePopover(), ms),
-  )
+  showTip(host, button, text, ms)
 }
 
 /**
@@ -192,7 +222,7 @@ export function placeMenu(menu, button) {
   const height = menu.offsetHeight
   // The menu starts where the button starts: at its right side in a right-to-left page.
   const start = getComputedStyle(button).direction === "rtl" ? rect.right - width : rect.left
-  const left = Math.min(start, window.innerWidth - width - 4)
+  const left = Math.min(start, document.documentElement.clientWidth - width - 4)
   const below = rect.bottom + 2
 
   menu.style.left = `${Math.max(4, left)}px`
