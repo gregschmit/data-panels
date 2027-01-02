@@ -4831,6 +4831,7 @@ export class DataPanel extends LitElement {
       ${this._button({
         label: this._t("Close"),
         icon: "close",
+        iconOnly: true,
         action: "close",
         onClick: () => this._closeView(key),
       })}

@@ -63,6 +63,12 @@ test("shows one record below its row", async () => {
   assert.equal(text(view.querySelector("dd:nth-of-type(2)")), "bob2")
   assert.equal(button(view, "Edit Name"), undefined, "no inline editing unless asked for")
 
+  // The button is an icon. Its name shows when the pointer is on it.
+  const close = button(view, "Close")
+  assert.ok(close.classList.contains("dp-icon-only"))
+  assert.ok(close.querySelector("svg"))
+  assert.equal(close.title, "Close")
+
   await click(panel, view, "Close")
   assert.equal(panel.querySelector(".dp-view-row"), null)
 })

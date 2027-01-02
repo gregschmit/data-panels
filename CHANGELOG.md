@@ -37,6 +37,8 @@
 - The words below the list are in lower case: "12 total", "page", "per page".
 - The Columns button is in the heading of the last column of the table, as an icon. It is no
   longer with the buttons of the panel.
+- The Close button of a view is an icon with no text. Its name shows when the pointer is on
+  it.
 - The button that opens the filters is named "Filters". The tables of words for the other
   languages name it with their word for the filters too.
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the
