@@ -547,3 +547,16 @@ test("shows below the title what the API, or the page, says of the resource", as
   assert.equal(described(await mount("/api/users", { description: false })), null)
   assert.equal(described(await mount("/api/teams")), null, "the API says nothing of the teams")
 })
+
+test("makes the labels of the fields and of the actions with the words of the page", async () => {
+  const panel = await mount("/api/plain/users", {
+    schema: false,
+    fields: ["id", "login"],
+    inflections: { login: "Sign-in" },
+    collectionActions: [{ name: "sync_api", run: () => {} }],
+  })
+
+  const names = [...panel.querySelectorAll("thead th")].map(text).filter(Boolean)
+  assert.deepEqual(names.slice(0, 2), ["ID", "Sign-in"])
+  assert.ok(button(header(panel), "Sync API"))
+})

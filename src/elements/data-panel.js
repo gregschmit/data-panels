@@ -8,6 +8,7 @@ import {
   defaults,
   formFields,
   inheritedConfig,
+  inflectionsOf,
   memberUrl,
   mergeConfig,
   nestedConfig,
@@ -544,7 +545,11 @@ export class DataPanel extends LitElement {
     }
 
     // Django REST Framework answers `OPTIONS` in a format of its own.
-    return isOpenAPI(doc) ? describeOpenAPI(doc, config.src) : describeDRF(doc)
+    if (!isOpenAPI(doc)) {
+      return describeDRF(doc)
+    }
+
+    return describeOpenAPI(doc, config.src, inflectionsOf(config))
   }
 
   _request(url, options = {}) {
@@ -2014,7 +2019,7 @@ export class DataPanel extends LitElement {
     const inside = this.contains(document.activeElement)
     if (action.confirm) {
       const sure = await this._ask(action.confirm, {
-        label: action.label ?? humanize(action.name),
+        label: action.label ?? humanize(action.name, this._resource.inflections),
         danger: action.danger,
         action: action.name,
         records: records || [],
@@ -3121,7 +3126,7 @@ export class DataPanel extends LitElement {
     const inline = []
     const items = []
     for (const action of actions) {
-      const label = action.label ?? humanize(action.name)
+      const label = action.label ?? humanize(action.name, this._resource.inflections)
       const onClick = () => this._runAction(action, records)
       if (action.inline) {
         inline.push(
@@ -3827,7 +3832,7 @@ export class DataPanel extends LitElement {
       <span>${this._t("selected", { count: records.length })}</span>
       ${actions.map((action) =>
         this._button({
-          label: action.label ?? humanize(action.name),
+          label: action.label ?? humanize(action.name, this._resource.inflections),
           icon: action.icon || "bolt",
           action: action.name,
           danger: action.danger,

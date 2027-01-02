@@ -148,6 +148,7 @@ The panel warns in the console about an option that it does not know.
 | `live`                                                         |                                 | Load the records again when the server says that they changed (see below).                                                                                                                                                                |
 | `compact`, `compactWidth`                                      | `"auto"`, `640`                 | Cards and icons in place of a table and words: by the width of the panel, or `true` or `false`.                                                                                                                                           |
 | `words`, `locale`                                              | English, the browser's          | Other words for the panel, and the locale of numbers and dates (see below).                                                                                                                                                               |
+| `inflections`, `defaultInflections`                            | `{}`, `true`                    | The words of a name that get a form of their own in a label: `{ sku: "SKU" }`. They add to the words that the panel knows. `defaultInflections: false` leaves those out (see below).                                                      |
 
 ### Field options
 
@@ -350,6 +351,23 @@ the locale of the browser.
 
 The labels of the fields and the messages of the API are not in the table. They come from the
 API, or from `fieldConfig`.
+
+When the API gives no label, the panel makes one from the name: `last_reviewed_on` and
+`lastReviewedOn` become "Last Reviewed On". Some words have a form of their own, so `user_id`
+becomes "User ID" and `api_url` becomes "API URL". The panel knows the common ones (ID, UUID, GUID,
+URL, API, IP, JSON and more: see `INFLECTIONS` in [`src/core/format.js`](src/core/format.js)). Add
+yours with `inflections`, by the word in lower case:
+
+```js
+// For every panel of the page: "SKU", "Quantity", and "Os" in place of "OS".
+defaults.inflections = { sku: "SKU", qty: "Quantity", os: null }
+
+// For one panel, with none of the words that the panel knows.
+panel.config = { inflections: { id: "Id" }, defaultInflections: false }
+```
+
+The titles of the panel and of its actions use the same words, when the panel makes them from a
+name.
 
 ### Theme
 

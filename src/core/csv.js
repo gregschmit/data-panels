@@ -41,7 +41,10 @@ export function toCsv(resource, records, names = resource.exportFields ?? resour
     .filter((field) => field && field.type !== "virtual")
   // A label can be a template of the page, which has no text.
   const head = fields.map((field) =>
-    csvCell({}, typeof field.label === "string" ? field.label : humanize(field.name)),
+    csvCell(
+      {},
+      typeof field.label === "string" ? field.label : humanize(field.name, resource.inflections),
+    ),
   )
   const rows = records.map((record) => fields.map((field) => csvCell(field, record[field.name])))
 

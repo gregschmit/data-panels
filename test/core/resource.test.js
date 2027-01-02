@@ -466,3 +466,56 @@ test("gives a field the filter that it can use", () => {
   assert.deepEqual(early.fields.age.filterParam, ["age_gte", "age_lte"])
   assert.deepEqual(early.fields.born.filterParam, ["birth_gte", "birth_lte"])
 })
+
+test("makes the labels with the words of the page, over those that the panel knows", () => {
+  const config = mergeConfig({
+    src: "/api/skus",
+    fields: ["id", "qty", "os", "api_url"],
+    inflections: { skus: "SKUs", QTY: "Quantity", os: null },
+  })
+  const resource = buildResource(config)
+
+  assert.equal(resource.title, "SKUs")
+  assert.deepEqual(
+    Object.values(resource.fields).map((field) => field.label),
+    ["ID", "Quantity", "Os", "API URL"],
+  )
+  assert.equal(resource.inflections.guid, "GUID")
+})
+
+test("adds the words of a panel to those of the page", () => {
+  const config = mergeConfig(
+    { inflections: { sku: "SKU", qty: "Qty." } },
+    { src: "/a", fields: ["sku_qty", "user_id"], inflections: { qty: "Quantity" } },
+  )
+
+  assert.deepEqual(
+    Object.values(buildResource(config).fields).map((field) => field.label),
+    ["SKU Quantity", "User ID"],
+  )
+})
+
+test("uses only the words of the page when it asks for that", () => {
+  const config = mergeConfig({
+    src: "/a",
+    fields: ["id", "api_url"],
+    inflections: { id: "Id." },
+    defaultInflections: false,
+  })
+
+  assert.deepEqual(
+    Object.values(buildResource(config).fields).map((field) => field.label),
+    ["Id.", "Api Url"],
+  )
+})
+
+test("gives the words of a resource to the resources of its fields", () => {
+  const config = mergeConfig({ src: "/a", inflections: { sku: "SKU", id: null } })
+  const inherited = inheritedConfig(buildResource(config, null, { id: 1 }), "/b")
+  const other = buildResource(mergeConfig(inherited, { src: "/b", fields: ["sku_id", "url"] }))
+
+  assert.deepEqual(
+    Object.values(other.fields).map((field) => field.label),
+    ["SKU Id", "URL"],
+  )
+})

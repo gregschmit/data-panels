@@ -26,3 +26,5 @@ The first version for use. Version 0.0.1 only held the name on npm.
 - Cards and icons in place of a table and words when the panel is narrow.
 - A theme of `--dp-*` custom properties, for light and dark pages.
 - Every word of the panel from one table (`words`), and a `locale` for numbers and dates.
+- Labels from the names of the fields, with words such as ID, UUID and URL in their own form
+  (`inflections`).

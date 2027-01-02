@@ -17,6 +17,7 @@ export {
   recordPermits,
   fillTemplate,
   inheritedConfig,
+  inflectionsOf,
   nestedConfig,
 } from "./resource.js"
 export {

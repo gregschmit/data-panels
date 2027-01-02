@@ -1,7 +1,7 @@
 // Turn the developer's configuration, plus what the API says about itself, into one normalized
 // description of a resource. The element layer renders from that description only.
 
-import { humanize } from "./format.js"
+import { humanize, INFLECTIONS } from "./format.js"
 import { normalizeLive } from "./live.js"
 import { phrase } from "./words.js"
 
@@ -136,6 +136,12 @@ export const DEFAULTS = {
   /** The locale of numbers, of dates and of the order of text, such as `de-DE`. Default: that
    * of the browser. */
   locale: null,
+  /** The words of a name that get a form of their own in a label, by the word in lower case:
+   * `{ sku: "SKU" }`. They add to `INFLECTIONS` in `format.js`. A word with `null` has no form
+   * of its own. */
+  inflections: {},
+  /** False: only the words of `inflections` have a form of their own. */
+  defaultInflections: true,
 
   fields: null,
   fieldConfig: {},
@@ -269,6 +275,7 @@ const MERGED = {
   fieldConfig: 2,
   renderers: 1,
   words: 1,
+  inflections: 1,
   query: 1,
   createValues: 1,
 }
@@ -454,6 +461,7 @@ function mergeActions(configured, discovered) {
  *   title: string,
  *   recordTitle: string,
  *   description: *,
+ *   inflections: Record<string, string>,
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -478,6 +486,7 @@ export function buildResource(config, schema = null, sample = null) {
   const pkField = config.pkField || schema?.pkField || "id"
   const fieldConfig = config.fieldConfig || {}
   const schemaFields = schema?.fields || {}
+  const inflections = inflectionsOf(config)
 
   // The configuration can add fields that the schema or the records do not have (virtual ones,
   // mostly).
@@ -531,7 +540,7 @@ export function buildResource(config, schema = null, sample = null) {
     fields[name] = {
       name,
       type,
-      label: fromConfig.label ?? fromSchema.label ?? humanize(name),
+      label: fromConfig.label ?? fromSchema.label ?? humanize(name, inflections),
       // A computed value is never editable. The primary key is not, unless the developer says so.
       readonly:
         computed ||
@@ -618,10 +627,12 @@ export function buildResource(config, schema = null, sample = null) {
     title:
       config.title ??
       schema?.title ??
-      (humanize(path.split("/").findLast(Boolean) ?? "") || phrase(config.words, "records")),
+      (humanize(path.split("/").findLast(Boolean) ?? "", inflections) ||
+        phrase(config.words, "records")),
     recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
     description: (config.description ?? schema?.description) || null,
     locale: validLocale(config.locale),
+    inflections,
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
@@ -697,6 +708,27 @@ function fieldFilter(name, type, options, fromConfig, config, schema, associatio
     (dated && Boolean(schema?.anyQuery))
 
   return known ? "range" : "value"
+}
+
+/**
+ * The words that get a form of their own in a label that the panel makes from a name: those of
+ * the panel, then those of the page. A word with no text has no form of its own.
+ *
+ * @param {{inflections?: object, defaultInflections?: boolean}} config
+ * @returns {Record<string, string>}
+ */
+export function inflectionsOf(config) {
+  const table = config.defaultInflections === false ? {} : { ...INFLECTIONS }
+  for (const [word, text] of Object.entries(config.inflections || {})) {
+    const key = word.toLowerCase()
+    if (typeof text === "string" && text) {
+      table[key] = text
+    } else {
+      delete table[key]
+    }
+  }
+
+  return table
 }
 
 // A name that the browser does not take, such as `en_US`, would make each number and each date
@@ -804,6 +836,9 @@ export function inheritedConfig(resource, src) {
     confirm: resource.confirm,
     words: resource.words,
     locale: resource.locale ?? null,
+    // The table of the resource already has the defaults that it wants.
+    inflections: resource.inflections,
+    defaultInflections: false,
     schema: resource.schema === false ? false : undefined,
     errorsKey: resource.errorsKey,
     nonFieldErrorKeys: resource.nonFieldErrorKeys,

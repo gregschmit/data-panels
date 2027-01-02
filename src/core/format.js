@@ -129,12 +129,96 @@ export function booleanText(field, value, words) {
 }
 
 /**
+ * The words of a name that `humanize` does not only start with a capital, by the word in lower
+ * case. The `inflections` option adds to them. A word that also has a common sense, such as
+ * "rest" or "pin", is not here.
+ */
+export const INFLECTIONS = {
+  id: "ID",
+  ids: "IDs",
+  uuid: "UUID",
+  uuids: "UUIDs",
+  guid: "GUID",
+  guids: "GUIDs",
+  url: "URL",
+  urls: "URLs",
+  uri: "URI",
+  uris: "URIs",
+  api: "API",
+  apis: "APIs",
+  ip: "IP",
+  ips: "IPs",
+  ipv4: "IPv4",
+  ipv6: "IPv6",
+  mac: "MAC",
+  dns: "DNS",
+  dhcp: "DHCP",
+  cidr: "CIDR",
+  fqdn: "FQDN",
+  vlan: "VLAN",
+  vpn: "VPN",
+  ssid: "SSID",
+  wifi: "Wi-Fi",
+  tcp: "TCP",
+  udp: "UDP",
+  http: "HTTP",
+  https: "HTTPS",
+  ftp: "FTP",
+  ssh: "SSH",
+  ssl: "SSL",
+  tls: "TLS",
+  smtp: "SMTP",
+  imap: "IMAP",
+  ldap: "LDAP",
+  sso: "SSO",
+  saml: "SAML",
+  oauth: "OAuth",
+  jwt: "JWT",
+  mfa: "MFA",
+  otp: "OTP",
+  "2fa": "2FA",
+  html: "HTML",
+  css: "CSS",
+  json: "JSON",
+  xml: "XML",
+  yaml: "YAML",
+  csv: "CSV",
+  pdf: "PDF",
+  sql: "SQL",
+  cpu: "CPU",
+  gpu: "GPU",
+  ram: "RAM",
+  os: "OS",
+  ui: "UI",
+  sdk: "SDK",
+  cdn: "CDN",
+  ttl: "TTL",
+  utc: "UTC",
+  gps: "GPS",
+  sms: "SMS",
+  qr: "QR",
+  sku: "SKU",
+  skus: "SKUs",
+  isbn: "ISBN",
+  iban: "IBAN",
+  vat: "VAT",
+  ssn: "SSN",
+  vin: "VIN",
+  imei: "IMEI",
+  faq: "FAQ",
+  kpi: "KPI",
+  sla: "SLA",
+  eta: "ETA",
+}
+
+/**
  * Words for a name from an API: `last_reviewed_on` and `lastReviewedOn` become
- * "Last Reviewed On".
+ * "Last Reviewed On", and `user_id` becomes "User ID".
  *
  * @param {string} name
+ * @param {Record<string, string>} [inflections]  The words with a form of their own.
  */
-export function humanize(name) {
+export function humanize(name, inflections = INFLECTIONS) {
   const words = String(name)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .split(/[\s_.-]+/)
@@ -144,7 +228,13 @@ export function humanize(name) {
   }
 
   return words
-    .map((word) => (word.toLowerCase() === "id" ? "ID" : word[0].toUpperCase() + word.slice(1)))
+    .map((word) => {
+      const key = word.toLowerCase()
+      // A name such as `constructor` is also a part of every object.
+      const own = Object.hasOwn(inflections, key) && typeof inflections[key] === "string"
+
+      return own ? inflections[key] : word[0].toUpperCase() + word.slice(1)
+    })
     .join(" ")
 }
 

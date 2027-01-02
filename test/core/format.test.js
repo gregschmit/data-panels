@@ -115,3 +115,19 @@ test("makes words from the name of a field", () => {
   assert.equal(humanize("teams.count"), "Teams Count")
   assert.equal(humanize("_"), "_")
 })
+
+test("writes the words that it knows in their own form", () => {
+  assert.equal(humanize("external_guid"), "External GUID")
+  assert.equal(humanize("apiUrl"), "API URL")
+  assert.equal(humanize("userIDs"), "User IDs")
+  assert.equal(humanize("ipv4_address"), "IPv4 Address")
+  assert.equal(humanize("oauth_token"), "OAuth Token")
+  // A name that every object has is a word like any other.
+  assert.equal(humanize("constructor"), "Constructor")
+  assert.equal(humanize("to_string"), "To String")
+})
+
+test("takes another table of words", () => {
+  assert.equal(humanize("sku_id", { sku: "SKU" }), "SKU Id")
+  assert.equal(humanize("sku_id", { sku: 5 }), "Sku Id", "only text is a form")
+})

@@ -1,7 +1,7 @@
 // Read an OpenAPI 3 document and describe one resource in it. The document can describe a whole
 // API, or only one resource (as Rails REST Framework returns from `OPTIONS`).
 
-import { humanize } from "./format.js"
+import { humanize, INFLECTIONS } from "./format.js"
 
 /**
  * @typedef {"string"|"text"|"integer"|"number"|"decimal"|"boolean"|"date"|"time"|"datetime"|
@@ -317,9 +317,10 @@ function collectionPath(paths, src) {
  *
  * @param {object} doc  An OpenAPI 3 document.
  * @param {string} src  The URL of the resource.
+ * @param {Record<string, string>} [inflections]  For a label that comes from a name.
  * @returns {ResourceSchema|null}  Null when the document does not have the resource.
  */
-export function describeOpenAPI(doc, src) {
+export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   if (!isOpenAPI(doc)) {
     return null
   }
@@ -380,7 +381,7 @@ export function describeOpenAPI(doc, src) {
   const own = Object.keys(doc.paths).every(
     (key) => key.replace(/\/+$/, "") === found.base || key.startsWith(`${found.base}/`),
   )
-  const title = own ? doc.info?.title : humanize(found.base.split("/").at(-1))
+  const title = own ? doc.info?.title : humanize(found.base.split("/").at(-1), inflections)
 
   return {
     title: title || null,
@@ -397,7 +398,7 @@ export function describeOpenAPI(doc, src) {
     },
     updateMethod: record.patch || !record.put ? "PATCH" : "PUT",
     writable: { POST: names(create), PATCH: names(patch), PUT: names(put) },
-    extraActions: extraActions(doc, found.base, memberKey),
+    extraActions: extraActions(doc, found.base, memberKey, inflections),
     queryParams: queryParams(doc, collection),
     anyQuery: Object.keys(doc).some((key) => key.startsWith("x-rrf-")),
   }
@@ -432,7 +433,7 @@ function escapeRegExp(string) {
 }
 
 /** @returns {ExtraAction[]} */
-function extraActions(doc, base, memberKey) {
+function extraActions(doc, base, memberKey, inflections) {
   const actions = []
   // The member prefix goes first, because the collection prefix also matches member paths.
   const prefixes = [{ prefix: `${base}/`, member: false }]
@@ -453,7 +454,7 @@ function extraActions(doc, base, memberKey) {
       if (item[method]) {
         actions.push({
           name,
-          label: item[method].summary || humanize(name),
+          label: item[method].summary || humanize(name, inflections),
           method: method.toUpperCase(),
           member: match.member,
         })
