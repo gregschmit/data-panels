@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `inlineEdit` now works in the table too, and a click on a value opens its input. In 0.1.0 it
+  put a pencil beside each value of the detail view. For a pencil, set `inlinePencil`: the
+  pencil is dim until the pointer or the focus is on it. A drag that selects text, and a long
+  press of a finger, open no input.
+- `inlineModal` shows the input of the one value in a dialog, with a message that can be an
+  alert.
+- A field can have its own `inlineEdit`, `inlinePencil` and `inlineModal` in `fieldConfig`.
 - Live updates can change one record: `changed` of the `live` option returns `{ id }`, and the
   panel loads only that record. With `{ id, record }` it sends no request.
 - Delete the selected records with one request, for an API that can (`endpoints.deleteMany`).

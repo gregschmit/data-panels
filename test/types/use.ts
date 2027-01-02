@@ -46,7 +46,13 @@ const config: Config = {
     scans: { type: "file", multiple: true, upload: "base64" },
     card: { type: "file", upload: async (file, { record }) => `${record?.id}/${file.name}` },
     worth: { type: "virtual", render: (record) => (record.balance > 1000 ? "High" : nothing) },
+    // The answers of a field to the options of the edit in place.
+    name: { inlinePencil: true, inlineModal: false },
+    role: { inlineModal: { message: (record) => `The role of ${record.login}.`, alert: "warning" } },
+    id: { inlineEdit: false },
   },
+  inlineEdit: true,
+  inlineModal: "Others see the change at once.",
   renderers: { boolean: (value) => (value ? "✓" : "") },
   memberActions: [archive, refresh, { name: "ping", run: ({ record }) => `Hello ${record?.login}` }],
   endpoints: { update: { method: "PUT" }, deleteMany: { method: "POST", body: (keys) => ({ keys }) } },
@@ -76,6 +82,8 @@ panel.config = { pagination: { size: 10 } }
 panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min"] } } }
 // @ts-expect-error  A form of a file that the panel does not know.
 panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
+// @ts-expect-error  A kind of alert that the panel does not have.
+panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
 // @ts-expect-error  A word that the panel does not have.
 panel.config = { words: { nwe: "Neu" } }
 

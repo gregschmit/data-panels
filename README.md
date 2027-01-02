@@ -133,7 +133,9 @@ The panel warns in the console about an option that it does not know.
 | `collectionActions`, `memberActions`                           |                                 | Your own actions (see below).                                                                                                                                                              |
 | `discoverActions`                                              | `true`                          | Show the extra actions that the API describes.                                                                                                                                             |
 | `confirm`                                                      | a dialog                        | Ask the user before a delete, and before an action with `confirm`: `(message, { action, records, panel }) => boolean`, or a promise of one.                                                |
-| `inlineEdit`                                                   | `false`                         | A pencil beside each value of the detail view edits that one field.                                                                                                                        |
+| `inlineEdit`                                                   | `false`                         | The user changes one value at a time, in the table and in the detail view, with a click on the value (see Edit in place, below).                                                           |
+| `inlinePencil`                                                 | `false`                         | A pencil button beside the value opens its input, and a click on the value does not.                                                                                                       |
+| `inlineModal`                                                  | `false`                         | The input of the one value shows in a dialog over the page: `true`, the message of the dialog, or `{ message, alert }`.                                                                    |
 | `selectable`                                                   | `false`                         | A checkbox on each row, to delete (or act on) several records at once.                                                                                                                     |
 | `fetchRecord`                                                  | `false`                         | Ask the API for the record when the user opens Show or Edit. Use it when the list leaves fields out.                                                                                       |
 | `endpoints`                                                    |                                 | The method and path of each write: `{ update: { method: "PUT" }, delete: { path: "archive" } }`. See also `deleteMany`, below.                                                             |
@@ -162,21 +164,22 @@ The panel warns in the console about an option that it does not know.
 
 ### Field options
 
-| Option                            | Purpose                                                                                                                                                                                                   |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`                           | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                                                                      |
-| `type`                            | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, `file`, or `virtual` (not in the API).                                                |
-| `upload`                          | For a file: the form that the API takes it in (see Files, below).                                                                                                                                         |
-| `options`                         | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.                                                     |
-| `format`                          | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                                                                            |
-| `readonly`, `sortable`, `default` |                                                                                                                                                                                                           |
-| `filter`                          | `"range"` for a filter with two ends (a number or a date), `"value"` for one value. See below for the default.                                                                                            |
-| `filterParam`                     | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field. For a range: the two parameters, `["age_min", "age_max"]`, or one name that `_gte` and `_lte` go after. |
-| `inputOptions`                    | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                                                                    |
-| `displayFields`                   | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                                                                      |
-| `association`                     | How the field relates to other records (see below).                                                                                                                                                       |
-| `render`, `renderShow`            | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                                                                       |
-| `renderInput`                     | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.                                               |
+| Option                                      | Purpose                                                                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`                                     | The column heading and input label. Default: from the API, else from the name (`last_seen_at` gives "Last Seen At").                                                                                      |
+| `type`                                      | `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `time`, `datetime`, `json`, `object`, `array`, `file`, or `virtual` (not in the API).                                                |
+| `upload`                                    | For a file: the form that the API takes it in (see Files, below).                                                                                                                                         |
+| `options`                                   | The permitted values: `[{ value, label }]`. With `multiple`, the value is a list of them. An option with a blank value is the way to clear the field.                                                     |
+| `format`                                    | `Intl` options for numbers, dates and times. For a boolean: `{ style: "badge" \| "text", true, false, null }`.                                                                                            |
+| `readonly`, `sortable`, `default`           |                                                                                                                                                                                                           |
+| `filter`                                    | `"range"` for a filter with two ends (a number or a date), `"value"` for one value. See below for the default.                                                                                            |
+| `filterParam`                               | The query parameter of this field's filter, such as `login_cont`. Default: the name of the field. For a range: the two parameters, `["age_min", "age_max"]`, or one name that `_gte` and `_lte` go after. |
+| `inputOptions`                              | Extra attributes for the input, e.g. `{ step: 0.01 }`.                                                                                                                                                    |
+| `displayFields`                             | For an associated record: the fields that name it, e.g. `["login"]`.                                                                                                                                      |
+| `association`                               | How the field relates to other records (see below).                                                                                                                                                       |
+| `render`, `renderShow`                      | `(record, context) => content` for the table and detail view. The context has `value`, `field`, `panel` and `html`.                                                                                       |
+| `renderInput`                               | `(context) => content` for the form. The context also has `record`, `id`, `inputValue` and `errors`. The content must hold a control named after the field.                                               |
+| `inlineEdit`, `inlinePencil`, `inlineModal` | The answer of this field to the option of the panel with the same name: `false` keeps one field out, and a value turns one field on.                                                                      |
 
 A renderer returns text, a template made with `html`, or a DOM node. Text is never read as HTML, so
 data from the API cannot inject markup.
@@ -275,6 +278,58 @@ Escape puts the column back. The arrow buttons of a row move it from the keyboar
 the width took away has an empty box there: the user checks it to see the column at every width. The browser keeps the choice in `localStorage`, by the name of the panel (its
 `urlState` name or its `id`) or by the path of the resource. Reset gives the columns of the page
 again. Set `chooseColumns: false` for a panel with no such button.
+
+### Edit in place
+
+With `inlineEdit`, the user changes one value at a time, with no form. A value that the update
+form has shows that it can change when the pointer is over it. A click on it puts its input in its
+place, with a button that saves and one that cancels. Enter in an input of one line saves, and
+Escape cancels. The write
+has only that field (with `PUT`, the whole record). This works in the table, in the detail view
+and in a singular resource.
+
+```js
+panel.config = {
+  inlineEdit: true,
+  fieldConfig: {
+    // A pencil opens the input of this field.
+    balance: { inlinePencil: true },
+    // The input of this field shows in a dialog, below a warning.
+    login: { inlineModal: { message: "The user signs in with this name.", alert: true } },
+    // The form is the only way to change this field.
+    notes: { inlineEdit: false },
+  },
+}
+```
+
+The three options are independent. Each is an option of the panel, and a field can have its own
+answer in `fieldConfig`:
+
+- `inlineEdit` says which values can change in place.
+- `inlinePencil` says what opens the input. By default, a click on the value does. With
+  `inlinePencil`, a pencil button beside the value does: it is dim until the pointer or the focus
+  is on it, and a click on the value does nothing.
+- `inlineModal` says where the input shows. By default, it takes the place of the value. With
+  `inlineModal`, it shows in a dialog over the page. The option is `true`, or the message of the
+  dialog, or `{ message, alert }`. The message is a text, a template of `html`, or a function
+  `(record, context) => content`. With `alert`, the message shows as an alert: `true` is a
+  warning, and `"info"`, `"success"`, `"warning"` and `"error"` name the kind.
+
+The text of a value can still be selected. A drag of the mouse is no click, and neither is a long
+press of a finger, so they open no input. A click on a link or a button inside the value does
+the work of that link or button.
+
+The panel has one such input at a time. A click on another value moves the input there, unless
+the user changed something in the open input: then that input keeps the focus, until the user
+saves or cancels. The row with its Edit form open has no values to click, because the form
+changes the same values.
+
+From the keyboard, the Edit button of a row is the way to change its values. A detail view also
+has a pencil button for each value, which shows only when it has the focus. After a save or a
+cancel, the focus is on the value: Enter or F2 opens its input again.
+
+With `fetchRecord`, the list has only a part of each record. A `PUT` needs the whole record, so
+the values of the table do not change in place then: those of the detail view do.
 
 ### Actions
 

@@ -95,6 +95,35 @@ import { phrase } from "./words.js"
  * @property {Function|null} render  `(record, context) => content` for the table and detail view.
  * @property {Function|null} renderShow  Same, for the detail view only.
  * @property {Function|null} renderInput  `(context) => content` for the form.
+ * @property {boolean} inlineEdit  The user can change the value in place. See `inlineEdit` in
+ *   `DEFAULTS`.
+ * @property {boolean} inlinePencil  A pencil button opens the input of `inlineEdit`.
+ * @property {InlineModal|null} inlineModal  The input of `inlineEdit` shows in a dialog.
+ */
+
+/**
+ * What the dialog of `inlineModal` says above the input: a text, a template of `html`, or a
+ * function of the record that gives one of those.
+ *
+ * @typedef {string|{strings: TemplateStringsArray, values: unknown[]}|((
+ *   record: Record<string, *>, context: *) => Content)} InlineMessage
+ */
+
+/**
+ * The dialog that holds the input of one field.
+ *
+ * @typedef {object} InlineModal
+ * @property {InlineMessage|null} message
+ * @property {"info"|"success"|"warning"|"error"|null} alert  The message shows as an alert of
+ *   this kind.
+ */
+
+/**
+ * `inlineModal` as the page gives it: true, the message, or the message with the kind of its
+ * alert (true: a warning).
+ *
+ * @typedef {boolean|InlineMessage|{message?: InlineMessage,
+ *   alert?: boolean|"info"|"success"|"warning"|"error"}} InlineModalConfig
  */
 
 /**
@@ -138,6 +167,10 @@ import { phrase } from "./words.js"
  * @property {(record: Record<string, *>, context: *) => Content} [renderShow]  For the detail
  *   view only.
  * @property {(context: *) => Content} [renderInput]  For the form.
+ * @property {boolean} [inlineEdit]  The answer of this field to `inlineEdit` of the panel.
+ * @property {boolean} [inlinePencil]  The answer of this field to `inlinePencil` of the panel.
+ * @property {InlineModalConfig} [inlineModal]  The answer of this field to `inlineModal` of
+ *   the panel.
  */
 
 /**
@@ -338,8 +371,25 @@ export const DEFAULTS = {
    *   panel: import("../elements/data-panel.js").DataPanel}) => boolean|Promise<boolean>)|null}
    */
   confirm: null,
-  /** Edit one field at a time in the detail view, with a pencil button. */
+  /**
+   * Edit one field at a time, in the table and in the detail view: a click on a value opens
+   * its input. A field can have its own answer in `fieldConfig`.
+   */
   inlineEdit: false,
+  /**
+   * Open the input of `inlineEdit` with a pencil button beside the value, and not with a click
+   * on the value. A field can have its own answer in `fieldConfig`.
+   */
+  inlinePencil: false,
+  /**
+   * Show the input of `inlineEdit` in a dialog over the page, and not in the place of the
+   * value. A text is the message of the dialog. `{ message, alert }` shows the message as an
+   * alert: `alert` is true (a warning) or the kind of the alert. A field can have its own
+   * answer in `fieldConfig`.
+   *
+   * @type {InlineModalConfig}
+   */
+  inlineModal: false,
   /** Give each row a checkbox, to delete (or act on) several records at once. */
   selectable: false,
   /** Ask the API for the record when the user opens Show or Edit, for a list that leaves
@@ -657,6 +707,28 @@ function flatten(list) {
 }
 
 const KINDS = ["belongsTo", "hasOne", "hasMany", "habtm"]
+const ALERTS = ["info", "success", "warning", "error"]
+
+/**
+ * @param {InlineModalConfig|null|undefined} given
+ * @returns {InlineModal|null}
+ */
+function inlineModal(given) {
+  if (!given) {
+    return null
+  }
+
+  const value = /** @type {*} */ (given)
+  // A template is an object too, so the options are known by their names.
+  const options = isObject(value) && ("message" in value || "alert" in value) ? value : null
+  const message = options ? options.message : value
+  const alert = options?.alert === true ? "warning" : options?.alert
+
+  return {
+    message: message === true ? null : (message ?? null),
+    alert: ALERTS.includes(alert) ? alert : null,
+  }
+}
 
 /**
  * @param {string} name  The field's name.
@@ -916,6 +988,9 @@ export function buildResource(config, schema = null, sample = null) {
       render: fromConfig.render ?? null,
       renderShow: fromConfig.renderShow ?? null,
       renderInput: fromConfig.renderInput ?? null,
+      inlineEdit: Boolean(fromConfig.inlineEdit ?? config.inlineEdit),
+      inlinePencil: Boolean(fromConfig.inlinePencil ?? config.inlinePencil),
+      inlineModal: inlineModal(fromConfig.inlineModal ?? config.inlineModal),
     }
   }
 

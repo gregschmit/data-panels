@@ -314,12 +314,62 @@ const CSS = `
     overflow-wrap: anywhere;
   }
   /* The pencil of a value is large enough to press, but must not make its line taller. */
-  data-panel .dp-view dd > .dp-btn.dp-icon-only {
+  data-panel .dp-view dd > .dp-btn.dp-icon-only,
+  data-panel td > .dp-pencil {
     justify-content: center;
     min-width: 24px;
     min-height: 24px;
     margin-block: -4px;
     padding: 0 0.3em;
+  }
+  /* The pencil is a hint beside the value, until the pointer or the focus is on it. */
+  data-panel .dp-pencil {
+    color: var(--_dp-muted);
+    opacity: 0.4;
+  }
+  data-panel .dp-pencil:hover,
+  data-panel .dp-pencil:focus-visible {
+    color: var(--_dp-accent);
+    opacity: 1;
+  }
+  /* With no pencil, a click on the value edits it. The pencil is there for the keyboard. */
+  data-panel .dp-pencil.dp-pencil-quiet:not(:focus-visible) {
+    opacity: 0;
+  }
+  /* A value that a click edits. The text can still be selected: a drag is no click. */
+  data-panel .dp-editable {
+    cursor: pointer;
+  }
+  data-panel dd.dp-editable {
+    /* An empty value has a place to click too. */
+    min-height: 1.4em;
+    margin-inline: -0.3em;
+    padding-inline: 0.3em;
+    border-radius: var(--_dp-radius);
+  }
+  data-panel .dp-editable:focus-visible {
+    outline-offset: -2px;
+  }
+  /* A checkbox that shows a value takes no click, so the click goes to the value. */
+  data-panel .dp-editable input:disabled {
+    pointer-events: none;
+  }
+  @media (hover: hover) {
+    data-panel .dp-editable:hover {
+      background-color: var(--_dp-hover);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_dp-accent) 45%, transparent);
+    }
+  }
+  /* In a cell, the input and its two buttons stay on one line. */
+  data-panel td.dp-editing {
+    min-width: 14em;
+  }
+  data-panel td > .dp-inline > .dp-control {
+    flex-basis: 8em;
+  }
+  data-panel .dp-inline > .dp-invalid-text {
+    flex-basis: 100%;
+    margin-top: 0;
   }
   data-panel .dp-view pre {
     margin: 0;
@@ -969,8 +1019,24 @@ const CSS = `
     border-radius: var(--_dp-radius);
     color: var(--_dp-fg);
   }
-  data-panel .dp-confirm {
+  data-panel .dp-confirm,
+  data-panel .dp-inline-dialog {
     width: min(26em, 94vw);
+  }
+  /* The input of one field, with its message above it. */
+  data-panel .dp-inline-modal {
+    display: grid;
+    gap: 0.7em;
+  }
+  data-panel .dp-inline-modal > .dp-field {
+    margin: 0;
+  }
+  data-panel .dp-inline-modal > .dp-alert {
+    margin: 0;
+  }
+  data-panel .dp-inline-message {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   data-panel .dp-confirm p {
     margin: 0 0 0.4em;

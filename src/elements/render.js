@@ -29,7 +29,7 @@ function isObject(value) {
  */
 
 /** @returns {RenderContext} */
-function context(panel, field, record) {
+export function context(panel, field, record) {
   return { field, record, value: record?.[field.name], panel, html }
 }
 
@@ -657,7 +657,7 @@ export function renderInput(panel, field, options) {
   }
 }
 
-function renderField(panel, field, options) {
+export function renderField(panel, field, options) {
   const { id, invalid, control, errors } = renderInput(panel, field, options)
   if (field.renderInput) {
     return control

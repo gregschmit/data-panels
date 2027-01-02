@@ -744,3 +744,46 @@ test("gives an input the attributes of the schema, and then those of the page", 
   assert.ok(fields.owner.association)
   assert.equal(fields.owner.inputOptions, null)
 })
+
+test("gives each field its answer to the options of the edit in place", () => {
+  const build = (config, fieldConfig = {}) =>
+    buildResource(mergeConfig({ src: "/a", ...config, fieldConfig: { name: {}, ...fieldConfig } }))
+      .fields
+  const brief = ({ inlineEdit, inlinePencil, inlineModal }) => [
+    inlineEdit,
+    inlinePencil,
+    inlineModal,
+  ]
+
+  // Off by default.
+  assert.deepEqual(brief(build({}).name), [false, false, null])
+  // What the panel says is for each field.
+  assert.deepEqual(brief(build({ inlineEdit: true, inlinePencil: true }).name), [true, true, null])
+  // A field has its own answer, yes or no.
+  const own = build(
+    { inlineEdit: true, inlineModal: "Take care." },
+    {
+      age: { inlineEdit: false, inlinePencil: true },
+      login: { inlineModal: false },
+    },
+  )
+  assert.deepEqual(brief(own.name), [true, false, { message: "Take care.", alert: null }])
+  assert.deepEqual(brief(own.age), [false, true, { message: "Take care.", alert: null }])
+  assert.deepEqual(brief(own.login), [true, false, null])
+
+  // The forms of the dialog option.
+  const modal = (inlineModal) => build({ inlineModal }).name.inlineModal
+  const said = () => "From the record."
+  assert.deepEqual(modal(true), { message: null, alert: null })
+  assert.deepEqual(modal({ message: "M" }), { message: "M", alert: null })
+  assert.deepEqual(modal({ message: "M", alert: true }), { message: "M", alert: "warning" })
+  assert.deepEqual(modal({ message: "M", alert: "error" }), { message: "M", alert: "error" })
+  assert.deepEqual(modal({ alert: "info" }), { message: null, alert: "info" })
+  assert.deepEqual(modal({ message: "M", alert: "loud" }), { message: "M", alert: null })
+  assert.deepEqual(modal(said), { message: said, alert: null })
+  // A template is an object, and it is the message.
+  const template = { _$litType$: 1, strings: ["x"], values: [] }
+  assert.deepEqual(modal(template), { message: template, alert: null })
+  assert.equal(modal(null), null)
+  assert.equal(modal(""), null)
+})

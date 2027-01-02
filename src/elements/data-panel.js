@@ -36,9 +36,11 @@ import { readUrlState, writeUrlState } from "../core/urlstate.js"
 import { phrase } from "../core/words.js"
 import { icon } from "./icons.js"
 import {
+  context,
   find,
   findAll,
   focused,
+  renderField,
   renderFields,
   renderFilter,
   renderInput,
@@ -46,7 +48,7 @@ import {
   renderValue,
 } from "./render.js"
 import { adoptStyles } from "./styles.js"
-import { placeMenu, watchLongPress } from "./touch.js"
+import { HOLD_MS, placeMenu, watchLongPress } from "./touch.js"
 
 /** @typedef {import("../core/resource.js").Resource} Resource */
 /** @typedef {import("../core/resource.js").Field} Field */
@@ -61,7 +63,17 @@ import { placeMenu, watchLongPress } from "./touch.js"
  * @property {string|null} [message]  Why the last write failed.
  * @property {string[]} [baseErrors]  Errors that belong to no field.
  * @property {Record<string, string[]>} [errors]  Errors by field name.
- * @property {string|null} [editing]  In a detail view: the field that has its input open.
+ */
+
+/**
+ * The one field that has its input open out of a form (see `inlineEdit`).
+ *
+ * @typedef {object} Inline
+ * @property {*} key  The key of the row, or `PANEL`.
+ * @property {string} field  The name of the field.
+ * @property {"cell"|"detail"} place  Where the value is: in the table, or in a detail view.
+ * @property {boolean} [busy]  A write is in progress.
+ * @property {Record<string, string[]>} [errors]  Errors by field name.
  */
 
 /**
@@ -110,6 +122,12 @@ const RETRY_MS = 5000
 const DOTS = [".", ".."]
 
 const CONTROLS = "input:not([type=hidden], [hidden]), select, textarea"
+// What does its own work at a click, inside a value that a click can also edit.
+const INTERACTIVE =
+  "a[href], button, input:not(:disabled), select, textarea, label, summary, audio, video, " +
+  "data-panel, [contenteditable], [role=button], [role=link]"
+// A pointer that moved this many pixels between its press and its release made a drag.
+const DRAG = 5
 
 let nextId = 1
 
@@ -319,6 +337,7 @@ export class DataPanel extends LitElement {
     _columns: { state: true },
     _narrow: { state: true },
     _dragged: { state: true },
+    _inline: { state: true },
     _addedFilters: { state: true },
     _filterAdd: { state: true },
     _selected: { state: true },
@@ -467,6 +486,12 @@ export class DataPanel extends LitElement {
     /** The field of the column that the user drags in the Columns view. */
     this._dragged = null
     this._stopDrag = null
+    /** @type {Inline|null} */
+    this._inline = null
+    /** The user changed something in the input of `_inline`. */
+    this._inlineDirty = false
+    /** Where the pointer went down on a value that a click can edit. */
+    this._press = null
   }
 
   /**
@@ -656,6 +681,8 @@ export class DataPanel extends LitElement {
     this._filterAdd = { text: "", open: false }
     this._paused = false
     this._dialog = null
+    this._inline = null
+    this._inlineDirty = false
     this._answer(false)
     this._options = new Map()
     this._pickers = new Map()
@@ -1437,6 +1464,9 @@ export class DataPanel extends LitElement {
     if ([...this._selected].some((key) => !kept.has(key))) {
       this._selected = new Set([...this._selected].filter((key) => kept.has(key)))
     }
+    if (this._inline && this._inline.key !== PANEL && !kept.has(this._inline.key)) {
+      this._inline = null
+    }
     // A list that changes for days must not keep a number for each record that it had.
     const shown = new Set(records.map((record, i) => this._keyOf(record, i)))
     for (const key of [...this._rowIds.keys()]) {
@@ -1790,8 +1820,16 @@ export class DataPanel extends LitElement {
   _setView(key, view) {
     // What the user did in the inputs of a form goes away with the form.
     const old = this._getView(key)
-    if (old && (old.kind !== view?.kind || old.editing !== view?.editing)) {
+    if (old && old.kind !== view?.kind) {
       this._dropPickers(key)
+    }
+    // The full form takes the place of the input of one field, and that input goes with the
+    // detail view that has it.
+    const inline = this._inline
+    const shows = key === PANEL ? view?.kind !== "edit" : view?.kind === "show"
+    if (inline?.key === key && (view?.kind === "edit" || (inline.place === "detail" && !shows))) {
+      this._dropInlinePickers(key)
+      this._inline = null
     }
 
     if (key === PANEL) {
@@ -1837,7 +1875,7 @@ export class DataPanel extends LitElement {
     entry.pending = false
     // The view can be a form by now.
     const view = this._rowViews.get(key)
-    if (old && !this._takesNew(view)) {
+    if (old && !this._takesNew(key, view)) {
       return
     }
 
@@ -1853,15 +1891,22 @@ export class DataPanel extends LitElement {
     }
     this.requestUpdate()
 
-    if (entry.again && this._takesNew(view)) {
+    if (entry.again && this._takesNew(key, view)) {
       this._loadFull(key, true)
     }
   }
 
   // A detail view takes a newer record. A form keeps its record, because new values would
-  // replace what the user typed.
-  _takesNew(view) {
-    return view?.kind === "show" && !view.editing && !view.busy
+  // replace what the user typed. So does a detail view with the input of one field.
+  _takesNew(key, view) {
+    return view?.kind === "show" && !this._inlineAt(key, "detail")
+  }
+
+  /** @returns {Inline|null}  The input of one field, when it is open at this place. */
+  _inlineAt(key, place) {
+    const inline = this._inline
+
+    return inline?.key === key && inline.place === place ? inline : null
   }
 
   /**
@@ -1872,7 +1917,7 @@ export class DataPanel extends LitElement {
   _reloadFull(only) {
     for (const [key, view] of this._rowViews) {
       const entry = this._full.get(key)
-      if (!entry || !this._takesNew(view) || (only !== undefined && key !== only)) {
+      if (!entry || !this._takesNew(key, view) || (only !== undefined && key !== only)) {
         continue
       }
       // One request at a time for a record, so that many loads of the list do not keep its
@@ -1934,16 +1979,23 @@ export class DataPanel extends LitElement {
     ;(button || find(this, ":scope > .dp-header button"))?.focus()
   }
 
-  // Give the focus to the pencil of a field in the detail view.
-  _focusPencil(key, field) {
+  // Give the focus to a value that the user can change in place: to its pencil, or to the
+  // value itself.
+  _focusValue({ key, field, place }) {
     const view =
       key === PANEL
         ? find(this, ":scope > .dp-body > .dp-view.dp-show")
         : find(this._rowOf(key)?.nextElementSibling, ":scope > td > .dp-view.dp-show")
-    const pencil = findAll(view, ":scope > dl > dd > [data-action]").find(
-      (button) => button.dataset.action === `edit-${field.name}`,
-    )
-    ;(pencil || find(this, ":scope > .dp-header button"))?.focus()
+    const holders =
+      place === "cell"
+        ? findAll(this._rowOf(key), ":scope > td[data-inline]")
+        : findAll(view, ":scope > dl > dd[data-inline]")
+    const holder = holders.find((item) => item.dataset.inline === field)
+    ;(
+      find(holder, ":scope > [data-action]") ||
+      holder ||
+      find(this, ":scope > .dp-header button")
+    )?.focus()
   }
 
   // The element that had the focus can go away with a change. Then the focus stays in the panel.
@@ -2382,17 +2434,109 @@ export class DataPanel extends LitElement {
     await this.refresh()
   }
 
-  // Save the one field that the user changed in the detail view.
-  async _submitInline(event, record, key, field) {
+  // The fields that the user can change one at a time, out of the form.
+  _inlineNames(resource) {
+    if (!resource.can.update) {
+      return new Set()
+    }
+
+    return new Set(
+      formFields(resource, resource.updateFields)
+        // A subform needs the room of the full form.
+        .filter((field) => field.inlineEdit && field.association?.input !== "form")
+        .map((field) => field.name),
+    )
+  }
+
+  // The record of a value that the user changes in place, as the place shows it.
+  _inlineRecord({ key, place }) {
+    const records = this._records || []
+    if (key === PANEL) {
+      return records[0] ?? null
+    }
+
+    const listed = records.find((record, i) => this._keyOf(record, i) === key) ?? null
+    // A detail view can have more of the record than the list (see `fetchRecord`).
+    return (place === "detail" && this._full.get(key)?.record) || listed
+  }
+
+  /**
+   * Open the input of one field. The panel has one such input at a time. What the user typed in
+   * another one stays: that input takes the focus.
+   *
+   * @param {*} key  The key of the row, or `PANEL`.
+   * @param {Field} field
+   * @param {Inline["place"]} place
+   */
+  _startInline(key, field, place) {
+    const open = this._inline
+    if (open && (open.busy || this._inlineDirty)) {
+      this._focusId = `${this._idOf(open.key)}-inline-${open.field}`
+      this.requestUpdate()
+      return
+    }
+    if (open) {
+      this._dropInlinePickers(open.key)
+    }
+
+    this._inlineDirty = false
+    this._focusId = `${this._idOf(key)}-inline-${field.name}`
+    this._inline = { key, field: field.name, place }
+  }
+
+  _dropInlinePickers(key) {
+    const prefix = `${this._idOf(key)}-inline-`
+    for (const id of [...this._pickers.keys()]) {
+      if (id.startsWith(prefix)) {
+        clearTimeout(this._pickers.get(id).timer)
+        this._pickers.delete(id)
+      }
+    }
+  }
+
+  /**
+   * A click on a value that the user can change in place opens its input. A click that does
+   * other work does not: a click on a link or a button of the value, and the end of a drag,
+   * which selects text.
+   *
+   * @param {MouseEvent} event
+   * @param {() => void} start
+   */
+  _clickValue(event, start) {
+    const holder = /** @type {HTMLElement} */ (event.currentTarget)
+    const press = this._press
+    this._press = null
+    const inner = /** @type {Element} */ (event.target).closest(INTERACTIVE)
+    if (event.defaultPrevented || (inner && holder.contains(inner))) {
+      return
+    }
+    const own = press?.holder === holder
+    const moved = own && Math.hypot(event.clientX - press.x, event.clientY - press.y)
+    // A long press of a finger selects text, and some browsers send a click after it.
+    if (moved > DRAG || (own && event.timeStamp - press.time >= HOLD_MS)) {
+      return
+    }
+    const selection = this.ownerDocument.getSelection?.()
+    const selected = selection && !selection.isCollapsed && String(selection).trim() !== ""
+    if (selected && (selection.containsNode?.(holder, true) ?? true)) {
+      return
+    }
+
+    start()
+  }
+
+  // Save the one field that the user changed in place.
+  async _submitInline(event, record, field) {
     event.preventDefault()
 
     const setupId = this._setupId
     const resource = this._resource
-    const view = this._getView(key)
-    if (!view || view.busy) {
+    const open = this._inline
+    if (!open || open.busy || open.field !== field.name) {
       return
     }
 
+    const { key } = open
     const inside = this.contains(focused(this))
     const endpoint = resource.endpoints.update
     const inputs = readInputs(event.target)
@@ -2408,7 +2552,7 @@ export class DataPanel extends LitElement {
     const all = endpoint.method === "PUT"
     const { body, errors } = readForm(fields, inputs, record, all, resource.words)
     if (Object.keys(errors).length) {
-      this._setView(key, { kind: "show", editing: field.name, errors })
+      this._inline = { ...open, errors }
       return
     }
     const input = inputs[field.name]
@@ -2417,23 +2561,19 @@ export class DataPanel extends LitElement {
         ? !input?.files?.length && !input?.removed?.length
         : input === toInput(field, record[field.name])
     if (same) {
-      this._stopInline(key, field)
+      this._stopInline()
       return
     }
 
-    const busy = { ...view, busy: true }
-    this._setView(key, busy)
+    const busy = { ...open, busy: true }
+    this._inline = busy
     const encoded = await this._encode(body, fields, record)
     // The user can close the input while the files are read: then nothing is sent.
-    if (setupId !== this._setupId || this._getView(key) !== busy) {
+    if (setupId !== this._setupId || this._inline !== busy) {
       return
     }
     if ("error" in encoded) {
-      this._setView(key, {
-        kind: "show",
-        editing: field.name,
-        errors: { [field.name]: [encoded.error] },
-      })
+      this._inline = { ...open, errors: { [field.name]: [encoded.error] } }
       return
     }
 
@@ -2445,47 +2585,76 @@ export class DataPanel extends LitElement {
     if (setupId !== this._setupId) {
       return
     }
-    const open = this._getView(key) === busy
+    const still = this._inline === busy
 
     if (!result.ok) {
-      if (!open) {
+      if (!still) {
         this._alert = { type: "error", message: result.error }
         return
       }
 
       const parsed = parseErrors(result.data, resource.nonFieldErrorKeys, resource.errorsKey)
       const own = parsed.fields[field.name] || parsed.fields[field.association?.param] || []
-      this._setView(key, {
-        kind: "show",
-        editing: field.name,
+      this._inline = {
+        ...open,
         // The other fields have no input here, so show their errors with this one.
         errors: { [field.name]: own.length ? own : [result.error, ...parsed.base] },
-      })
+      }
       return
     }
 
-    if (open) {
-      this._setView(key, { kind: "show" })
+    if (still) {
+      this._dropInlinePickers(key)
+      this._inline = null
     }
-    // Show the new value at once. The record comes again after the list does.
-    const full = this._full.get(key)
-    const pk = resource.pkField
-    if (full?.record && isObject(result.data) && result.data[pk] === full.record[pk]) {
-      full.record = { ...full.record, ...result.data }
-    }
+    this._takeWritten(key, field, result.data)
     this._emit("dp-change", { action: "update", record: result.data })
     await this.refresh()
     await this.updateComplete
-    if (open && inside && !this.contains(focused(this))) {
-      this._focusPencil(key, field)
+    if (still && inside && !this.contains(focused(this))) {
+      this._focusValue(open)
     }
   }
 
-  // Close the input of a field in the detail view, and go back to its pencil.
-  async _stopInline(key, field) {
-    this._setView(key, { kind: "show" })
+  // Show the new value at once, when the answer of the write is the record. The record comes
+  // again after the list does.
+  _takeWritten(key, field, data) {
+    const pk = this._resource.pkField
+    if (!isObject(data) || !(field.name in data)) {
+      return
+    }
+
+    const same = (record) => isBlank(data[pk]) || String(data[pk]) === String(record[pk])
+    // The key of the row stays, also when the answer has a blank in its place.
+    const taken = (record) => ({
+      ...record,
+      ...data,
+      ...(pk in record ? { [pk]: record[pk] } : {}),
+    })
+    const full = this._full.get(key)
+    if (full?.record && same(full.record)) {
+      full.record = taken(full.record)
+    }
+    this._records = (this._records || []).map((record, i) => {
+      const own = key === PANEL ? i === 0 : this._keyOf(record, i) === key
+      return own && same(record) ? taken(record) : record
+    })
+  }
+
+  // Close the input of one field, and give the focus back to its value.
+  async _stopInline() {
+    const open = this._inline
+    if (!open) {
+      return
+    }
+
+    const inside = this.contains(focused(this))
+    this._dropInlinePickers(open.key)
+    this._inline = null
     await this.updateComplete
-    this._focusPencil(key, field)
+    if (inside && !this.contains(focused(this))) {
+      this._focusValue(open)
+    }
   }
 
   /**
@@ -3760,12 +3929,14 @@ export class DataPanel extends LitElement {
     `
   }
 
-  // The tooltip of a long press, the form of a new associated record, and a question.
+  // The tooltip of a long press, the form of a new associated record, the input of one field,
+  // and a question.
   _renderOverlays() {
     const dialog = this._dialog
     const question = this._question
 
     return html`
+      ${this._renderInlineDialog()}
       ${
         dialog
           ? html`<dialog
@@ -3862,6 +4033,7 @@ export class DataPanel extends LitElement {
       iconName ? "dp-iconic" : "",
       more.iconOnly ? "dp-icon-only" : "",
       more.danger ? "dp-danger" : "",
+      more.className ?? "",
     ]
 
     return html`<button
@@ -4594,51 +4766,31 @@ export class DataPanel extends LitElement {
   }
 
   _renderDetail(resource, record, key) {
-    /** @type {Partial<View>} */
-    const view = this._getView(key) || {}
     const fields = resource.showFields.map((name) => resource.fields[name])
-    const editable =
-      resource.inlineEdit &&
-      resource.can.update &&
-      this._reachable(record) &&
-      recordPermits(resource, record, "update")
-        ? new Set(
-            formFields(resource, resource.updateFields)
-              // A subform needs the room of the full form.
-              .filter((field) => field.association?.input !== "form")
-              .map((field) => field.name),
-          )
-        : new Set()
+    const names = this._inlineNames(resource)
+    const can =
+      names.size > 0 && this._reachable(record) && recordPermits(resource, record, "update")
 
     return html`<dl>
         ${fields
           // A field with a nested panel shows its records there.
           .filter((field) => !field.association?.panel)
-          .map(
-            (field) =>
-              html`<dt>${field.label}</dt>
-                <dd>
-                  ${
-                    view.editing === field.name
-                      ? this._renderInlineForm(resource, record, key, field, view)
-                      : html`${renderValue(this, resource, field, record, true)}
-                        ${
-                          editable.has(field.name)
-                            ? this._button({
-                                label: this._t("editField", { field: field.label }),
-                                icon: "pencil",
-                                iconOnly: true,
-                                action: `edit-${field.name}`,
-                                onClick: () => {
-                                  this._focusId = `${this._idOf(key)}-inline-${field.name}`
-                                  this._setView(key, { kind: "show", editing: field.name })
-                                },
-                              })
-                            : nothing
-                        }`
-                  }
-                </dd>`,
-          )}
+          .map((field) => {
+            const editable = can && names.has(field.name)
+            const part = this._inlinePart(resource, field, record, key, "detail", editable)
+
+            return html`<dt>${field.label}</dt>
+              <dd
+                class=${part.classes ?? nothing}
+                data-inline=${part.name ?? nothing}
+                tabindex=${part.tabindex ?? nothing}
+                @pointerdown=${part.press}
+                @click=${part.click}
+                @keydown=${part.keydown}
+              >
+                ${part.content}
+              </dd>`
+          })}
       </dl>
       ${fields
         .filter((field) => field.association?.panel)
@@ -4664,19 +4816,141 @@ export class DataPanel extends LitElement {
         })}`
   }
 
-  _renderInlineForm(resource, record, key, field, view) {
-    const stop = () => this._stopInline(key, field)
+  /**
+   * A value of the table or of a detail view, for its cell: the value alone, the value with
+   * what opens its input, or the input.
+   *
+   * @param {Resource} resource
+   * @param {Field} field
+   * @param {Record<string, *>} record
+   * @param {*} key  The key of the row, or `PANEL`.
+   * @param {Inline["place"]} place
+   * @param {boolean} editable  The user can change this value in place.
+   */
+  _inlinePart(resource, field, record, key, place, editable) {
+    const detail = place === "detail"
+    const value = renderValue(this, resource, field, record, detail)
+    if (!editable) {
+      return { content: value }
+    }
+
+    const { name } = field
+    const open = this._inlineAt(key, place)
+    if (open?.field === name && !field.inlineModal) {
+      const form = this._renderInlineForm(resource, record, field, open)
+
+      return { name, classes: "dp-editing", content: form }
+    }
+
+    const start = () => this._startInline(key, field, place)
+    // With no pencil, the keyboard still needs a way in. A detail view has a pencil that shows
+    // only with the focus. In the table, the Edit button of the row is that way.
+    const pencil =
+      field.inlinePencil || detail
+        ? this._button({
+            label: this._t("editField", { field: field.label }),
+            icon: "pencil",
+            iconOnly: true,
+            action: `edit-${name}`,
+            className: field.inlinePencil ? "dp-pencil" : "dp-pencil dp-pencil-quiet",
+            onClick: start,
+          })
+        : nothing
+    const content = html`${value} ${pencil}`
+    if (field.inlinePencil) {
+      return { name, content }
+    }
+
+    return {
+      name,
+      classes: "dp-editable",
+      // The focus comes back here when the input closes.
+      tabindex: "-1",
+      content,
+      press: (event) => {
+        const { currentTarget: holder, clientX: x, clientY: y, timeStamp: time } = event
+        this._press = { holder, x, y, time }
+      },
+      click: (event) => this._clickValue(event, start),
+      keydown: (event) => {
+        if (event.target === event.currentTarget && ["Enter", "F2"].includes(event.key)) {
+          event.preventDefault()
+          start()
+        }
+      },
+    }
+  }
+
+  // The message of the dialog that holds the input of one field.
+  _renderInlineMessage(field, record, id) {
+    const { message, alert } = field.inlineModal
+    const said =
+      typeof message === "function" ? message(record, context(this, field, record)) : message
+    if (said === null || said === undefined || said === "") {
+      return nothing
+    }
+
+    return alert
+      ? html`<div class="dp-alert dp-alert-${alert}" id=${id}><span>${said}</span></div>`
+      : html`<p class="dp-inline-message" id=${id}>${said}</p>`
+  }
+
+  // The input of one field in a dialog over the page (see `inlineModal`).
+  _renderInlineDialog() {
+    const open = this._inline
+    const resource = this._resource
+    const field = open ? resource.fields[open.field] : null
+    const record = open ? this._inlineRecord(open) : null
+    if (!field?.inlineModal || !record) {
+      return nothing
+    }
+
+    const id = `${this._idOf(open.key)}-inline`
+    const message = this._renderInlineMessage(field, record, `${id}-message`)
+    const title = this._t("editField", { field: field.label })
+
+    return html`<dialog
+      class="dp-dialog dp-inline-dialog"
+      aria-label=${title}
+      aria-describedby=${message === nothing ? nothing : `${id}-message`}
+      @close=${(event) => event.target.open || this._stopInline()}
+    >
+      <form
+        class="dp-inline dp-inline-modal"
+        @submit=${(event) => this._submitInline(event, record, field)}
+        @input=${() => (this._inlineDirty = true)}
+        @change=${() => (this._inlineDirty = true)}
+      >
+        <div class="dp-view-title">${title}</div>
+        ${message} ${renderField(this, field, { record, errors: open.errors || {}, idPrefix: id })}
+        <div class="dp-confirm-actions">
+          <button type="submit" class="dp-button dp-button-primary" ?disabled=${open.busy}>
+            ${this._t("save")}
+          </button>
+          <button type="button" class="dp-button" @click=${() => this._stopInline()}>
+            ${this._t("cancel")}
+          </button>
+        </div>
+      </form>
+    </dialog>`
+  }
+
+  // The input of one field in the place of its value.
+  _renderInlineForm(resource, record, field, open) {
+    const stop = () => this._stopInline()
     const input = renderInput(this, field, {
       record,
-      errors: view.errors || {},
-      idPrefix: `${this._idOf(key)}-inline`,
+      errors: open.errors || {},
+      idPrefix: `${this._idOf(open.key)}-inline`,
       // The input has no `label` element here.
       labelled: true,
     })
     return html`<form
       class="dp-inline ${input.invalid ? "dp-invalid" : ""}"
       aria-label=${this._t("editField", { field: field.label })}
-      @submit=${(event) => this._submitInline(event, record, key, field)}
+      @submit=${(event) => this._submitInline(event, record, field)}
+      @input=${() => (this._inlineDirty = true)}
+      @change=${() => (this._inlineDirty = true)}
       @keydown=${(event) => event.key === "Escape" && stop()}
     >
       ${input.control}
@@ -4685,7 +4959,7 @@ export class DataPanel extends LitElement {
         class="dp-btn dp-iconic dp-icon-only"
         title=${this._t("save")}
         data-tip=${this._t("save")}
-        ?disabled=${view.busy}
+        ?disabled=${open.busy}
       >
         ${icon("check")}<span class="dp-label">${this._t("save")}</span>
       </button>
@@ -4737,6 +5011,10 @@ export class DataPanel extends LitElement {
     const choosable = keys.filter((key, i) => this._reachable(this._records[i]))
     const chosen = choosable.filter((key) => this._selected.has(key)).length
     const extra = this._actionParts(resource.collectionActions, null)
+    // A write that replaces the record needs all of it, and with `fetchRecord` the list has
+    // only a part: then the detail view is the place to change one value.
+    const partial = resource.fetchRecord && resource.endpoints.update.method === "PUT"
+    const inline = partial ? new Set() : this._inlineNames(resource)
 
     return html`
       ${this._renderHeader(
@@ -4798,7 +5076,7 @@ export class DataPanel extends LitElement {
             </thead>
             <tbody>
               ${repeat(this._records, keyOf, (record, i) =>
-                this._renderRow(resource, columns, record, keys[i], i, colspan),
+                this._renderRow(resource, columns, record, keys[i], i, colspan, inline),
               )}
               ${
                 this._records.length
@@ -4881,8 +5159,15 @@ export class DataPanel extends LitElement {
     </th>`
   }
 
-  _renderRow(resource, columns, record, key, i, colspan) {
+  _renderRow(resource, columns, record, key, i, colspan, inline) {
     const view = this._rowViews.get(key)
+    // The full form of the row changes the same values, so the two do not show together.
+    const open =
+      inline.size > 0 &&
+      view?.kind !== "edit" &&
+      this._reachable(record) &&
+      recordPermits(resource, record, "update")
+    const can = open ? inline : new Set()
     const toggle = (event) => {
       const selected = new Set(this._selected)
       if (event.target.checked) {
@@ -4912,10 +5197,21 @@ export class DataPanel extends LitElement {
               </td>`
             : nothing
         }
-        ${columns.map(
-          (field) =>
-            html`<td data-label=${field.label}>${renderValue(this, resource, field, record)}</td>`,
-        )}
+        ${columns.map((field) => {
+          const part = this._inlinePart(resource, field, record, key, "cell", can.has(field.name))
+
+          return html`<td
+            data-label=${field.label}
+            class=${part.classes ?? nothing}
+            data-inline=${part.name ?? nothing}
+            tabindex=${part.tabindex ?? nothing}
+            @pointerdown=${part.press}
+            @click=${part.click}
+            @keydown=${part.keydown}
+          >
+            ${part.content}
+          </td>`
+        })}
         <td class="dp-row-actions">${this._renderRecordActions(resource, record, key)}</td>
       </tr>
       ${

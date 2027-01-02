@@ -1,7 +1,7 @@
 // On a touch screen a button can show only an icon. A long press shows what the button does, and
 // does not do it.
 
-const HOLD_MS = 500
+export const HOLD_MS = 500
 const LINGER_MS = 1500
 // A finger that moves this far scrolls the page: it does not press.
 const MOVE_PX = 10

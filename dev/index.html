@@ -79,9 +79,10 @@
 
       <h2>Kitchen sink</h2>
       <p>
-        Search, filters beside the records (one pinned, the others to add), selection, in-place
-        editing in the detail view, extra actions, and associations: a user has a manager, teams and
-        emails. This panel has live updates: change a user in another panel of this page<span
+        Search, filters beside the records (one pinned, the others to add), selection, extra
+        actions, and associations: a user has a manager, teams and emails. Click a value of the
+        table, or of the detail view, to change it in place. The login opens a dialog with a
+        warning. This panel has live updates: change a user in another panel of this page<span
           class="server"
           >, or in another window</span
         >, and it shows here.
@@ -251,6 +252,10 @@
         selectable: true,
         inlineEdit: true,
         fieldConfig: {
+          // The input of this one field shows in a dialog, below a warning.
+          login: {
+            inlineModal: { message: "The user signs in with this name.", alert: true },
+          },
           age: { filter: "range" },
           is_admin: { format: { style: "badge", true: "Yes", false: "No" } },
           balance: {

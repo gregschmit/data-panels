@@ -30,14 +30,10 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Edit a value in place with a click on it, in the table, in the detail view and in a
-      singular resource: the value shows that it can change when the pointer is over it. No
-      pencil by default (`inlinePencil` brings it back, dim until the pointer is over it). A
-      drag that selects text, and a long press on a phone, must not start the edit.
-- [ ] `inlineModal`: the input of the one field opens in a dialog over the page, with a message
-      that can be an alert. `inlinePencil` says how the edit starts, and `inlineModal` says
-      where the input shows, so one does not depend on the other. Both are options of the
-      panel, and a field can have its own.
+- [ ] Name the button that opens the filters "Filters", not "Filter".
+- [ ] An option that makes the search box wider.
+- [ ] The demo: a menu of links at the top, to pages that each show one example of the options,
+      and a link back to the page with everything. That page keeps all of its examples.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and
       read them once more.
 - [ ] An editor for rich text (`x-rrf-rich_text` of Rails REST Framework). The text is HTML, so
