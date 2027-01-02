@@ -190,17 +190,30 @@ function mockApi() {
   // Nor the address of an image: the page gives the image in its place.
   const onError = async (event) => {
     const image = event.target
-    const target = image.matches?.("img.dp-file-image") && new URL(image.src)
+    const address = image.matches?.("img.dp-file-image") ? image.getAttribute("src") : null
+    const target = address === null ? null : new URL(image.src)
     if (target?.origin !== location.origin || !target.pathname.startsWith("/api/files/")) {
       return
     }
 
-    // The panel hides an image that does not load. This one comes.
+    // The panel hides an image that does not load. This one can come.
     event.stopPropagation()
     const response = await api.handle(new Request(target))
-    if (response?.ok) {
-      image.src = URL.createObjectURL(await response.blob())
+    const blob = response?.ok ? await response.blob() : null
+    // The image can be that of another file by now.
+    if (image.getAttribute("src") !== address) {
+      return
     }
+    if (!blob) {
+      image.hidden = true
+      return
+    }
+
+    const url = URL.createObjectURL(blob)
+    const done = () => URL.revokeObjectURL(url)
+    image.addEventListener("load", done, { once: true })
+    image.addEventListener("error", done, { once: true })
+    image.src = url
   }
   document.addEventListener("error", onError, true)
 
