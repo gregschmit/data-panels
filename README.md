@@ -237,7 +237,26 @@ With `urlState`, the panel keeps its page, order, search and filters in the addr
 then shows the same records. `urlState: true` takes the name from the `id` of the element, and
 `urlState: "users"` gives it. The name tells the panels of one page apart, so give each panel a
 name of its own: two panels with one name (or with no name) write over each other. The panel
-changes the address in place: it adds no entry to the history of the browser. A choice goes by its value. A list with cursors keeps no page there, because a cursor is no page that an address can name.
+changes the address in place: it adds no entry to the history of the browser. A choice goes by
+its value. A list with cursors keeps no page there, because a cursor is no page that an address
+can name.
+
+### Columns
+
+The table has a column for each of the `listFields`, at every width: a narrow panel scrolls its
+table sideways. To keep the first columns of a narrow panel the important ones, say which columns
+can go, and below which width of the panel:
+
+```js
+// All columns on a laptop. Fewer on a tablet, and fewer still on a phone.
+panel.config = { hideBelow: { created_at: 1000, balance: 800, age: 500 } }
+```
+
+The Columns button opens a list of the columns, where the user hides, shows and moves them. A
+column that the width took away has an empty box there: the user checks it to see the column at
+every width. The browser keeps the choice in `localStorage`, by the name of the panel (its
+`urlState` name or its `id`) or by the path of the resource. Reset gives the columns of the page
+again. Set `chooseColumns: false` for a panel with no such button.
 
 ### Actions
 
