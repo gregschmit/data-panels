@@ -27,8 +27,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Release
 
-- [ ] Set the version in `package.json`, tag it, and run `npm publish`. CI does not publish.
-- [ ] Keep a changelog from the first release that others use.
+- [ ] Release version 0.1.0: the steps are at the end of the README. `CHANGELOG.md` has the
+      notes. CI does not publish.
 - [ ] Test by hand in Safari on a Mac and on an iPhone. The demo was driven in Chrome, in
       Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
 - [ ] Put the demo on GitHub Pages. The mock API is plain JavaScript, so it can run in the

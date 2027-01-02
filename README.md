@@ -352,3 +352,11 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 [happy-dom](https://github.com/capricorn86/happy-dom) against the mock API in `dev/mock-api.js`.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
+
+To release: give the "Unreleased" part of [CHANGELOG.md](CHANGELOG.md) its version, then
+
+```sh
+npm version minor       # Sets the version, and makes the commit and the tag.
+npm publish             # Runs the formatter check and the fast tests first.
+git push --follow-tags
+```

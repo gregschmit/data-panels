@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased
+
+The first version for use. Version 0.0.1 only held the name on npm.
+
+- `<data-panel>` lists, shows, creates, updates and deletes the records of a resource. The
+  resource can be a list (`/api/users`) or one record (`/api/account`).
+- The panel reads the description that the API gives of itself: an OpenAPI document (Rails REST
+  Framework, drf-spectacular) or the `OPTIONS` metadata of Django REST Framework. It also works
+  with no description, from the configuration or from the first record.
+- Sort, search, filter and page, on the server or in the browser (`clientSide`).
+- Extra actions on a record, on the selected records and on the collection, with a question
+  first when the action asks for one.
+- Associations: a list, an input that searches, a subform, and a nested panel.
+- Edit one field at a time in the detail view (`inlineEdit`).
+- Load the record for Show and Edit when the list leaves fields out (`fetchRecord`).
+- Live updates over a WebSocket or server-sent events (`live`), and a load at an interval
+  (`autoRefreshSeconds`). The user can pause both.
+- Cards and icons in place of a table and words when the panel is narrow.
+- A theme of `--dp-*` custom properties, for light and dark pages.
