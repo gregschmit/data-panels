@@ -1296,8 +1296,8 @@ export class DataPanel extends LitElement {
       this._shownKey = this._scopeKey(/** @type {Resource} */ (this._resource), state)
     }
 
-    this._openWanted()
     this._reloadFull()
+    this._openWanted()
     this._saveUrl()
     this._loadSummary()
     this._loadScopeCounts()
@@ -2189,6 +2189,11 @@ export class DataPanel extends LitElement {
     const pk = /** @type {Resource} */ (this._resource).pkField
     const pinned = opened !== undefined && !(was && isBlank(was[pk]))
     const stays = (/** @type {*} */ key) => kept.has(key) || (pinned && key === opened)
+    // The dialog keeps the record as the list had it, with its form, until the API gives the
+    // record again.
+    if (pinned && was && !this._full.has(opened) && !this._listed(opened)) {
+      this._full.set(opened, { record: was, error: null, pending: false, again: false })
+    }
     const gone = [...this._rowViews.keys()].filter((key) => !stays(key))
     if (gone.length) {
       gone.forEach((key) => this._dropPickers(key))
@@ -2569,15 +2574,16 @@ export class DataPanel extends LitElement {
       this._inline = null
     }
 
+    // The tabs of a detail view go with it. A singular resource shows its record when the
+    // panel has no view.
+    if (key === PANEL ? view?.kind === "edit" : view?.kind !== "show") {
+      this._tabs.delete(key)
+    }
     if (key === PANEL) {
       this._view = view
       return
     }
 
-    // The tabs of a detail view go with it.
-    if (view?.kind !== "show") {
-      this._tabs.delete(key)
-    }
     if (!view && this._opened === key) {
       this._opened = undefined
       // The address of the page names the record of the dialog.
@@ -2609,7 +2615,7 @@ export class DataPanel extends LitElement {
   async _loadFull(key, quiet = false) {
     const resource = /** @type {Resource} */ (this._resource)
     const pk = resource.pkField
-    const found = this.records.find((record, i) => this._keyOf(record, i) === key)
+    const found = this._listed(key)
     const needs = found ? resource.fetchRecord && this._reachable(found) : this._opened === key
     if (this._isSingular || !needs) {
       // The list has all of the record now: the one that the dialog asked for is old.
@@ -2646,6 +2652,11 @@ export class DataPanel extends LitElement {
       entry.error = result.ok ? this._t("Expected one record") : result.error
     }
     this.requestUpdate()
+    // A link must not open what the row of the record would not.
+    if (this._opened === key && entry.record && !recordPermits(resource, entry.record, "show")) {
+      this._closeRecord()
+      return
+    }
 
     if (entry.again && this._takesNew(key, view)) {
       this._loadFull(key, true)
@@ -2693,11 +2704,6 @@ export class DataPanel extends LitElement {
         this._loadFull(key, true)
       }
     }
-    // The list can have the record of the show dialog no more: the dialog then asks for it.
-    const opened = this._opened
-    if (opened !== undefined && only === undefined && !this._full.has(opened)) {
-      this._loadFull(opened)
-    }
   }
 
   /**
@@ -2728,7 +2734,7 @@ export class DataPanel extends LitElement {
       this._setView(key, { kind: "show" })
       await this.updateComplete
       if (inside && !this.contains(focused(this))) {
-        const dialog = find(this, ":scope > dialog.dp-record")
+        const dialog = find(this, ":scope > dialog.dp-show-dialog")
         ;(find(dialog, '[data-action="edit"]') || find(dialog, '[data-action="close"]'))?.focus()
       }
       return
@@ -2785,7 +2791,9 @@ export class DataPanel extends LitElement {
     }
 
     const pk = resource.pkField
-    const listed = this.records.find((record) => String(record[pk]) === want)
+    // With `clientSide`, the panel has the records of every page.
+    const list = (resource.clientSide && this._all) || this.records
+    const listed = list.find((record) => String(record[pk]) === want)
     if (listed) {
       if (recordPermits(resource, listed, "show")) {
         this._openRecord(listed[pk])
@@ -2794,7 +2802,7 @@ export class DataPanel extends LitElement {
     }
 
     // A record of another page gets the key that the list would give it.
-    const sample = this.records.find((record) => !isBlank(record[pk]))?.[pk]
+    const sample = list.find((record) => !isBlank(record[pk]))?.[pk]
     const numeric =
       sample === undefined
         ? ["integer", "number"].includes(resource.fields[pk]?.type)
@@ -2807,9 +2815,23 @@ export class DataPanel extends LitElement {
    * @returns {Record<string, *>|null}  The record, as the list or the dialog has it.
    */
   _recordOf(key) {
-    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
+    return this._listed(key) ?? this._full.get(key)?.record ?? null
+  }
 
-    return listed ?? this._full.get(key)?.record ?? null
+  /**
+   * @param {*} key  The key of a row.
+   * @returns {Record<string, *>|undefined}  The record as the list has it. With `clientSide`,
+   *   the list has the records of every page.
+   */
+  _listed(key) {
+    const found = this.records.find((record, i) => this._keyOf(record, i) === key)
+    const resource = this._resource
+    if (found || !resource?.clientSide) {
+      return found
+    }
+
+    const pk = resource.pkField
+    return (this._all || []).find((record) => !isBlank(record[pk]) && record[pk] === key)
   }
 
   /**
@@ -2840,7 +2862,12 @@ export class DataPanel extends LitElement {
       return
     }
 
+    const opened = this._opened === key
     this._closeView(key)
+    // The form kept the record of the show dialog from the loads of the list.
+    if (opened) {
+      this._reloadFull(key)
+    }
   }
 
   /** @param {*} key  The key of the row. */
@@ -2878,7 +2905,7 @@ export class DataPanel extends LitElement {
   _focusValue({ key, field, place }) {
     const below = () =>
       key === this._opened
-        ? find(this, ":scope > dialog.dp-record > .dp-view.dp-show")
+        ? find(this, ":scope > dialog.dp-show-dialog > .dp-view.dp-show")
         : find(this._rowOf(key)?.nextElementSibling, ":scope > td > .dp-view.dp-show")
     const view = key === PANEL ? find(this, ":scope > .dp-body > .dp-view.dp-show") : below()
     const holders =
@@ -3383,7 +3410,7 @@ export class DataPanel extends LitElement {
 
     // Nothing to save.
     if (record && !Object.keys(body).length) {
-      this._closeView(key)
+      this._cancelForm(key)
       return
     }
 
@@ -3468,7 +3495,7 @@ export class DataPanel extends LitElement {
     const resource = /** @type {Resource} */ (this._resource)
     const record = this._inlineRecord(open)
     // A detail view keeps its full record while an input is open, so the list can be newer.
-    const listed = (this._records || []).find((item, i) => this._keyOf(item, i) === open.key)
+    const listed = this._listed(open.key)
 
     return (
       Boolean(record) &&
@@ -3491,7 +3518,7 @@ export class DataPanel extends LitElement {
       return records[0] ?? null
     }
 
-    const listed = records.find((record, i) => this._keyOf(record, i) === key) ?? null
+    const listed = this._listed(key) ?? null
     // A detail view can have more of the record than the list (see `fetchRecord`).
     return (place === "detail" && this._full.get(key)?.record) || listed
   }
@@ -3715,6 +3742,12 @@ export class DataPanel extends LitElement {
       const own = key === PANEL ? i === 0 : this._keyOf(record, i) === key
       return own && same(record) ? taken(record) : record
     })
+    // With `clientSide`, the record of the show dialog can be on another page of the list.
+    if (this._all && key === this._opened) {
+      this._all = this._all.map((record) =>
+        !isBlank(record[pk]) && record[pk] === key && same(record) ? taken(record) : record,
+      )
+    }
   }
 
   /**
@@ -5401,7 +5434,11 @@ export class DataPanel extends LitElement {
         onClick: async () => {
           this._alert = null
           await this.updateComplete
-          find(this, ":scope > .dp-header button")?.focus()
+          const dialog = find(this, ":scope > dialog.dp-show-dialog")
+          const next = dialog
+            ? find(dialog, ':scope > .dp-view > .dp-view-head [data-action="close"]')
+            : find(this, ":scope > .dp-header button")
+          next?.focus()
         },
       })}
     </div>`
@@ -5539,9 +5576,10 @@ export class DataPanel extends LitElement {
    * @param {Resource} resource
    * @param {Record<string, *>} record
    * @param {*} key  The key of the row, or `PANEL`.
-   * @param {{show?: boolean}} [options]
+   * @param {{show?: boolean, place?: string}} [options]  `place`: a part of the id of the
+   *   menu, when the page has the buttons of the record in two places.
    */
-  _renderRecordActions(resource, record, key, { show = true } = {}) {
+  _renderRecordActions(resource, record, key, { show = true, place = "" } = {}) {
     const reachable = this._reachable(record)
     /** @param {string} action */
     const permits = (action) => recordPermits(resource, record, action)
@@ -5584,7 +5622,7 @@ export class DataPanel extends LitElement {
             })
           : nothing
       }
-      ${this._menu(`${this._idOf(key)}-menu`, this._t("More"), extra.items)}
+      ${this._menu(`${this._idOf(key)}${place}-menu`, this._t("More"), extra.items)}
     `
   }
 
@@ -5805,7 +5843,7 @@ export class DataPanel extends LitElement {
   // The first blocks of the box: the alert, the scopes, the help, and the filters.
   /** @param {Resource} resource */
   _renderTop(resource) {
-    return html`${this._renderAlert()}
+    return html`${this._opened === undefined ? this._renderAlert() : nothing}
     ${this._records !== null && !this._isSingular ? this._renderScopes(resource) : nothing}
     ${
       this._view?.kind === "help"
@@ -7016,7 +7054,8 @@ export class DataPanel extends LitElement {
       return this._renderNestedView(resource, record, key, view)
     }
 
-    const title = this._viewTitle(resource, this._full.get(key)?.record ?? record, view)
+    const full = this._full.get(key)
+    const title = this._viewTitle(resource, full ? full.record : record, view)
 
     return html`${this._renderViewHead(key, title)}
     ${this._renderRecordView(resource, record, key, view)}`
@@ -7084,8 +7123,10 @@ export class DataPanel extends LitElement {
     }
 
     const { width } = resource.showModal
-    const listed = this.records.find((record, i) => this._keyOf(record, i) === key)
-    const record = this._full.get(key)?.record ?? listed
+    const listed = this._listed(key)
+    const full = this._full.get(key)
+    // With `fetchRecord`, the record is there when the API gave all of it.
+    const record = full ? full.record : listed
     const editing = view.kind === "edit"
     const title = this._viewTitle(resource, record, view)
     const onCancel = (/** @type {Event} */ event) => {
@@ -7097,7 +7138,7 @@ export class DataPanel extends LitElement {
     }
 
     return html`<dialog
-      class="dp-dialog dp-record"
+      class="dp-dialog dp-show-dialog"
       aria-label=${title}
       style=${width ? styleMap({ "--dp-show-width": width }) : nothing}
       @cancel=${onCancel}
@@ -7107,10 +7148,14 @@ export class DataPanel extends LitElement {
       <div class="dp-view dp-${view.kind}">
         <div class="dp-view-head">
           <span class="dp-view-title">${title}</span>
-          <span class="dp-record-actions">
+          <span class="dp-show-actions">
             ${
               !editing && record
-                ? this._renderRecordActions(resource, record, key, { show: false })
+                ? this._renderRecordActions(resource, record, key, {
+                    show: false,
+                    // The row of the record has a menu too.
+                    place: "-dialog",
+                  })
                 : nothing
             }
             ${this._button({
@@ -7122,7 +7167,7 @@ export class DataPanel extends LitElement {
             })}
           </span>
         </div>
-        ${this._renderRecordView(resource, listed, key, view)}
+        ${this._renderAlert()} ${this._renderRecordView(resource, listed, key, view)}
       </div>
     </dialog>`
   }

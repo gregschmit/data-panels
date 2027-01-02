@@ -1352,20 +1352,20 @@ const CSS = `
     width: min(26em, 94vw);
   }
   /* The dialog of one record (see the \`showModal\` option). */
-  data-panel .dp-record {
+  data-panel .dp-show-dialog {
     width: min(var(--dp-show-width, 76em), 96vw);
     max-width: none;
     max-height: 92vh;
     padding: 0;
   }
-  data-panel .dp-record > .dp-view {
+  data-panel .dp-show-dialog > .dp-view {
     box-sizing: border-box;
     min-height: 100%;
     padding: 0 1.1em 1.1em;
     border: 0;
   }
   /* The title and the buttons stay in sight when the record scrolls. */
-  data-panel .dp-record > .dp-view > .dp-view-head {
+  data-panel .dp-show-dialog > .dp-view > .dp-view-head {
     position: sticky;
     top: 0;
     z-index: 2;
@@ -1375,10 +1375,10 @@ const CSS = `
     background-color: var(--_dp-surface);
     border-bottom: 1px solid var(--_dp-border);
   }
-  data-panel .dp-record .dp-view-head > .dp-view-title {
+  data-panel .dp-show-dialog .dp-view-head > .dp-view-title {
     font-size: 1.3em;
   }
-  data-panel .dp-record-actions {
+  data-panel .dp-show-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;

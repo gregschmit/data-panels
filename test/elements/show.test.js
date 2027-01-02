@@ -34,7 +34,7 @@ const writes = () =>
 
 // The view of a record below its row, and the dialog of a record.
 const below = (panel) => panel.querySelector(".dp-view-row .dp-show")
-const dialog = (panel) => panel.querySelector(":scope > dialog.dp-record")
+const dialog = (panel) => panel.querySelector(":scope > dialog.dp-show-dialog")
 // The value of a field in a detail view, by the label of the field.
 function valueOf(view, label) {
   const term = all(view, "dt").find((item) => text(item) === label)
@@ -292,7 +292,7 @@ test("shows a record in a dialog, one at a time", async () => {
   // The dialog of another record takes the place of this one.
   panel._openRecord(3)
   await settle(panel)
-  assert.equal(panel.querySelectorAll(":scope > dialog.dp-record").length, 1)
+  assert.equal(panel.querySelectorAll(":scope > dialog.dp-show-dialog").length, 1)
   assert.equal(valueOf(dialog(panel), "Login"), "carol3")
 
   // The focus goes back to the row of the record.
@@ -648,4 +648,304 @@ test("runs an action of the dialog on a record that is not on the page", async (
   assert.deepEqual(ran, ["erin23"])
   assert.ok(dialog(panel).open)
   mock.api = null
+})
+
+// An API that changes what it answers for one path.
+const answering = (matches, change) => async (url, init) => {
+  const response = await fetch(url, init)
+  const { pathname } = new URL(url, "http://localhost:8080/")
+  if (init.method !== "GET" || !matches(pathname)) {
+    return response
+  }
+
+  const body = JSON.stringify(change(JSON.parse(await response.text())))
+  return { ok: true, status: 200, statusText: "OK", text: async () => body }
+}
+
+test("keeps the form of the dialog when the list loads again without its record", async () => {
+  const panel = await mount("/api/users", { showModal: true, pagination: { pageSize: 4 } })
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, dialog(panel), "Edit")
+  fill(dialog(panel).querySelector("form"), "name", "DRAFT")
+
+  // The next page of the list does not have the record.
+  panel._wantPage = 2
+  await panel.refresh()
+  await settle(panel)
+  const form = dialog(panel).querySelector("form")
+  assert.ok(form, "the form stays")
+  assert.equal(form.querySelector("[name=name]").value, "DRAFT")
+  assert.equal(gets().includes("/api/users/2"), false, "a form takes no newer record")
+
+  // The values of the record come again when the form closes.
+  await click(panel, dialog(panel), "Cancel")
+  assert.equal(gets().at(-1), "/api/users/2")
+  assert.equal(valueOf(dialog(panel), "Name"), "Bob Jones")
+})
+
+test("loads the record again when a form of the dialog had nothing to save", async () => {
+  const panel = await mount("/api/users", { showModal: true, pagination: { pageSize: 4 } })
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, dialog(panel), "Edit")
+  panel._wantPage = 2
+  await panel.refresh()
+  await settle(panel)
+  const before = gets().length
+
+  await submit(panel, dialog(panel).querySelector("form"))
+  assert.deepEqual(writes(), [])
+  assert.deepEqual(gets().slice(before), ["/api/users/2"])
+  assert.equal(valueOf(dialog(panel), "Name"), "Bob Jones")
+})
+
+test("keeps the input of one value when the list loads again without its record", async () => {
+  const panel = await mount("/api/users", {
+    showModal: true,
+    inlineEdit: true,
+    pagination: { pageSize: 4 },
+  })
+  await click(panel, rows(panel)[1], "Show")
+  dialog(panel).querySelector('dd[data-inline="name"] [data-action=edit-name]').click()
+  await settle(panel)
+  fill(dialog(panel).querySelector("form.dp-inline"), "name", "DRAFT")
+
+  panel._wantPage = 2
+  await panel.refresh()
+  await settle(panel)
+  const input = dialog(panel).querySelector("form.dp-inline [name=name]")
+  assert.ok(input, "the input stays")
+  assert.equal(input.value, "DRAFT")
+})
+
+test("opens no record of the address that refuses to show", async () => {
+  // The record of the list refuses.
+  history.replaceState(null, "", "/people?users.show=3")
+  const listed = answering(
+    (path) => path === "/api/users",
+    (body) => ({
+      ...body,
+      results: body.results.map((user) => (user.id === 3 ? { ...user, "can_show?": false } : user)),
+    }),
+  )
+  const panel = await mount("/api/users", { showModal: true, urlState: true, fetch: listed }, named)
+  none(dialog(panel))
+  assert.equal(location.search, "")
+
+  // The record that the API gives for the address refuses.
+  history.replaceState(null, "", "/people?users.show=23")
+  const away = answering(
+    (path) => path === "/api/users/23",
+    (user) => ({ ...user, "can_show?": false }),
+  )
+  const other = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, pagination: { pageSize: 4 }, fetch: away },
+    named,
+  )
+  assert.equal(gets().at(-1), "/api/users/23")
+  none(dialog(other))
+  assert.equal(location.search, "")
+
+  // A list in the browser has the record on another page.
+  history.replaceState(null, "", "/people?users.show=23")
+  const every = answering(
+    (path) => path === "/api/users",
+    (body) => ({
+      ...body,
+      results: body.results.map((user) =>
+        user.id === 23 ? { ...user, "can_show?": false } : user,
+      ),
+    }),
+  )
+  const local = await mount(
+    "/api/users",
+    {
+      showModal: true,
+      urlState: true,
+      clientSide: true,
+      pagination: { pageSize: 4 },
+      fetch: every,
+    },
+    named,
+  )
+  none(dialog(local))
+  assert.equal(location.search, "")
+})
+
+test("asks once for the record of the address", async () => {
+  history.replaceState(null, "", "/people?users.show=23")
+  await mount("/api/users", { showModal: true, urlState: true, pagination: { pageSize: 4 } }, named)
+
+  assert.deepEqual(gets(), ["/api/users", "/api/users/23"])
+})
+
+test("shows a record that a change moved to another page of a list in the browser", async () => {
+  const panel = await mount("/api/users", {
+    showModal: true,
+    clientSide: true,
+    initialSort: "name",
+    pagination: { pageSize: 4 },
+  })
+  await click(panel, rows(panel)[0], "Show")
+  const id = panel._opened
+  const before = mock.calls.length
+
+  // The server says that the name changed: the record goes to the last page.
+  await panel._liveOne(String(id), { name: "Zzzz" })
+  await settle(panel)
+  assert.equal(
+    panel.records.some((record) => record.id === id),
+    false,
+  )
+  assert.ok(dialog(panel).open)
+  none(dialog(panel).querySelector(".dp-loading"))
+  assert.equal(valueOf(dialog(panel), "Name"), "Zzzz")
+  assert.equal(mock.calls.length, before, "the list in the browser has the record")
+})
+
+test("opens a record of the address from a list in the browser with no request", async () => {
+  history.replaceState(null, "", "/people?users.show=23")
+  const panel = await mount(
+    "/api/users",
+    { showModal: true, urlState: true, clientSide: true, pagination: { pageSize: 4 } },
+    named,
+  )
+
+  assert.equal(valueOf(dialog(panel), "Login"), "erin23")
+  assert.equal(gets().includes("/api/users/23"), false)
+})
+
+test("shows a value that the dialog saved for a record of another page", async () => {
+  mock.api = createMockApi()
+  const panel = await mount("/api/users", {
+    showModal: true,
+    inlineEdit: true,
+    clientSide: true,
+    initialSort: "name",
+    pagination: { pageSize: 4 },
+  })
+  await click(panel, rows(panel)[0], "Show")
+  await panel._liveOne(String(panel._opened), { name: "Zzzz" })
+  await settle(panel)
+
+  dialog(panel).querySelector('dd[data-inline="name"] [data-action=edit-name]').click()
+  await settle(panel)
+  const form = dialog(panel).querySelector("form.dp-inline")
+  fill(form, "name", "Zora")
+  // The list comes again after the save. The value must not wait for it.
+  const release = hold((call) => call.method === "GET")
+  let shown
+  try {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    await tick(panel, 12)
+    shown = valueOf(dialog(panel), "Name")
+  } finally {
+    release()
+  }
+  await settle(panel)
+  mock.api = null
+  assert.equal(shown, "Zora")
+  assert.equal(valueOf(dialog(panel), "Name"), "Zora")
+})
+
+test("gives the menu of the dialog an id of its own", async () => {
+  const panel = await mount("/api/users", { showModal: true })
+  await click(panel, rows(panel)[1], "Show")
+
+  const more = dialog(panel).querySelector(".dp-view-head [popovertarget]")
+  const id = more.getAttribute("popovertarget")
+  assert.equal(panel.querySelectorAll(`[id="${id}"]`).length, 1)
+  assert.ok(dialog(panel).querySelector(`[id="${id}"]`), "the menu is in the dialog")
+  assert.ok(rows(panel)[1].querySelector("[popovertarget]").getAttribute("popovertarget") !== id)
+})
+
+test("says in the dialog what an action of the dialog did", async () => {
+  const panel = await mount("/api/users", {
+    showModal: true,
+    memberActions: [
+      {
+        name: "fail",
+        label: "Fail",
+        run: () => {
+          throw new Error("No such luck")
+        },
+      },
+    ],
+  })
+  await click(panel, rows(panel)[1], "Show")
+
+  await click(panel, dialog(panel), "Fail")
+  const alert = dialog(panel).querySelector(":scope > .dp-view > .dp-alert[role=alert]")
+  assert.match(text(alert), /No such luck/)
+  none(panel.querySelector(":scope > .dp-body > .dp-alert"), "not behind the dialog too")
+
+  // The focus stays in the dialog when the message goes.
+  button(alert, "Dismiss").focus()
+  await click(panel, alert, "Dismiss")
+  none(dialog(panel).querySelector(".dp-alert"))
+  assert.ok(document.activeElement === button(dialog(panel), "Close"))
+
+  // A message that is there when the dialog closes shows in the panel.
+  await click(panel, dialog(panel), "Fail")
+  await click(panel, dialog(panel), "Close")
+  assert.match(text(panel.querySelector(":scope > .dp-body > .dp-alert")), /No such luck/)
+})
+
+test("waits for the record before it makes the title of the record", async () => {
+  // The list has no name for each user. The record itself has it.
+  const brief = answering(
+    (path) => path === "/api/users",
+    (body) => ({ ...body, results: body.results.map(({ name, ...user }) => user) }),
+  )
+  const config = {
+    fetchRecord: true,
+    fetch: brief,
+    recordTitle: "User",
+    showTitle: (record) => record.name.toUpperCase(),
+  }
+  const title = (view) => text(view.querySelector(".dp-view-title"))
+
+  // The title during the load, and the title with the record.
+  const titles = async (panel, view) => {
+    const release = hold((call) => call.path === "/api/users/2")
+    try {
+      rows(panel)[1].querySelector("[data-action=show]").click()
+      await tick(panel)
+      return [title(view(panel))]
+    } finally {
+      release()
+    }
+  }
+
+  const panel = await mount("/api/users", { ...config, showModal: true })
+  const early = await titles(panel, dialog)
+  await settle(panel)
+  assert.deepEqual([...early, title(dialog(panel))], ["Show User", "BOB JONES"])
+
+  // The view below a row waits too.
+  const plain = await mount("/api/users", config)
+  const first = await titles(plain, below)
+  await settle(plain)
+  assert.deepEqual([...first, title(below(plain))], ["Show User", "BOB JONES"])
+})
+
+test("starts a singular resource at its first tab after its form", async () => {
+  const panel = await mount("/api/account", {
+    showTabs: ["reports"],
+    fieldConfig: {
+      reports: {
+        label: "Reports",
+        type: "virtual",
+        association: { kind: "hasMany", src: "/api/users", foreignKey: "manager_id" },
+      },
+    },
+  })
+  const selected = () => text(panel.querySelector("[role=tab][aria-selected=true]"))
+
+  panel.querySelectorAll("[role=tab]")[1].click()
+  await settle(panel)
+  assert.equal(selected(), "Reports")
+  await click(panel, panel.querySelector(":scope > .dp-header"), "Edit")
+  await click(panel, panel, "Cancel")
+  assert.equal(selected(), "Details")
 })
