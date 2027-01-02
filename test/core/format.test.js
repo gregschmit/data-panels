@@ -34,7 +34,8 @@ test("shows a time of day as the clock value", () => {
 })
 
 test("shows a timestamp in local time, or in UTC on request", () => {
-  assert.match(formatDateTime("2026-11-12T21:30:20.716Z"), /3:30/)
+  // Half past three in the afternoon, on a clock of 12 or of 24 hours.
+  assert.match(formatDateTime("2026-11-12T21:30:20.716Z"), /\b(3|15)[:.]30/)
   assert.match(formatDateTime("2026-11-12T21:30:20.716Z", "utc"), /21:30:20 GMT/)
 })
 

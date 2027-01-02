@@ -29,7 +29,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 - [ ] Set the version in `package.json`, tag it, and run `npm publish`. CI does not publish.
 - [ ] Keep a changelog from the first release that others use.
-- [ ] Test by hand in Safari and Firefox. The visual checks used Chrome only.
+- [ ] Test by hand in Safari on a Mac and on an iPhone. The demo was driven in Chrome, in
+      Firefox and in WebKit (the engine of Safari) on a desktop, not in Safari itself.
 - [ ] Put the demo on GitHub Pages. The mock API is plain JavaScript, so it can run in the
       page through the `fetch` option.
 
@@ -68,9 +69,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 - [ ] Check the types with `tsc --checkJs` in CI. The source has JSDoc types, but nothing reads
       them.
 - [ ] Ship type declarations for TypeScript users.
-- [ ] Make the fast tests independent of the locale of the machine. They expect `en-US`.
 - [ ] Run the live tests (`npm run test:rrf`, `npm run test:drf`) before each release. They are
       not in CI, because they need Ruby and Python.
 - [ ] Test with a screen reader. The roles and names were checked in the DOM, not by ear.
 - [ ] Decide the oldest browsers to support, and test them. The panel uses `light-dark()`,
-      popovers and `@scope`.
+      popovers and `@scope`. Only the newest version of each browser was checked.

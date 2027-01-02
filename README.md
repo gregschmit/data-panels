@@ -325,6 +325,9 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The compact
 layout also needs CSS `@scope`. A browser without it shows the table at every width.
 
+The demo was checked in Chrome, in Firefox 162 and in WebKit 27 (the engine of Safari), at the
+width of a desktop and of a phone. The older versions in the list above were not.
+
 ## Another user interface
 
 The parts that do not touch the DOM are a separate entry point, for a different front end:
