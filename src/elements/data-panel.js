@@ -45,7 +45,7 @@ import { humanize, isBlank, summarize } from "../core/format.js"
 import { encodeUploads } from "../core/upload.js"
 import { watchLive } from "../core/live.js"
 import { readUrlState, writeUrlState } from "../core/urlstate.js"
-import { phrase } from "../core/words.js"
+import { phrase, phraseCount } from "../core/words.js"
 import { icon } from "./icons.js"
 import {
   context,
@@ -825,13 +825,24 @@ export class DataPanel extends LitElement {
   }
 
   /**
-   * A word, or a sentence, of the panel (see the `words` option).
+   * A text of the panel, in its words (see the `words` option).
    *
-   * @param {Parameters<typeof phrase>[1]} key  A key of `WORDS`.
+   * @param {import("../core/words.js").Text} text  The English text.
    * @param {Record<string, *>} [values]
    */
-  _t(key, values) {
-    return phrase(this._config?.words, key, values)
+  _t(text, values) {
+    return phrase(this._config?.words, text, values)
+  }
+
+  /**
+   * A text with a count: English has a form for one and a form for many.
+   *
+   * @param {string} one
+   * @param {import("../core/words.js").Text} many
+   * @param {Record<string, *> & {count: number}} values
+   */
+  _n(one, many, values) {
+    return phraseCount(this._config?.words, one, many, values)
   }
 
   _spinner() {
@@ -839,7 +850,7 @@ export class DataPanel extends LitElement {
       class="dp-spinner"
       viewBox="25 25 50 50"
       role="img"
-      aria-label=${this._t("loading")}
+      aria-label=${this._t("Loading")}
     >
       <circle cx="50" cy="50" r="20" fill="none" />
     </svg>`
@@ -910,9 +921,9 @@ export class DataPanel extends LitElement {
     this._endLoad()
 
     if (resource.singular === true && "records" in list) {
-      list = { error: this._t("expectedOne") }
+      list = { error: this._t("Expected one record, but got a list") }
     } else if (resource.singular === false && "record" in list) {
-      list = { error: this._t("expectedList") }
+      list = { error: this._t("Expected a list of records") }
     }
 
     if ("error" in list) {
@@ -936,10 +947,18 @@ export class DataPanel extends LitElement {
       this._all = list.records
       this._allState = { changed: Boolean(list.changed), partial: Boolean(list.partial) }
       if (list.partial) {
-        const message = this._t("tooMany", { count: list.records.length })
+        const message = this._t("Too many records: only the first {count} are here.", {
+          count: list.records.length,
+        })
         this._alert = { type: "warning", message, load: true }
       } else if (list.changed) {
-        this._alert = { type: "warning", message: this._t("listMoved"), load: true }
+        this._alert = {
+          type: "warning",
+          message: this._t(
+            "The list changed while it loaded. Records can be missing. Refresh to load it again.",
+          ),
+          load: true,
+        }
       }
       // The sort order can name a field that only the records make known.
       this._sample(list.records)
@@ -1251,7 +1270,7 @@ export class DataPanel extends LitElement {
       })
       if (!("records" in list)) {
         // A later page that is no list would give a file with a part of the records.
-        return number === 1 ? list : { error: list.error ?? this._t("expectedList") }
+        return number === 1 ? list : { error: list.error ?? this._t("Expected a list of records") }
       }
 
       // Only the cursor of the next page leads to it.
@@ -1369,16 +1388,27 @@ export class DataPanel extends LitElement {
         return
       }
       if (!("records" in list)) {
-        this._alert = { type: "error", message: list.error ?? this._t("expectedList") }
+        this._alert = {
+          type: "error",
+          message: list.error ?? this._t("Expected a list of records"),
+        }
         return
       }
       // With `clientSide`, the warning is of the records that the panel keeps: the next load
       // takes it away.
       const load = Boolean(resource.clientSide)
       if (list.changed) {
-        this._alert = { type: "warning", message: this._t("listChanged"), load }
+        this._alert = {
+          type: "warning",
+          message: this._t(
+            "The list changed during the export. Records can be missing from the file.",
+          ),
+          load,
+        }
       } else if (list.partial) {
-        const message = this._t("tooMany", { count: list.records.length })
+        const message = this._t("Too many records: only the first {count} are here.", {
+          count: list.records.length,
+        })
         this._alert = { type: "warning", message, load }
       }
 
@@ -1880,7 +1910,7 @@ export class DataPanel extends LitElement {
       // The key of the row stays, also when the record has a blank in its place.
       entry.record = { ...listed, ...record, [pk]: listed[pk] }
     } else if (!old) {
-      entry.error = result.ok ? this._t("expectedRecord") : result.error
+      entry.error = result.ok ? this._t("Expected one record") : result.error
     }
     this.requestUpdate()
 
@@ -2708,7 +2738,10 @@ export class DataPanel extends LitElement {
     // The list can load again while the user reads the question.
     const now = this._current(records)
     if (!now || (permit && !this._permitsAll(now, permit, reach))) {
-      this._alert = { type: "warning", message: this._t("recordsChanged") }
+      this._alert = {
+        type: "warning",
+        message: this._t("The records changed, so nothing was done."),
+      }
       this._keepFocus(true)
       return null
     }
@@ -2749,8 +2782,8 @@ export class DataPanel extends LitElement {
     const inside = this.contains(focused(this))
     const setupId = this._setupId
     const leaves = this._leaves
-    const sure = await this._ask(this._t("deleteQuestion"), {
-      label: this._t("delete"),
+    const sure = await this._ask(this._t("Are you sure you want to delete this record?"), {
+      label: this._t("Delete"),
       danger: true,
       action: "delete",
       records: [record],
@@ -2799,9 +2832,13 @@ export class DataPanel extends LitElement {
     const inside = this.contains(focused(this))
     const setupId = this._setupId
     const leaves = this._leaves
-    const question = this._t("deleteManyQuestion", { count: selected.length })
+    const question = this._n(
+      "Are you sure you want to delete 1 record?",
+      "Are you sure you want to delete {count} records?",
+      { count: selected.length },
+    )
     const records = await this._ask(question, {
-      label: this._t("delete"),
+      label: this._t("Delete"),
       danger: true,
       action: "delete",
       records: selected,
@@ -2839,8 +2876,18 @@ export class DataPanel extends LitElement {
 
     const result = { done, count: records.length, error: failure }
     this._alert = failure
-      ? { type: "error", message: this._t("deletedSome", result) }
-      : { type: "success", message: this._t("deleted", { count: done }) }
+      ? {
+          type: "error",
+          message: this._n(
+            "Deleted {done} of 1 record. {error}",
+            "Deleted {done} of {count} records. {error}",
+            result,
+          ),
+        }
+      : {
+          type: "success",
+          message: this._n("Deleted 1 record.", "Deleted {count} records.", { count: done }),
+        }
     // With no record deleted, the list is as it was.
     if (!done) {
       this._busy = false
@@ -2892,9 +2939,21 @@ export class DataPanel extends LitElement {
       const said = parseErrors({ errors: failed[0].errors }, resource.nonFieldErrorKeys)
       const error = [...said.base, ...Object.values(said.fields).flat()].join(" ")
       const counts = { done: gone.length, count: records.length, error }
-      this._alert = { type: "error", message: this._t("deletedSome", counts) }
+      this._alert = {
+        type: "error",
+        message: this._n(
+          "Deleted {done} of 1 record. {error}",
+          "Deleted {done} of {count} records. {error}",
+          counts,
+        ),
+      }
     } else {
-      this._alert = { type: "success", message: this._t("deleted", { count: records.length }) }
+      this._alert = {
+        type: "success",
+        message: this._n("Deleted 1 record.", "Deleted {count} records.", {
+          count: records.length,
+        }),
+      }
     }
 
     if (result.ok) {
@@ -3007,7 +3066,11 @@ export class DataPanel extends LitElement {
         if (!result.ok) {
           const message =
             targets.length > 1
-              ? this._t("doneSome", { done: i, count: targets.length, error: result.error })
+              ? this._n(
+                  "Done for {done} of 1 record. {error}",
+                  "Done for {done} of {count} records. {error}",
+                  { done: i, count: targets.length, error: result.error },
+                )
               : result.error
           this._busy = false
           this._alert = { type: "error", message }
@@ -3381,7 +3444,7 @@ export class DataPanel extends LitElement {
 
   _renderCreateButton(field, id) {
     return this._button({
-      label: this._t("newRecord", { record: this._createConfig(field).recordTitle }),
+      label: this._t("New {record}", { record: this._createConfig(field).recordTitle }),
       icon: "plus",
       onClick: () => this._openCreate(field, id),
     })
@@ -3584,7 +3647,7 @@ export class DataPanel extends LitElement {
         (item) => {
           const name = item.record
             ? summarize(field, item.record) || title
-            : this._t("newRecord", { record: title })
+            : this._t("New {record}", { record: title })
           const prefix = `${field.name}.#${item.uid}.`
           const itemErrors = Object.fromEntries(
             loose
@@ -3619,12 +3682,12 @@ export class DataPanel extends LitElement {
             ${
               item.removed
                 ? html`<div class="dp-subform-note">
-                    <span class="dp-muted">${this._t("toBeRemoved")}</span>
+                    <span class="dp-muted">${this._t("To be removed when you save.")}</span>
                     ${
                       // One record: the user removes the new record before the old one can return.
                       many || !active
                         ? this._button({
-                            label: this._t("undo"),
+                            label: this._t("Undo"),
                             onClick: () => restore(item),
                           })
                         : nothing
@@ -3647,10 +3710,10 @@ export class DataPanel extends LitElement {
             ${
               removable && !item.removed
                 ? this._button({
-                    label: this._t("remove"),
+                    label: this._t("Remove"),
                     icon: "trash",
                     danger: true,
-                    ariaLabel: this._t("removeRecord", { record: name }),
+                    ariaLabel: this._t("Remove {record}", { record: name }),
                     onClick: () => remove(item),
                   })
                 : nothing
@@ -3663,7 +3726,7 @@ export class DataPanel extends LitElement {
         (many || !active) && this._subFields(sub, field, null).length
           ? html`<span class="dp-subform-add">
               ${this._button({
-                label: this._t("addRecord", { record: title }),
+                label: this._t("Add {record}", { record: title }),
                 icon: "plus",
                 onClick: add,
               })}
@@ -3905,7 +3968,7 @@ export class DataPanel extends LitElement {
     if (resource.mode === "create") {
       return html`
         <div class="dp-header">
-          <span class="dp-title">${this._t("newRecord", { record: resource.recordTitle })}</span>
+          <span class="dp-title">${this._t("New {record}", { record: resource.recordTitle })}</span>
         </div>
         <div class="dp-body">
           ${this._renderAlert()}
@@ -3926,7 +3989,7 @@ export class DataPanel extends LitElement {
           ${
             this._busy
               ? html`<div class="dp-loading" role="status">${this._spinner()}</div>`
-              : html`<div class="dp-empty">${this._t("nothingLoaded")}</div>`
+              : html`<div class="dp-empty">${this._t("Nothing loaded.")}</div>`
           }
         </div>
       `
@@ -3950,7 +4013,7 @@ export class DataPanel extends LitElement {
         dialog
           ? html`<dialog
               class="dp-dialog dp-create"
-              aria-label=${this._t("newRecord", { record: dialog.config.recordTitle })}
+              aria-label=${this._t("New {record}", { record: dialog.config.recordTitle })}
               @close=${() => (this._dialog = null)}
             >
               <data-panel
@@ -3998,7 +4061,7 @@ export class DataPanel extends LitElement {
                   }
                   @click=${() => this._answer(false)}
                 >
-                  ${this._t("cancel")}
+                  ${this._t("Cancel")}
                 </button>
               </div>
             </dialog>`
@@ -4020,7 +4083,7 @@ export class DataPanel extends LitElement {
     >
       <span>${alert.message}</span>
       ${this._button({
-        label: this._t("dismiss"),
+        label: this._t("Dismiss"),
         icon: "close",
         iconOnly: true,
         onClick: async () => {
@@ -4154,7 +4217,7 @@ export class DataPanel extends LitElement {
       ${
         show && resource.can.show && permits("show")
           ? this._button({
-              label: this._t("show"),
+              label: this._t("Show"),
               icon: "eye",
               action: "show",
               onClick: () => this._toggleView(key, "show"),
@@ -4164,7 +4227,7 @@ export class DataPanel extends LitElement {
       ${
         resource.can.update && reachable && permits("update")
           ? this._button({
-              label: this._t("edit"),
+              label: this._t("Edit"),
               icon: "pencil",
               action: "edit",
               onClick: () => this._toggleView(key, "edit"),
@@ -4175,7 +4238,7 @@ export class DataPanel extends LitElement {
       ${
         resource.can.delete && reachable && permits("delete")
           ? this._button({
-              label: this._t("delete"),
+              label: this._t("Delete"),
               icon: "trash",
               action: "delete",
               danger: true,
@@ -4183,7 +4246,7 @@ export class DataPanel extends LitElement {
             })
           : nothing
       }
-      ${this._menu(`${this._idOf(key)}-menu`, this._t("more"), extra.items)}
+      ${this._menu(`${this._idOf(key)}-menu`, this._t("More"), extra.items)}
     `
   }
 
@@ -4215,8 +4278,8 @@ export class DataPanel extends LitElement {
             autocorrect="off"
             spellcheck="false"
             enterkeyhint="search"
-            placeholder=${this._t("search")}
-            aria-label=${this._t("search")}
+            placeholder=${this._t("Search")}
+            aria-label=${this._t("Search")}
             .value=${this._search}
             @input=${(event) => this._setSearch(event.target.value, true)}
             @change=${(event) => this._setSearch(event.target.value)}
@@ -4246,7 +4309,7 @@ export class DataPanel extends LitElement {
           ${
             loaded && resource.filterFields.length && !this._isSingular
               ? this._button({
-                  label: this._t(filtered ? "filterOn" : "filter"),
+                  label: this._t(filtered ? "Filters (on)" : "Filters"),
                   icon: "filter",
                   action: "filter",
                   pressed: this._filtersOpen,
@@ -4257,7 +4320,7 @@ export class DataPanel extends LitElement {
           ${
             resource.help
               ? this._button({
-                  label: this._t("help"),
+                  label: this._t("Help"),
                   icon: "help",
                   action: "help",
                   onClick: () => this._toggleView(PANEL, "help"),
@@ -4270,9 +4333,9 @@ export class DataPanel extends LitElement {
               ? html`<span class="dp-live-lost dp-muted" role="status"
                   >${
                     this._liveState === "lost"
-                      ? this._t("reconnecting")
+                      ? this._t("Reconnecting…")
                       : this._liveBack
-                        ? this._t("connectedAgain")
+                        ? this._t("Connected again.")
                         : nothing
                   }</span
                 >`
@@ -4281,7 +4344,7 @@ export class DataPanel extends LitElement {
           ${
             resource.autoRefreshSeconds || resource.live
               ? this._button({
-                  label: this._t(this._paused ? "resume" : "pause"),
+                  label: this._t(this._paused ? "Resume" : "Pause"),
                   icon: this._paused ? "play" : "pause",
                   action: "pause",
                   onClick: () => this._togglePause(),
@@ -4291,7 +4354,7 @@ export class DataPanel extends LitElement {
           ${
             resource.can.refresh
               ? this._button({
-                  label: this._t("refresh"),
+                  label: this._t("Refresh"),
                   icon: "refresh",
                   action: "refresh",
                   onClick: () => this.refresh(),
@@ -4301,7 +4364,7 @@ export class DataPanel extends LitElement {
           ${
             resource.can.export && loaded && !this._isSingular
               ? this._button({
-                  label: this._t("export"),
+                  label: this._t("Export"),
                   icon: "download",
                   action: "export",
                   disabled: this._exporting,
@@ -4338,7 +4401,7 @@ export class DataPanel extends LitElement {
     ${
       this._view?.kind === "help"
         ? html`<div class="dp-view dp-help">
-            ${this._renderViewHead(PANEL, this._t("help"))}
+            ${this._renderViewHead(PANEL, this._t("Help"))}
             <div class="dp-help-text">${resource.help}</div>
           </div>`
         : nothing
@@ -4479,7 +4542,7 @@ export class DataPanel extends LitElement {
     }
 
     return html`<div class="dp-view dp-columns">
-      ${this._renderViewHead(PANEL, this._t("columns"))}
+      ${this._renderViewHead(PANEL, this._t("Columns"))}
       <ul class="dp-column-list">
         ${repeat(
           list,
@@ -4508,7 +4571,7 @@ export class DataPanel extends LitElement {
                 <span>${field.label}</span>
               </label>
               ${this._button({
-                label: this._t("moveUp", { field: this._labelText(field) }),
+                label: this._t("Move {field} up", { field: this._labelText(field) }),
                 icon: "up",
                 action: "up",
                 iconOnly: true,
@@ -4516,7 +4579,7 @@ export class DataPanel extends LitElement {
                 onClick: () => move(i, -1),
               })}
               ${this._button({
-                label: this._t("moveDown", { field: this._labelText(field) }),
+                label: this._t("Move {field} down", { field: this._labelText(field) }),
                 icon: "down",
                 action: "down",
                 iconOnly: true,
@@ -4529,7 +4592,7 @@ export class DataPanel extends LitElement {
       ${
         changed
           ? html`<button type="button" class="dp-button" data-action="reset" @click=${reset}>
-              ${this._t("resetColumns")}
+              ${this._t("Reset")}
             </button>`
           : nothing
       }
@@ -4545,9 +4608,9 @@ export class DataPanel extends LitElement {
     return html`<div
       class="dp-view dp-filters ${side ? "dp-filters-side" : ""}"
       role="group"
-      aria-label=${this._t("filters")}
+      aria-label=${this._t("Filters")}
     >
-      <span class="dp-view-title dp-filters-title" aria-hidden="true">${this._t("filters")}</span>
+      <span class="dp-view-title dp-filters-title" aria-hidden="true">${this._t("Filters")}</span>
       ${repeat(
         shown,
         (name) => name,
@@ -4561,8 +4624,8 @@ export class DataPanel extends LitElement {
                 type="button"
                 class="dp-btn dp-icon-only"
                 data-action="remove-filter"
-                title=${this._t("remove")}
-                aria-label=${this._t("removeFilter", { field: field.label })}
+                title=${this._t("Remove")}
+                aria-label=${this._t("Remove filter {field}", { field: field.label })}
                 @click=${() => this._removeFilter(name)}
               >
                 ${icon("close")}
@@ -4590,7 +4653,7 @@ export class DataPanel extends LitElement {
           ? html`<div class="dp-filter">
               <span class="dp-filter-gap" aria-hidden="true">&nbsp;</span>
               ${this._button({
-                label: this._t("clear"),
+                label: this._t("Clear"),
                 icon: "close",
                 action: "clear-filters",
                 onClick: () => this._clearFilters(),
@@ -4714,7 +4777,7 @@ export class DataPanel extends LitElement {
         }
       }}
     >
-      <label for=${id}>${this._t("addFilter")}</label>
+      <label for=${id}>${this._t("Add filter")}</label>
       <input
         type="search"
         class="dp-control"
@@ -4738,7 +4801,7 @@ export class DataPanel extends LitElement {
               class="dp-options"
               id=${listId}
               role="listbox"
-              aria-label=${this._t("filters")}
+              aria-label=${this._t("Filters")}
               @mousedown=${
                 // The box keeps the focus, so that the list stays open.
                 (event) => event.preventDefault()
@@ -4761,7 +4824,7 @@ export class DataPanel extends LitElement {
               ${
                 matches.length
                   ? nothing
-                  : html`<span class="dp-muted">${this._t("noFilter")}</span>`
+                  : html`<span class="dp-muted">${this._t("No such filter.")}</span>`
               }
             </div>`
           : nothing
@@ -4773,7 +4836,7 @@ export class DataPanel extends LitElement {
     return html`<div class="dp-view-head">
       <span class="dp-view-title">${title}</span>
       ${this._button({
-        label: this._t("close"),
+        label: this._t("Close"),
         icon: "close",
         action: "close",
         onClick: () => this._closeView(key),
@@ -4928,7 +4991,7 @@ export class DataPanel extends LitElement {
     const pencil =
       field.inlinePencil || detail
         ? this._button({
-            label: this._t("editField", { field: field.label }),
+            label: this._t("Edit {field}", { field: field.label }),
             icon: "pencil",
             iconOnly: true,
             action: `edit-${name}`,
@@ -4987,7 +5050,7 @@ export class DataPanel extends LitElement {
 
     const id = `${this._idOf(open.key)}-inline`
     const message = this._renderInlineMessage(field, record, `${id}-message`)
-    const title = this._t("editField", { field: field.label })
+    const title = this._t("Edit {field}", { field: field.label })
 
     return html`<dialog
       class="dp-dialog dp-inline-dialog"
@@ -5005,10 +5068,10 @@ export class DataPanel extends LitElement {
         ${message} ${renderField(this, field, { record, errors: open.errors || {}, idPrefix: id })}
         <div class="dp-confirm-actions">
           <button type="submit" class="dp-button dp-button-primary" ?disabled=${open.busy}>
-            ${this._t("save")}
+            ${this._t("Save")}
           </button>
           <button type="button" class="dp-button" @click=${() => this._stopInline()}>
-            ${this._t("cancel")}
+            ${this._t("Cancel")}
           </button>
         </div>
       </form>
@@ -5027,7 +5090,7 @@ export class DataPanel extends LitElement {
     })
     return html`<form
       class="dp-inline ${input.invalid ? "dp-invalid" : ""}"
-      aria-label=${this._t("editField", { field: field.label })}
+      aria-label=${this._t("Edit {field}", { field: field.label })}
       @submit=${(event) => this._submitInline(event, record, field)}
       @input=${() => (this._inlineDirty = true)}
       @change=${() => (this._inlineDirty = true)}
@@ -5038,14 +5101,14 @@ export class DataPanel extends LitElement {
         <button
           type="submit"
           class="dp-btn dp-iconic dp-icon-only"
-          title=${this._t("save")}
-          data-tip=${this._t("save")}
+          title=${this._t("Save")}
+          data-tip=${this._t("Save")}
           ?disabled=${open.busy}
         >
-          ${icon("check")}<span class="dp-label">${this._t("save")}</span>
+          ${icon("check")}<span class="dp-label">${this._t("Save")}</span>
         </button>
         ${this._button({
-          label: this._t("cancel"),
+          label: this._t("Cancel"),
           icon: "close",
           iconOnly: true,
           onClick: stop,
@@ -5075,10 +5138,10 @@ export class DataPanel extends LitElement {
         idPrefix: this._idOf(key),
       })}
       <button type="submit" class="dp-button dp-button-primary" ?disabled=${view.busy}>
-        ${this._t(record ? "update" : "create")}
+        ${this._t(record ? "Update" : "Create")}
       </button>
       <button type="button" class="dp-button" @click=${() => this._cancelForm(key)}>
-        ${this._t("cancel")}
+        ${this._t("Cancel")}
       </button>
     </form>`
   }
@@ -5105,14 +5168,14 @@ export class DataPanel extends LitElement {
         ${
           resource.can.create
             ? this._button({
-                label: this._t("new"),
+                label: this._t("New"),
                 icon: "plus",
                 action: "new",
                 onClick: () => this._toggleView(PANEL, "new"),
               })
             : nothing
         }
-        ${this._menu(`${this._uid}-menu-panel`, this._t("more"), extra.items)}`,
+        ${this._menu(`${this._uid}-menu-panel`, this._t("More"), extra.items)}`,
       )}
       <div
         class="dp-body ${this._filtersOpen && resource.filterPlace === "side" ? "dp-has-side" : ""}"
@@ -5123,7 +5186,7 @@ export class DataPanel extends LitElement {
             ? html`<div class="dp-view dp-new">
                 ${this._renderViewHead(
                   PANEL,
-                  this._t("newRecord", { record: resource.recordTitle }),
+                  this._t("New {record}", { record: resource.recordTitle }),
                 )}
                 ${this._renderForm(resource, null, PANEL)}
               </div>`
@@ -5147,18 +5210,18 @@ export class DataPanel extends LitElement {
                               this._selected = new Set(event.target.checked ? choosable : [])
                             }}
                           />
-                          <span class="dp-sr">${this._t("selectAll")}</span>
+                          <span class="dp-sr">${this._t("Select all records")}</span>
                         </label>
                       </th>`
                     : nothing
                 }
                 ${columns.map((field) => this._renderColumnHeader(field))}
                 <th class="dp-actions-head">
-                  <span class="dp-sr">${this._t("actions")}</span>
+                  <span class="dp-sr">${this._t("Actions")}</span>
                   ${
                     resource.chooseColumns && resource.listFields.length > 1
                       ? this._button({
-                          label: this._t("columns"),
+                          label: this._t("Columns"),
                           icon: "columns",
                           iconOnly: true,
                           action: "columns",
@@ -5178,7 +5241,7 @@ export class DataPanel extends LitElement {
                 this._records.length
                   ? nothing
                   : html`<tr>
-                      <td class="dp-empty" colspan=${colspan}>${this._t("noRecords")}</td>
+                      <td class="dp-empty" colspan=${colspan}>${this._t("No records.")}</td>
                     </tr>`
               }
             </tbody>
@@ -5194,10 +5257,12 @@ export class DataPanel extends LitElement {
     const actions = resource.memberActions.filter((action) => action.batch)
     // An action is for all of the selected records, or for none.
     const refused = (name) =>
-      this._permitsAll(records, name) ? {} : { disabled: true, title: this._t("notPermitted") }
+      this._permitsAll(records, name)
+        ? {}
+        : { disabled: true, title: this._t("Some of the selected records do not permit this.") }
 
-    return html`<div class="dp-batch" role="group" aria-label=${this._t("selectedRecords")}>
-      <span>${this._t("selected", { count: records.length })}</span>
+    return html`<div class="dp-batch" role="group" aria-label=${this._t("Selected records")}>
+      <span>${this._t("{count} selected", { count: records.length })}</span>
       ${actions.map((action) =>
         this._button({
           label: action.label ?? humanize(action.name, this._resource.inflections),
@@ -5211,7 +5276,7 @@ export class DataPanel extends LitElement {
       ${
         resource.can.delete
           ? this._button({
-              label: this._t("delete"),
+              label: this._t("Delete"),
               icon: "trash",
               action: "delete",
               danger: true,
@@ -5221,7 +5286,7 @@ export class DataPanel extends LitElement {
           : nothing
       }
       ${this._button({
-        label: this._t("clear"),
+        label: this._t("Clear"),
         icon: "close",
         action: "clear",
         onClick: () => {
@@ -5276,8 +5341,8 @@ export class DataPanel extends LitElement {
 
     const pk = record[resource.pkField]
     const select = isBlank(pk)
-      ? this._t("selectRow", { number: i + 1 })
-      : this._t("selectRecord", { record: resource.recordTitle, id: pk })
+      ? this._t("Select row {number}", { number: i + 1 })
+      : this._t("Select {record} {id}", { record: resource.recordTitle, id: pk })
 
     return html`<tr class="dp-record ${i % 2 ? "dp-even" : ""}" data-row=${i}>
         ${
@@ -5328,7 +5393,7 @@ export class DataPanel extends LitElement {
       return this._renderNestedView(resource, record, key, view)
     }
 
-    const title = this._t(view.kind === "show" ? "showRecord" : "editRecord", {
+    const title = this._t(view.kind === "show" ? "Show {record}" : "Edit {record}", {
       record: resource.recordTitle,
     })
     const head = this._renderViewHead(key, title)
@@ -5339,7 +5404,7 @@ export class DataPanel extends LitElement {
             <div class="dp-alert dp-alert-error" role="alert">
               <span>${full.error}</span>
               <button type="button" class="dp-button" @click=${() => this._loadFull(key)}>
-                ${this._t("tryAgain")}
+                ${this._t("Try again")}
               </button>
             </div>`
         : html`${head}
@@ -5379,8 +5444,11 @@ export class DataPanel extends LitElement {
       <span class="dp-count">
         ${
           page?.count != null
-            ? this._t("countOf", { shown: this._records.length, count: page.count })
-            : this._t("count", { shown: this._records.length })
+            ? this._t("{shown} of {count} total", {
+                shown: this._records.length,
+                count: page.count,
+              })
+            : this._t("{shown} total", { shown: this._records.length })
         }
       </span>
       <span class="dp-pages">
@@ -5389,7 +5457,7 @@ export class DataPanel extends LitElement {
           sizes.length > 1
             ? html`<span class="dp-page-size">
                 <select
-                  aria-label=${this._t("recordsPerPage")}
+                  aria-label=${this._t("Records per page")}
                   @change=${(event) => this._setPageSize(Number(event.target.value))}
                 >
                   ${sizes.map(
@@ -5403,7 +5471,7 @@ export class DataPanel extends LitElement {
                       </option>`,
                   )}
                 </select>
-                ${this._t("perPage")}
+                ${this._t("per page")}
               </span>`
             : nothing
         }
@@ -5422,7 +5490,7 @@ export class DataPanel extends LitElement {
         ${
           page.hasPrevious
             ? this._button({
-                label: this._t("previous"),
+                label: this._t("Previous"),
                 icon: "left",
                 onClick: () => this._setPage(page.page - 1),
               })
@@ -5432,7 +5500,7 @@ export class DataPanel extends LitElement {
         ${
           page.hasNext
             ? this._button({
-                label: this._t("next"),
+                label: this._t("Next"),
                 icon: "right",
                 onClick: () => this._setPage(page.page + 1),
               })
@@ -5460,7 +5528,7 @@ export class DataPanel extends LitElement {
 
       return this._button({
         label: String(number),
-        ariaLabel: this._t("pageNumber", { number }),
+        ariaLabel: this._t("Page {number}", { number }),
         onClick: () => this._setPage(number),
       })
     })}
@@ -5474,7 +5542,7 @@ export class DataPanel extends LitElement {
             min="1"
             max=${page.totalPages}
             placeholder=${this._t("page")}
-            aria-label=${this._t("goToPage")}
+            aria-label=${this._t("Go to page")}
             @change=${jump}
           />`
         : nothing

@@ -68,7 +68,7 @@ function renderList(panel, field, list, record, detail) {
     return count > 0 ? String(count) : ""
   }
 
-  return more > 0 ? `${text} ${panel._t("andMore", { count: more })}` : text
+  return more > 0 ? `${text} ${panel._t("+{count} more", { count: more })}` : text
 }
 
 // A file of a record: a link when the API gives an address for it.
@@ -273,8 +273,8 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
           <button
             type="button"
             class="dp-btn dp-icon-only"
-            title=${panel._t("remove")}
-            aria-label=${panel._t("removeRecord", { record: item.label })}
+            title=${panel._t("Remove")}
+            aria-label=${panel._t("Remove {record}", { record: item.label })}
             @click=${(event) => {
               // The button goes with its tag, so the search box takes the focus.
               boxOf(event).querySelector(".dp-picker-search").focus()
@@ -289,9 +289,9 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
       type="search"
       class="dp-control dp-picker-search"
       id=${many ? nothing : id}
-      placeholder=${panel._t("search")}
+      placeholder=${panel._t("Search")}
       role="combobox"
-      aria-label=${panel._t("searchField", { field: field.label })}
+      aria-label=${panel._t("Search {field}", { field: field.label })}
       aria-expanded=${String(state.open)}
       aria-controls=${listId}
       aria-autocomplete="list"
@@ -343,7 +343,7 @@ export function renderSearchPicker(panel, field, id, state, extra = nothing, cre
               state.results.length
                 ? nothing
                 : html`<span class="dp-muted"
-                    >${panel._t(state.loading ? "loadingList" : "noRecords")}</span
+                    >${panel._t(state.loading ? "Loading…" : "No records.")}</span
                   >`
             }
           </div>`
@@ -370,8 +370,8 @@ function renderPicker(panel, field, id, value, extra, record) {
         autocapitalize="off"
         autocorrect="off"
         spellcheck="false"
-        placeholder=${panel._t("search")}
-        aria-label=${panel._t("searchField", { field: field.label })}
+        placeholder=${panel._t("Search")}
+        aria-label=${panel._t("Search {field}", { field: field.label })}
         .value=${state.text}
         @input=${(event) => panel._searchPicker(id, event.target.value)}
         @keydown=${keepEnter}
@@ -422,7 +422,7 @@ function renderPicker(panel, field, id, value, extra, record) {
         state.items.length
           ? nothing
           : html`<span class="dp-muted"
-              >${panel._t(state.loading ? "loadingList" : "noRecords")}</span
+              >${panel._t(state.loading ? "Loading…" : "No records.")}</span
             >`
       }
     </div>
@@ -456,9 +456,9 @@ function renderFileInput(panel, field, id, record, extra) {
                           <input
                             type="checkbox"
                             data-dp-remove=${i}
-                            aria-label=${panel._t("removeRecord", { record: file.name })}
+                            aria-label=${panel._t("Remove {record}", { record: file.name })}
                           />
-                          <span>${panel._t("remove")}</span>
+                          <span>${panel._t("Remove")}</span>
                         </label>`
                       : nothing
                   }
@@ -781,7 +781,7 @@ export function renderFilter(
         step=${numeric ? "any" : nothing}
         class="dp-control"
         id=${i ? nothing : id}
-        aria-label=${phrase(words, i ? "rangeTo" : "rangeFrom", { field: field.label })}
+        aria-label=${phrase(words, i ? "{field} to" : "{field} from", { field: field.label })}
         .value=${
           // "12." is "12" for the input: to write "12" into it again would take the point away.
           live(ends[i])
@@ -817,7 +817,7 @@ export function renderFilter(
   const control = choices
     ? html`<select class="dp-control" id=${id} @change=${changed}>
         <option value="" ?selected=${raw === ""} .selected=${raw === ""}>
-          ${phrase(words, "any")}
+          ${phrase(words, "Any")}
         </option>
         ${choices.map(
           (choice) =>

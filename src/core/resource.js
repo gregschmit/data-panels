@@ -281,7 +281,8 @@ export const DEFAULTS = {
    */
   help: null,
   /**
-   * Other words for the panel, by the keys of `WORDS` in `words.js`: `{ new: "Add" }`.
+   * Other words for the panel, by the English text: `{ New: "Add" }`. A table of `src/words`
+   * has every text.
    *
    * @type {import("./words.js").Words}
    */
@@ -1196,8 +1197,8 @@ export function buildResource(config, schema = null, sample = null) {
         : (config.title ??
           schema?.title ??
           (humanize(path.split("/").findLast(Boolean) ?? "", inflections) ||
-            phrase(config.words, "records"))),
-    recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "record"),
+            phrase(config.words, "Records"))),
+    recordTitle: config.recordTitle ?? schema?.recordTitle ?? phrase(config.words, "Record"),
     description: (config.description ?? schema?.description) || null,
     locale: validLocale(config.locale),
     inflections,

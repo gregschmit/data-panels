@@ -1,9 +1,9 @@
 // A page in TypeScript that uses the package. `npm run types` compiles this file against the
 // declarations in `types/`, as the compiler of a user would. Nothing runs it.
 
-import { DataPanel, defaults, format, html, nothing, WORDS } from "data-panels"
+import { DataPanel, defaults, format, html, nothing } from "data-panels"
 import type { Action, Config, FieldConfig, LiveConfig, Words } from "data-panels"
-import { describeOpenAPI, mergeConfig, phrase } from "data-panels/core"
+import { describeOpenAPI, mergeConfig, phrase, phraseCount } from "data-panels/core"
 import de from "data-panels/words/de"
 
 // The tag gives the element.
@@ -68,7 +68,7 @@ const config: Config = {
   hideBelow: { created_at: 900 },
   urlState: "users",
   live,
-  words: { ...de, new: "Neu" },
+  words: { ...de, "New": "Neu", "{count} selected": ({ count }) => `${count} gewählt` },
   locale: "de-DE",
   // The configuration of each resource, by its address.
   resources: { "/api/notes": { recordTitle: "Note", listFields: ["text"], inlineEdit: true } },
@@ -88,8 +88,8 @@ panel.config = { fieldConfig: { age: { filter: "range", filterParam: ["age_min"]
 panel.config = { fieldConfig: { avatar: { type: "file", upload: "binary" } } }
 // @ts-expect-error  A kind of alert that the panel does not have.
 panel.config = { inlineModal: { message: "Take care.", alert: "loud" } }
-// @ts-expect-error  A word that the panel does not have.
-panel.config = { words: { nwe: "Neu" } }
+// @ts-expect-error  A text that the panel does not have.
+panel.config = { words: { Nwe: "Neu" } }
 // @ts-expect-error  An option that a registered resource does not have.
 panel.config = { resources: { "/api/notes": { recordTitles: "Note" } } }
 
@@ -128,8 +128,11 @@ panel.addEventListener("dp-live", (event) => {
 })
 
 // The other exports.
-const words: Words = { ...WORDS, ...de }
-const text: string = phrase(words, "deleted", { count: 2 })
+const words: Words = { ...de, Records: "Einträge" }
+const text: string = phrase(words, "{shown} of {count} total", { shown: 2, count: 9 })
+const gone: string = phraseCount(words, "Deleted 1 record.", "Deleted {count} records.", { count: 2 })
+// @ts-expect-error  A text that the panel does not have.
+phrase(words, "No recods.")
 const label: string = format.humanize("user_id")
 const merged = mergeConfig(defaults, config)
 const sizes: number[] = merged.pagination.pageSize
@@ -139,4 +142,4 @@ const kinds: string[] = Object.values(described?.fields ?? {}).map((field) => fi
 const resource = panel.resource
 const shown: string = resource ? format.formatValue(resource.fields.name, "Hi", resource) : ""
 const many: string | undefined = resource?.endpoints.deleteMany?.method
-void [text, label, sizes, kinds, shown, many]
+void [text, gone, label, sizes, kinds, shown, many]

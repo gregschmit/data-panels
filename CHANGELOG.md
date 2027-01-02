@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The keys of `words` are the English texts, as gettext has them: `{ "No records.": "…" }`, not
+  `{ noRecords: "…" }`. An entry with a key of 0.1.0 changes nothing, so give each entry its
+  English text: the tables of `data-panels/words` have them all. A message with a count has
+  its entry by the text for many (`"Deleted {count} records."`). The button and the heading of
+  the filters have one text, "Filters". The package no longer exports `WORDS`, and
+  `data-panels/core` has `phraseCount` for a text with a count.
 - A nested panel opens from the table: the value of an association with a panel is a link
   that names the first records (`limit` of the association, default 3) and counts the others.
   A click opens the panel of those records below the row.

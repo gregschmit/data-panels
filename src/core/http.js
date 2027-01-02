@@ -88,7 +88,7 @@ export async function request(url, options = {}) {
     })
     text = await response.text()
   } catch (error) {
-    const message = phrase(options.words, "requestFailed", { error: error.message })
+    const message = phrase(options.words, "Request failed ({error})", { error: error.message })
     return { ok: false, status: 0, data: null, error: message }
   }
 
@@ -110,7 +110,7 @@ export async function request(url, options = {}) {
         ok: false,
         status: response.status,
         data: null,
-        error: phrase(options.words, "badResponse"),
+        error: phrase(options.words, "Bad response (invalid JSON)"),
       }
     }
 

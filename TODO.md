@@ -30,9 +30,6 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
-- [ ] Words as gettext has them: the source has the English text, in a helper (`_("No
-records.")`), and only the other languages have a table, by the English text. Today the
-      source has a name for each text (`noRecords`), and the English text is in a table too.
 - [ ] The bundle of Lit writes a warning in the console of each page ("Lit has been loaded from
       a bundle"). The package uses the bundle on purpose, so it must not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and

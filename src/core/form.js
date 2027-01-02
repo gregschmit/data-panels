@@ -141,19 +141,21 @@ export function fromInput(field, raw, words) {
     case "integer": {
       const number = Number(raw)
       if (!Number.isInteger(number)) {
-        return { error: phrase(words, "mustBeWhole") }
+        return { error: phrase(words, "must be a whole number") }
       }
       // A larger number would change on its way through JavaScript.
-      return Number.isSafeInteger(number) ? { value: number } : { error: phrase(words, "tooLarge") }
+      return Number.isSafeInteger(number)
+        ? { value: number }
+        : { error: phrase(words, "is too large") }
     }
     case "number": {
       const number = Number(raw)
-      return Number.isNaN(number) ? { error: phrase(words, "mustBeNumber") } : { value: number }
+      return Number.isNaN(number) ? { error: phrase(words, "must be a number") } : { value: number }
     }
     case "datetime": {
       const date = new Date(String(raw))
       return Number.isNaN(date.getTime())
-        ? { error: phrase(words, "mustBeDateTime") }
+        ? { error: phrase(words, "must be a date and time") }
         : { value: date.toISOString() }
     }
     case "json":
@@ -162,7 +164,7 @@ export function fromInput(field, raw, words) {
       try {
         return { value: JSON.parse(String(raw)) }
       } catch {
-        return { error: phrase(words, "mustBeJSON") }
+        return { error: phrase(words, "must be valid JSON") }
       }
     default:
       // A decimal stays a string, to keep its precision.

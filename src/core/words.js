@@ -1,136 +1,60 @@
-// Every word that a panel shows, in English. The `words` option changes any of them, for
-// another language or another style. `{name}` marks a value. An entry can also be a function
-// from the values to the text, for a language that needs more than one form.
+// The words of a panel. The source has each text in English, and a panel with no table says it
+// as it is. A table gives the text in another language, or in another style, by the English
+// text: `{ "No records.": "Keine Datensätze." }`. `{name}` marks a value. An entry can also be
+// a function from the values to the text, for a language that needs more than one form.
 
-const records = (count) => (count === 1 ? "1 record" : `${count} records`)
+/**
+ * An English text of the panel. The German table has an entry for each text (a test compares
+ * the tables with the source), so its keys are the texts.
+ *
+ * @typedef {keyof typeof import("../words/de.js").default} Text
+ */
 
-export const WORDS = {
-  // The names of things.
-  record: "Record",
-  records: "Records",
-  true: "True",
-  false: "False",
-  null: "Null",
+/**
+ * A table of words, by the English text. An entry is a text, or a function from the values to
+ * the text.
+ *
+ * @typedef {Partial<Record<Text, string|((values: *) => string)>>} Words
+ */
 
-  // Buttons.
-  show: "Show",
-  edit: "Edit",
-  delete: "Delete",
-  new: "New",
-  refresh: "Refresh",
-  export: "Export",
-  filter: "Filters",
-  filterOn: "Filters (on)",
-  help: "Help",
-  pause: "Pause",
-  resume: "Resume",
-  more: "More",
-  actions: "Actions",
-  close: "Close",
-  cancel: "Cancel",
-  save: "Save",
-  create: "Create",
-  update: "Update",
-  clear: "Clear",
-  dismiss: "Dismiss",
-  undo: "Undo",
-  remove: "Remove",
-  tryAgain: "Try again",
-  previous: "Previous",
-  next: "Next",
+// Put the values in the place of their marks.
+function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (mark, name) => (name in values ? String(values[name]) : mark))
+}
 
-  // Titles and names of controls.
-  newRecord: "New {record}",
-  showRecord: "Show {record}",
-  editRecord: "Edit {record}",
-  editField: "Edit {field}",
-  addRecord: "Add {record}",
-  removeRecord: "Remove {record}",
-  selectRecord: "Select {record} {id}",
-  selectRow: "Select row {number}",
-  selectAll: "Select all records",
-  selectedRecords: "Selected records",
-  search: "Search",
-  searchField: "Search {field}",
-  addFilter: "Add filter",
-  removeFilter: "Remove filter {field}",
-  noFilter: "No such filter.",
-  rangeFrom: "{field} from",
-  rangeTo: "{field} to",
-  filters: "Filters",
-  columns: "Columns",
-  moveUp: "Move {field} up",
-  moveDown: "Move {field} down",
-  resetColumns: "Reset",
-  any: "Any",
-  page: "page",
-  pageNumber: "Page {number}",
-  goToPage: "Go to page",
-  perPage: "per page",
-  recordsPerPage: "Records per page",
+// An entry that is no text and no function is a mistake: the English text is better.
+function entryOf(words, text) {
+  const entry = words?.[text]
 
-  // What the panel says of its state.
-  loading: "Loading",
-  loadingList: "Loading…",
-  noRecords: "No records.",
-  nothingLoaded: "Nothing loaded.",
-  count: "{shown} total",
-  countOf: "{shown} of {count} total",
-  selected: "{count} selected",
-  andMore: "+{count} more",
-  toBeRemoved: "To be removed when you save.",
-  reconnecting: "Reconnecting…",
-  connectedAgain: "Connected again.",
-  notPermitted: "Some of the selected records do not permit this.",
-
-  // Questions and results.
-  deleteQuestion: "Are you sure you want to delete this record?",
-  deleteManyQuestion: ({ count }) => `Are you sure you want to delete ${records(count)}?`,
-  deleted: ({ count }) => `Deleted ${records(count)}.`,
-  deletedSome: ({ done, count, error }) => `Deleted ${done} of ${records(count)}. ${error}`,
-  doneSome: ({ done, count, error }) => `Done for ${done} of ${records(count)}. ${error}`,
-  recordsChanged: "The records changed, so nothing was done.",
-  listChanged: "The list changed during the export. Records can be missing from the file.",
-  listMoved: "The list changed while it loaded. Records can be missing. Refresh to load it again.",
-  tooMany: "Too many records: only the first {count} are here.",
-
-  // Problems.
-  expectedRecord: "Expected one record",
-  expectedOne: "Expected one record, but got a list",
-  expectedList: "Expected a list of records",
-  invalidPayload: "The response is not a list and not a record.",
-  requestFailed: "Request failed ({error})",
-  badResponse: "Bad response (invalid JSON)",
-  mustBeWhole: "must be a whole number",
-  mustBeNumber: "must be a number",
-  mustBeDateTime: "must be a date and time",
-  mustBeJSON: "must be valid JSON",
-  tooLarge: "is too large",
+  return ["string", "function"].includes(typeof entry) ? entry : null
 }
 
 /**
- * A table of words. An entry is a text, or a function from the values to the text.
- *
- * @typedef {Partial<Record<keyof typeof WORDS, string|((values: *) => string)>>} Words
- */
-
-/**
- * The text of an entry, with its values in place.
+ * A text in the words of the table, with its values in place.
  *
  * @param {Words|null|undefined} words  The table of a panel.
- * @param {keyof typeof WORDS} key
+ * @param {Text} text  The English text.
  * @param {Record<string, *>} [values]
  * @returns {string}
  */
-export function phrase(words, key, values = {}) {
-  const own = words?.[key]
-  // An entry that is no text and no function is a mistake: the panel's own words are better.
-  const entry = ["string", "function"].includes(typeof own) ? own : (WORDS[key] ?? key)
-  if (typeof entry === "function") {
-    return String(/** @type {Function} */ (entry)(values))
-  }
+export function phrase(words, text, values = {}) {
+  const entry = entryOf(words, text) ?? text
 
-  return String(entry).replace(/\{(\w+)\}/g, (mark, name) =>
-    name in values ? String(values[name]) : mark,
-  )
+  return typeof entry === "function" ? String(entry(values)) : fill(entry, values)
+}
+
+/**
+ * A text with a count. English has a form for one and a form for many. A table has one entry,
+ * by the text for many: its function gives as many forms as the language has.
+ *
+ * @param {Words|null|undefined} words  The table of a panel.
+ * @param {string} one  The English text for a count of one.
+ * @param {Text} many  The English text for another count.
+ * @param {Record<string, *> & {count: number}} values
+ * @returns {string}
+ */
+export function phraseCount(words, one, many, values) {
+  return values.count === 1 && !entryOf(words, many)
+    ? fill(one, values)
+    : phrase(words, many, values)
 }

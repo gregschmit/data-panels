@@ -349,7 +349,7 @@ test("reports a body that is no list and no record, with the words of the panel"
   assert.deepEqual(parseList(null, resource, {}), { error })
   assert.deepEqual(parseList(7, resource, {}), { error })
 
-  const french = buildResource(mergeConfig({ src: "/a", words: { invalidPayload: "Réponse ?" } }))
+  const french = buildResource(mergeConfig({ src: "/a", words: { [error]: "Réponse ?" } }))
   assert.deepEqual(parseList("text", french, {}), { error: "Réponse ?" })
 })
 

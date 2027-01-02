@@ -1,4 +1,10 @@
 {
   "semi": false,
-  "trailingComma": "all"
+  "trailingComma": "all",
+  "overrides": [
+    {
+      "files": "src/words/*.js",
+      "options": { "quoteProps": "consistent" }
+    }
+  ]
 }

@@ -668,17 +668,18 @@ the same Pause button.
 
 ### Words and locale
 
-Every word of the panel comes from one table. Change any of them with `words`, for another
-language or another style.
+The panel says its texts in English. Change any of them with `words`, for another language or
+another style: a table with the other text for each English text, as gettext has it.
 
 ```js
 import { defaults } from "data-panels"
 
 // For every panel of the page. The `words` of one panel go over these.
 defaults.words = {
-  new: "Neu",
-  newRecord: "{record} anlegen",
-  deleted: ({ count }) => (count === 1 ? "1 Eintrag gelöscht." : `${count} Einträge gelöscht.`),
+  New: "Neu",
+  "New {record}": "{record} anlegen",
+  "Deleted {count} records.": ({ count }) =>
+    count === 1 ? "1 Eintrag gelöscht." : `${count} Einträge gelöscht.`,
 }
 defaults.locale = "de-DE"
 ```
@@ -691,17 +692,23 @@ characters (`zh`), French (`fr`), German (`de`), Japanese (`ja`), Portuguese as 
 import { defaults } from "data-panels"
 import es from "data-panels/words/es"
 
-defaults.words = { ...es, new: "Alta" }
+defaults.words = { ...es, New: "Alta" }
 defaults.locale = "es"
 ```
 
 A program wrote these tables, and no native speaker has checked them yet. The panel does not set
 the direction of the text: for Arabic, set `dir="rtl"` on the page or around the panel.
 
-The keys, with the English words, are in [`src/core/words.js`](src/core/words.js), and the package
-exports them as `WORDS`. `{name}` marks a value. An entry can also be a function from the values
-to the text. `locale` sets the form of numbers and dates, and the order of text. The default is
-the locale of the browser.
+Each table of the package has every text of the panel, so a copy of one, such as
+[`src/words/de.js`](src/words/de.js), is the start of a table for another language. `{name}`
+marks a value. An entry can also be a function from the values to the text, for a language with
+more than one form. A text with a count has two forms in English ("Deleted 1 record."), and
+its entry is by the text for many ("Deleted {count} records."). The panel says the English
+text where the table has no entry. It does not tell of an entry for a text that it does not
+have: TypeScript does (see below).
+
+`locale` sets the form of numbers and dates, and the order of text. The default is the locale of
+the browser.
 
 The labels of the fields and the messages of the API are not in the table. They come from the
 API, or from `fieldConfig`.
@@ -773,7 +780,8 @@ panel.addEventListener("dp-load", (event) => console.log(event.detail.records.le
 ```
 
 The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Action`,
-`LiveConfig` and `Words`. The compiler refuses an option that the panel does not have.
+`LiveConfig` and `Words`. The compiler refuses an option that the panel does not have, and an
+entry of `words` for a text that the panel does not have.
 
 ## Browsers
 

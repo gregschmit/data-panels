@@ -116,8 +116,8 @@
 
       <h2>Other words</h2>
       <p>
-        <code>words</code> changes any word of the panel. <code>{name}</code> marks a value, and an
-        entry can be a function.
+        <code>words</code> changes any text of the panel, by its English text.
+        <code>{name}</code> marks a value, and an entry can be a function.
       </p>
       <data-panel id="words"></data-panel>
       <script type="module" class="shown">
@@ -127,11 +127,11 @@
           listFields: ["login", "name", "status"],
           pagination: { pageSize: 4 },
           words: {
-            new: "Add",
-            newRecord: "Add a {record}",
-            show: "Open",
-            search: "Find a person",
-            countOf: ({ shown, count }) => `${shown} of ${count} people`,
+            New: "Add",
+            "New {record}": "Add a {record}",
+            Show: "Open",
+            Search: "Find a person",
+            "{shown} of {count} total": ({ shown, count }) => `${shown} of ${count} people`,
           },
         }
       </script>

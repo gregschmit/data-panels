@@ -73,6 +73,11 @@ for (const path of EXAMPLES) {
       assert.equal(Object.keys(holders).length, 1, "one panel for each script")
       assert.ok(page.includes(`<data-panel id="${selector.slice(1)}"></data-panel>`), selector)
 
+      // A text that the panel does not have would change nothing, and say nothing.
+      for (const text of Object.keys(config.words ?? {})) {
+        assert.ok(text in de, `${selector}: the panel has no text "${text}"`)
+      }
+
       const panel = await mount(config.src, config)
       assert.ok(panel.querySelector("tbody tr.dp-record, .dp-view dd, form"), selector)
       // No DOM node goes to `assert.equal`: the report of a failure would take a minute.

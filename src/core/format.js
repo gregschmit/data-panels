@@ -122,10 +122,10 @@ export function optionIndex(field, value) {
 export function booleanText(field, value, words) {
   const format = field.format || {}
   if (value === null || value === undefined) {
-    return format.null || phrase(words, "null")
+    return format.null || phrase(words, "Null")
   }
 
-  return value ? format.true || phrase(words, "true") : format.false || phrase(words, "false")
+  return value ? format.true || phrase(words, "True") : format.false || phrase(words, "False")
 }
 
 /**

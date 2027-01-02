@@ -417,7 +417,7 @@ export function parseList(payload, resource, state) {
   }
 
   if (payload === null || typeof payload !== "object") {
-    return { error: phrase(resource.words, "invalidPayload") }
+    return { error: phrase(resource.words, "The response is not a list and not a record.") }
   }
 
   // The record of a singular resource can have a list under the same key as a page has.
