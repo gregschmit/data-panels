@@ -96,6 +96,69 @@ import { phrase } from "./words.js"
  */
 
 /**
+ * What can show in the panel: a text, a number, a template of `html`, a node, or a list of
+ * those.
+ *
+ * @typedef {*} Content
+ */
+
+/**
+ * The options of one field, in `fieldConfig`.
+ *
+ * @typedef {object} FieldConfig
+ * @property {string} [label]  The column heading and the input label.
+ * @property {FieldType} [type]
+ * @property {Option[]} [options]  The permitted values: `[{ value, label }]`.
+ * @property {boolean} [multiple]  The value is a list of options.
+ * @property {*} [format]  `Intl` options for a number, a date or a time. For a boolean: the
+ *   words for true, false and null.
+ * @property {boolean} [readonly]  Not in the forms.
+ * @property {boolean} [writeOnly]  Not in the table and not in the detail view.
+ * @property {boolean} [required]
+ * @property {boolean} [sortable]
+ * @property {*} [default]  The value that the form of a new record starts with.
+ * @property {"value"|"range"} [filter]  `"range"` for a filter with two ends.
+ * @property {string|string[]} [filterParam]  The query parameter of the filter. For a range:
+ *   the parameters of its two ends.
+ * @property {Record<string, *>} [inputOptions]  Extra attributes for the input.
+ * @property {string[]} [displayFields]  For an associated record: the fields that name it.
+ * @property {AssociationConfig|false} [association]  How the field relates to other records.
+ *   False: the field is no association, whatever the API says.
+ * @property {(record: Record<string, *>, context: *) => Content} [render]  For the table and
+ *   the detail view.
+ * @property {(record: Record<string, *>, context: *) => Content} [renderShow]  For the detail
+ *   view only.
+ * @property {(context: *) => Content} [renderInput]  For the form.
+ */
+
+/**
+ * The `association` option of a field (see `Association`).
+ *
+ * @typedef {object} AssociationConfig
+ * @property {"belongsTo"|"hasOne"|"hasMany"|"habtm"} [kind]  Sets the defaults of the other
+ *   options.
+ * @property {boolean} [many]  The field holds a list of records.
+ * @property {string} [src]  The URL of the associated resource.
+ * @property {string|null} [param]  The key that takes the primary keys in a write, such as
+ *   `manager_id`. Null: the form cannot change the association.
+ * @property {string} [pk]  The primary key of the associated records. Default `id`.
+ * @property {boolean} [select]  The form lets the user choose from the records at `src`.
+ * @property {"list"|"search"|"form"} [input]  How the form edits the association.
+ * @property {Config|boolean} [create]  The form lets the user make a new associated record. An
+ *   object is the configuration of the panel of that form.
+ * @property {string} [foreignKey]  The field of the associated records that points back to
+ *   this record.
+ * @property {string} [nestedSrc]  The URL of a nested resource, such as
+ *   `/api/users/{id}/emails`.
+ * @property {Config|boolean} [panel]  A panel in the detail view, with the associated records.
+ *   An object is its configuration. False: no such panel.
+ * @property {Partial<NestedWrite>} [nested]  With a subform: how the records go in a write.
+ * @property {Config} [form]  With a subform: the configuration of the associated resource.
+ * @property {Record<string, *>} [query]  Extra query parameters for the list of the records.
+ * @property {Record<string, *>} [createValues]  Fixed values for each new associated record.
+ */
+
+/**
  * An action beside the builtin ones. The developer adds these, and a schema can list more.
  *
  * @typedef {object} Action
@@ -111,7 +174,9 @@ import { phrase } from "./words.js"
  * @property {boolean} [batch]  A member action that also works on the selected records.
  * @property {boolean} [refresh]  Load the records again after the action. Default: true, but
  *   false for a `GET`.
- * @property {Function} [run]  `({ record, records, panel }) => message`. Replaces the request.
+ * @property {(context: {record: Record<string, *>|null, records: Record<string, *>[],
+ *   panel: HTMLElement}) => *} [run]  Replaces the request. `record` is the one record of the
+ *   action, or null. The action can give a message for the user, or a promise of one.
  */
 
 /**
@@ -120,41 +185,120 @@ import { phrase } from "./words.js"
 export const DEFAULTS = {
   /** URL of the resource. A query string becomes a fixed filter. */
   src: "",
-  /** True for a resource that is one record, such as `/api/account`. Null: decide from the API. */
+  /**
+   * True for a resource that is one record, such as `/api/account`. Null: decide from the API.
+   *
+   * @type {boolean|null}
+   */
   singular: null,
-  /** An OpenAPI document, the URL of one, or false. Default: ask `src` with `OPTIONS`. */
+  /**
+   * An OpenAPI document, the URL of one, or false. Default: ask `src` with `OPTIONS`.
+   *
+   * @type {Record<string, *>|string|false|null|undefined}
+   */
   schema: undefined,
-  /** `panel` for the full panel. `create` for only the form of a new record. */
+  /**
+   * `panel` for the full panel. `create` for only the form of a new record.
+   *
+   * @type {"panel"|"create"}
+   */
   mode: "panel",
+  /**
+   * The primary key. Default: what the API says, else `id`.
+   *
+   * @type {string|null}
+   */
   pkField: null,
-  /** The name of the panel. Default: from the API, else from the last part of `src`. */
+  /**
+   * The name of the panel. Default: from the API, else from the last part of `src`.
+   *
+   * @type {string|null}
+   */
   title: null,
-  /** The name of one record, as in "New User". Default: from the API, else "Record". */
+  /**
+   * The name of one record, as in "New User". Default: from the API, else "Record".
+   *
+   * @type {string|null}
+   */
   recordTitle: null,
-  /** Text, or a template, below the title. Null: what the API says of the resource. False:
-   * nothing. */
+  /**
+   * Text, or a template, below the title. Null: what the API says of the resource. False:
+   * nothing.
+   *
+   * @type {Content}
+   */
   description: null,
-  /** Text, or a template, shown by the Help action. */
+  /**
+   * Text, or a template, shown by the Help action.
+   *
+   * @type {Content}
+   */
   help: null,
-  /** Other words for the panel, by the keys of `WORDS` in `words.js`: `{ new: "Add" }`. */
+  /**
+   * Other words for the panel, by the keys of `WORDS` in `words.js`: `{ new: "Add" }`.
+   *
+   * @type {import("./words.js").Words}
+   */
   words: {},
-  /** The locale of numbers, of dates and of the order of text, such as `de-DE`. Default: that
-   * of the browser. */
+  /**
+   * The locale of numbers, of dates and of the order of text, such as `de-DE`. Default: that
+   * of the browser.
+   *
+   * @type {string|null}
+   */
   locale: null,
-  /** The words of a name that get a form of their own in a label, by the word in lower case:
+  /**
+   * The words of a name that get a form of their own in a label, by the word in lower case:
    * `{ sku: "SKU" }`. They add to `INFLECTIONS` in `format.js`. A word with `null` has no form
-   * of its own. */
+   * of its own.
+   *
+   * @type {Record<string, string|null>}
+   */
   inflections: {},
   /** False: only the words of `inflections` have a form of their own. */
   defaultInflections: true,
 
+  /**
+   * The names of the fields, in order. Default: from the API, else from the first record.
+   *
+   * @type {string[]|null}
+   */
   fields: null,
+  /**
+   * Options by the name of the field.
+   *
+   * @type {Record<string, FieldConfig>}
+   */
   fieldConfig: {},
+  /**
+   * The columns of the table. Default: `fields`.
+   *
+   * @type {string[]|null}
+   */
   listFields: null,
+  /**
+   * The fields of the detail view. Default: `fields`.
+   *
+   * @type {string[]|null}
+   */
   showFields: null,
+  /**
+   * The fields of the form of a new record. Default: those that the API takes.
+   *
+   * @type {FieldList|null}
+   */
   createFields: null,
+  /**
+   * The fields of the form of a record. Default: those that the API takes.
+   *
+   * @type {FieldList|null}
+   */
   updateFields: null,
-  /** Renderers by field type: `{ boolean: (value, context) => content }`. */
+  /**
+   * Renderers by field type: `{ boolean: (value, context) => content }`.
+   *
+   * @type {Record<string, (value: *, context: *) => Content>}
+   */
   renderers: {},
 
   canShow: true,
@@ -164,7 +308,11 @@ export const DEFAULTS = {
   canRefresh: true,
   /** Show an Export button, which gives the list as a CSV file. */
   canExport: false,
-  /** The fields of the CSV file. Null: those of the list. */
+  /**
+   * The fields of the CSV file. Null: those of the list.
+   *
+   * @type {string[]|null}
+   */
   exportFields: null,
   /** A record can refuse an action with a false value in this field, e.g. `can_update?`. */
   actionPermissionField: "can_$action?",
@@ -174,9 +322,13 @@ export const DEFAULTS = {
   memberActions: [],
   /** Show the extra actions that the schema lists. */
   discoverActions: true,
-  /** Ask the user before a delete, and before an action with `confirm`:
+  /**
+   * Ask the user before a delete, and before an action with `confirm`:
    * `(message, { action, records, panel }) => boolean`, or a promise of one. Default: a dialog
-   * of the panel. */
+   * of the panel.
+   *
+   * @type {((message: string, context: {action: string, records: Record<string, *>[], panel: HTMLElement}) => boolean|Promise<boolean>)|null}
+   */
   confirm: null,
   /** Edit one field at a time in the detail view, with a pencil button. */
   inlineEdit: false,
@@ -189,25 +341,50 @@ export const DEFAULTS = {
   /** How to do each write. `path` goes after the URL of the record (of the list, for create). */
   endpoints: {
     create: { method: "POST", path: "" },
-    /** A null method means `PATCH`, or `PUT` when the schema has no `PATCH`. */
+    /**
+     * A null method means `PATCH`, or `PUT` when the schema has no `PATCH`.
+     *
+     * @type {{method: string|null, path: string}}
+     */
     update: { method: null, path: "" },
     delete: { method: "DELETE", path: "" },
-    /** One request to the list, for all the selected records. A null method means what the
+    /**
+     * One request to the list, for all the selected records. A null method means what the
      * schema says, and with no such words one request for each record. `body` is a function
-     * from the keys and the records to what the request sends: by default, the list of the keys. */
+     * from the keys and the records to what the request sends: by default, the list of the keys.
+     *
+     * @type {{method: string|null, path: string,
+     *   body: ((keys: *[], records: Record<string, *>[]) => *)|null}}
+     */
     deleteMany: { method: null, path: "", body: null },
   },
-  /** Fixed values for each new record. A nested panel uses this to point at its parent. */
+  /**
+   * Fixed values for each new record. A nested panel uses this to point at its parent.
+   *
+   * @type {Record<string, *>}
+   */
   createValues: {},
 
-  /** Extra query parameters for the list request. */
+  /**
+   * Extra query parameters for the list request.
+   *
+   * @type {Record<string, *>}
+   */
   query: {},
-  /** Extra request headers: an object, or `({ url, method }) => object`. Only the origin of
-   * `src` gets them. */
+  /**
+   * Extra request headers: an object, or `({ url, method }) => object`. Only the origin of
+   * `src` gets them.
+   *
+   * @type {Record<string, string>|((request: {url: string, method: string}) => Record<string, string>)|null}
+   */
   headers: null,
   /** Send the CSRF token of a Rails or Django page with same-origin writes. */
   csrf: true,
-  /** A replacement for `fetch`. */
+  /**
+   * A replacement for `fetch`.
+   *
+   * @type {typeof fetch|null}
+   */
   fetch: null,
   /** Where an error response keeps the errors by field, when they are not at the top level. */
   errorsKey: "errors",
@@ -216,7 +393,11 @@ export const DEFAULTS = {
 
   /** Load every record once, then sort, search, filter and page in the browser. */
   clientSide: false,
-  /** Null: yes when the schema says that the API can sort, or with `clientSide`. */
+  /**
+   * Null: yes when the schema says that the API can sort, or with `clientSide`.
+   *
+   * @type {boolean|null}
+   */
   sortable: null,
   /**
    * The parameter that takes `name,-age`. Or a function from the sort keys
@@ -226,27 +407,56 @@ export const DEFAULTS = {
    */
   sortParam: "ordering",
   initialSort: "",
-  /** Show a search box. Null: yes when the schema says that the API can search. */
+  /**
+   * Show a search box. Null: yes when the schema says that the API can search.
+   *
+   * @type {boolean|null}
+   */
   searchable: null,
   searchParam: "search",
-  /** The fields that the user can filter by. Null: those that the schema names as parameters. */
+  /**
+   * The fields that the user can filter by. Null: those that the schema names as parameters.
+   *
+   * @type {string[]|null}
+   */
   filterFields: null,
-  /** The filters that show without a choice of the user: a list of fields, or `true` for all. */
+  /**
+   * The filters that show without a choice of the user: a list of fields, or `true` for all.
+   *
+   * @type {string[]|boolean|null}
+   */
   pinnedFilters: null,
-  /** Where the filters show: `top`, or `side` (beside the records, when the panel is wide). */
+  /**
+   * Where the filters show: `top`, or `side` (beside the records, when the panel is wide).
+   *
+   * @type {"top"|"side"}
+   */
   filterPlace: "top",
-  /** A filter that the user added this many times shows from the start, in this browser. The
-   * panel keeps the count in `localStorage`. False: no count. */
+  /**
+   * A filter that the user added this many times shows from the start, in this browser. The
+   * panel keeps the count in `localStorage`. False: no count.
+   *
+   * @type {number|false}
+   */
   frequentFilters: 3,
 
   pagination: {
-    /** The names of the query parameters. With `offset`, the panel sends the place of the
+    /**
+     * The names of the query parameters. With `offset`, the panel sends the place of the
      * first record of the page in place of the number of the page. With `cursor`, it sends
-     * the cursor that the `next` of the page before gave. */
+     * the cursor that the `next` of the page before gave.
+     *
+     * @type {{page: string, pageSize: string, offset: string|null, cursor: string|null}}
+     */
     params: { page: "page", pageSize: "page_size", offset: null, cursor: null },
-    /** Where a page of results keeps its parts. A key can be a path, such as `meta.total`.
+    /**
+     * Where a page of results keeps its parts. A key can be a path, such as `meta.total`.
      * `next` is for the cursor of the next page, and can be a function from the response to
-     * the cursor. */
+     * the cursor.
+     *
+     * @type {{results: string, count: string, page: string, pageSize: string,
+     *   totalPages: string, next: string|((response: *) => *)}}
+     */
     keys: {
       results: "results",
       count: "count",
@@ -255,34 +465,83 @@ export const DEFAULTS = {
       totalPages: "total_pages",
       next: "next",
     },
-    /** One page size, or a list to let the user choose. Null: the server's default. */
+    /**
+     * One page size, or a list to let the user choose. Null: the server's default.
+     *
+     * @type {number|number[]|null}
+     */
     pageSize: null,
     /** How many page links to show on each side of the current page. */
     window: 1,
+    /**
+     * The page that the panel starts at.
+     *
+     * @type {number|null}
+     */
     initialPage: null,
   },
 
-  /** Keep the page, the order, the search and the filters in the address of the page. True,
-   * or a name to tell the panels of one page apart. True uses the `id` of the element. */
+  /**
+   * Keep the page, the order, the search and the filters in the address of the page. True,
+   * or a name to tell the panels of one page apart. True uses the `id` of the element.
+   *
+   * @type {boolean|string}
+   */
   urlState: false,
+  /**
+   * Load the records again after this many seconds, again and again.
+   *
+   * @type {number|null}
+   */
   autoRefreshSeconds: null,
-  /** Load the records again when the server says that they changed: the URL of a WebSocket,
-   * or an object (see `LiveConfig` in `live.js`). The user can pause it. */
+  /**
+   * Load the records again when the server says that they changed: the URL of a WebSocket,
+   * or an object (see `LiveConfig` in `live.js`). The user can pause it.
+   *
+   * @type {string|import("./live.js").LiveConfig|null}
+   */
   live: null,
-  /** Icons in place of words, for a narrow panel: `auto` (by width), true or false. */
+  /**
+   * Icons in place of words, for a narrow panel: `auto` (by width), true or false.
+   *
+   * @type {"auto"|boolean}
+   */
   compact: "auto",
   /** With `compact: "auto"`: the width in pixels below which the panel is compact. */
   compactWidth: 640,
   /** The columns that a narrow panel leaves out: the name of a field, and the width of the
    * panel in pixels below which its column goes, such as `{ created_at: 900 }`. The detail view
-   * still has the field, and the user can show the column again (see `chooseColumns`). */
+   * still has the field, and the user can show the column again (see `chooseColumns`).
+   *
+   * @type {Record<string, number>}
+   */
   hideBelow: {},
   /** The user can hide, show and move the columns of the list. The panel keeps the choice in
    * `localStorage`. */
   chooseColumns: true,
 }
 
-/** Defaults for every panel on the page. Set these before the panels load. */
+/**
+ * Everything that a page can set: the `config` of a panel, and `defaults`. `DEFAULTS` has each
+ * option. A set of named parts, such as `pagination`, takes only the parts that change.
+ *
+ * @typedef {Partial<Omit<typeof DEFAULTS, "pagination"|"endpoints">> & {
+ *   pagination?: Partial<Omit<typeof DEFAULTS["pagination"], "params"|"keys">> & {
+ *     params?: Partial<typeof DEFAULTS["pagination"]["params"]>,
+ *     keys?: Partial<typeof DEFAULTS["pagination"]["keys"]>,
+ *   },
+ *   endpoints?: {
+ *     [Write in keyof typeof DEFAULTS["endpoints"]]?:
+ *       Partial<typeof DEFAULTS["endpoints"][Write]>
+ *   },
+ * }} Config
+ */
+
+/**
+ * Defaults for every panel on the page. Set these before the panels load.
+ *
+ * @type {Config}
+ */
 export const defaults = {}
 
 function isObject(value) {
@@ -319,10 +578,18 @@ function layer(base, over, depth) {
 }
 
 /**
+ * The options of a panel with a value for each: `DEFAULTS`, with what the page gave over them.
+ *
+ * @typedef {Omit<typeof DEFAULTS, "pagination"> & {
+ *   pagination: Omit<typeof DEFAULTS["pagination"], "pageSize"> & {pageSize: number[]},
+ * }} Merged
+ */
+
+/**
  * Lay the given configurations over `DEFAULTS`. Later ones win.
  *
- * @param {...object} configs
- * @returns {typeof DEFAULTS}
+ * @param {...(Config|null|undefined)} configs
+ * @returns {Merged}
  */
 export function mergeConfig(...configs) {
   const merged = { ...DEFAULTS }
@@ -356,7 +623,7 @@ export function mergeConfig(...configs) {
     pageSize: [].concat(merged.pagination.pageSize ?? []).filter(Boolean),
   }
 
-  return merged
+  return /** @type {Merged} */ (merged)
 }
 
 // Guess a field's type from a value, for an API with no schema.
@@ -497,7 +764,8 @@ function mergeActions(configured, discovered) {
 /**
  * The normalized description of a resource: the merged configuration, plus the parts below.
  *
- * @typedef {typeof DEFAULTS & {
+ * @typedef {Omit<Merged, "pkField"|"title"|"recordTitle"|"fields"|"listFields"|"showFields"
+ *   |"createFields"|"updateFields"|"filterFields"|"sortable"|"searchable"|"live"> & {
  *   url: string,
  *   trailingSlash: boolean,
  *   baseQuery: Array<[string, string]>,
@@ -515,13 +783,14 @@ function mergeActions(configured, discovered) {
  *   filterFields: string[],
  *   sortable: boolean,
  *   searchable: boolean,
+ *   live: import("./live.js").Live|null,
  *   can: {show: boolean, create: boolean, update: boolean, delete: boolean, refresh: boolean,
  *     export: boolean},
  * }} Resource
  */
 
 /**
- * @param {typeof DEFAULTS} config  From `mergeConfig`.
+ * @param {Merged} config  From `mergeConfig`.
  * @param {ResourceSchema|null} [schema]
  * @param {object|null} [sample]  A record, to infer the fields when nothing else names them.
  * @returns {Resource}
@@ -900,6 +1169,7 @@ const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|[?#]|$)/
  *
  * @param {Resource} resource
  * @param {string} src  The URL of the other resource.
+ * @returns {Config}
  */
 export function inheritedConfig(resource, src) {
   return {

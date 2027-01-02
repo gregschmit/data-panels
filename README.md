@@ -564,6 +564,24 @@ The properties are `--dp-accent`, `--dp-accent-fg`, `--dp-bg`, `--dp-fg`, `--dp-
 | `dp-cancel` event     | With `mode: "create"`: the user pressed Cancel.                                                                                                                 |
 | `dp-live` event       | With `live`: the connection is `open` or `lost`: `{ state }`.                                                                                                   |
 
+### TypeScript
+
+The package from npm has type declarations, so a page in TypeScript needs nothing more. The tag
+gives the element, and the events have their details:
+
+```ts
+import "data-panels"
+import type { Config } from "data-panels"
+
+const config: Config = { pagination: { pageSize: [10, 25] }, canExport: true }
+const panel = document.querySelector("data-panel")!
+panel.config = config
+panel.addEventListener("dp-load", (event) => console.log(event.detail.records.length))
+```
+
+The types of the options are `Config`, `FieldConfig`, `AssociationConfig`, `Action`,
+`LiveConfig` and `Words`. The compiler refuses an option that the panel does not have.
+
 ## Browsers
 
 The panel needs a browser from 2024 or later: Chrome 123, Safari 17.5 or Firefox 125. The icons of
@@ -587,7 +605,7 @@ npm install       # Only for the tests, the formatter and the type check.
 npm run dev       # The demo page and a mock API, at http://localhost:8080.
 npm test
 npm run format
-npm run types     # Check the JSDoc types of the source with TypeScript.
+npm run types     # Check the types (see below).
 npm run vendor    # Download the pinned Lit bundle again.
 npm run test:rrf  # Live tests against Rails REST Framework. Needs Ruby.
 npm run test:drf  # Live tests against Django REST Framework. Needs uv.
@@ -597,6 +615,13 @@ npm run test:drf  # Live tests against Django REST Framework. Needs uv.
 [happy-dom](https://github.com/capricorn86/happy-dom) against the mock API in `dev/mock-api.js`.
 The fixtures in `test/fixtures/rrf` are real responses of the Rails REST Framework demo app.
 The live tests are in [harness](harness/README.md). [TODO.md](TODO.md) lists what is not done.
+
+The types are JSDoc comments in the source. `npm run types` does three things with them: it
+checks the source, it writes the declaration files of the package to `types/`, and it compiles
+`test/types/use.ts`, a page in TypeScript, against those files. `npm pack` and `npm publish`
+write the declaration files again, so they are not in git. Two declaration files are written by
+hand: `src/global.d.ts` (the tag and the events) and `src/vendor/lit-all.min.d.ts` (the parts
+of Lit that the source uses).
 
 CI runs the formatter check, the type check and the fast tests on each push. From `master`, it then puts the
 demo page on GitHub Pages. That copy of the page has no server, so it runs the mock API in the

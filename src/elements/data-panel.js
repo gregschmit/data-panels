@@ -322,8 +322,23 @@ export class DataPanel extends LitElement {
 
   constructor() {
     super()
+    /**
+     * The URL of the resource.
+     *
+     * @type {string}
+     */
     this.src = ""
+    /**
+     * The resource is one record, not a list.
+     *
+     * @type {boolean}
+     */
     this.singular = false
+    /**
+     * Options (see `DEFAULTS`). As an attribute, this is JSON.
+     *
+     * @type {import("../core/resource.js").Config}
+     */
     this.config = {}
 
     this._uid = `dp${nextId++}`
@@ -437,17 +452,29 @@ export class DataPanel extends LitElement {
     this._stopLongPress = null
   }
 
-  /** The normalized description of the resource, or null before `src` is set. */
+  /**
+   * The normalized description of the resource, or null before `src` is set.
+   *
+   * @returns {Resource|null}
+   */
   get resource() {
     return this._resource
   }
 
-  /** The records on screen. */
+  /**
+   * The records on screen.
+   *
+   * @returns {Record<string, *>[]}
+   */
   get records() {
     return this._records || []
   }
 
-  /** The records that the user selected (see the `selectable` option). */
+  /**
+   * The records that the user selected (see the `selectable` option).
+   *
+   * @returns {Record<string, *>[]}
+   */
   get selected() {
     return this.records.filter((record, i) => this._selected.has(this._keyOf(record, i)))
   }
@@ -776,6 +803,7 @@ export class DataPanel extends LitElement {
    * Load the records again.
    *
    * @param {{quiet?: boolean}} [options]  `quiet` leaves out the spinner.
+   * @returns {Promise<void>}
    */
   async refresh({ quiet = false } = {}, retry = true) {
     const resource = this._resource
@@ -991,7 +1019,12 @@ export class DataPanel extends LitElement {
     const sort = formatSort(this._sort)
     const filters = Object.entries(this._filters)
       .filter(([, raw]) => !isBlank(raw))
-      .map(([name, raw]) => [name, filterToUrl(this._resource.fields[name] ?? {}, raw)])
+      .map(([name, raw]) => {
+        // A filter can wait for a field that the first record will tell of.
+        const field = this._resource.fields[name] ?? /** @type {Field} */ ({})
+
+        return [name, filterToUrl(field, raw)]
+      })
     const firstPage = config.pagination.initialPage || 1
     // A list with cursors has no page that an address can name.
     const search = writeUrlState(location.search, prefix, {
@@ -2117,7 +2150,7 @@ export class DataPanel extends LitElement {
 
   // The filters that the user adds often show from the start, as the pinned ones do.
   _readFrequent() {
-    const limit = this._resource.frequentFilters
+    const limit = Number(this._resource.frequentFilters)
     this._frequentFilters =
       limit > 0
         ? Object.entries(this._filterUses())
@@ -2157,7 +2190,7 @@ export class DataPanel extends LitElement {
   async _addFilter(name) {
     this._addedFilters = [...this._addedFilters.filter((item) => item !== name), name]
     this._filterAdd = { text: "", open: false }
-    if (this._resource.frequentFilters > 0) {
+    if (Number(this._resource.frequentFilters) > 0) {
       this._filterUses((uses) => (uses[name] = Number.isInteger(uses[name]) ? uses[name] + 1 : 1))
     }
     await this.updateComplete
@@ -2175,7 +2208,7 @@ export class DataPanel extends LitElement {
     if (this._frequentFilters.includes(name)) {
       this._frequentFilters = this._frequentFilters.filter((item) => item !== name)
       this._filterUses((uses) => delete uses[name])
-    } else if (added && !valued && this._resource.frequentFilters > 0) {
+    } else if (added && !valued && Number(this._resource.frequentFilters) > 0) {
       // A filter that the user added and gave no value was of no use: that add does not count.
       this._filterUses((uses) => {
         if (uses[name] > 1) {

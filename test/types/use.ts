@@ -1,0 +1,106 @@
+// A page in TypeScript that uses the package. `npm run types` compiles this file against the
+// declarations in `types/`, as the compiler of a user would. Nothing runs it.
+
+import { DataPanel, defaults, format, html, nothing, WORDS } from "data-panels"
+import type { Action, Config, FieldConfig, LiveConfig, Words } from "data-panels"
+import { describeOpenAPI, mergeConfig, phrase } from "data-panels/core"
+import de from "data-panels/words/de"
+
+// The tag gives the element.
+const panel = document.createElement("data-panel")
+const same: DataPanel = panel
+const found: DataPanel | null = document.querySelector("data-panel")
+void [same, found]
+
+panel.src = "/api/users"
+panel.singular = false
+
+const login: FieldConfig = {
+  label: "Login",
+  type: "string",
+  required: true,
+  inputOptions: { maxlength: 20 },
+  render: (record) => html`<b>${record.login}</b>`,
+}
+const archive: Action = { name: "archive", label: "Archive", confirm: "Archive it?", batch: true }
+const live: LiveConfig = {
+  url: "/cable",
+  changed: (data) => (data.id ? { id: data.id } : true),
+}
+
+const config: Config = {
+  schema: false,
+  mode: "panel",
+  fields: ["id", "login", "team", "worth"],
+  listFields: ["login", "team"],
+  createFields: ["login", { Work: ["team"] }],
+  fieldConfig: {
+    login,
+    team: { association: { kind: "belongsTo", src: "/api/teams", input: "search", create: true } },
+    emails: { association: { input: "form", nested: { replace: true }, form: { recordTitle: "Email" } } },
+    manager: { association: false },
+    worth: { type: "virtual", render: (record) => (record.balance > 1000 ? "High" : nothing) },
+  },
+  renderers: { boolean: (value) => (value ? "✓" : "") },
+  memberActions: [archive, { name: "ping", run: ({ record }) => `Hello ${record?.login}` }],
+  endpoints: { update: { method: "PUT" }, deleteMany: { method: "POST", body: (keys) => ({ keys }) } },
+  pagination: { pageSize: [10, 25], params: { offset: "offset" }, keys: { next: (response) => response.next } },
+  headers: ({ url, method }) => ({ "X-From": `${method} ${url}` }),
+  sortParam: (sort) => ({ order: sort.map(({ field, desc }) => (desc ? `-${field}` : field)).join() }),
+  confirm: async (message, { records }) => records.length < 5 && window.confirm(message),
+  filterPlace: "side",
+  compact: "auto",
+  hideBelow: { created_at: 900 },
+  urlState: "users",
+  live,
+  words: { ...de, new: "Neu" },
+  locale: "de-DE",
+}
+panel.config = config
+panel.config = { ...panel.config, live: "/cable", pinnedFilters: true, frequentFilters: false }
+
+// @ts-expect-error  An option that the panel does not have.
+panel.config = { sortParams: "order" }
+// @ts-expect-error  A value that the option does not take.
+panel.config = { mode: "edit" }
+// @ts-expect-error  A part that `pagination` does not have.
+panel.config = { pagination: { size: 10 } }
+
+defaults.headers = { Authorization: "Bearer token" }
+defaults.words = de
+
+// The members of the element.
+const names: string[] = panel.records.map((record) => record.name)
+const keys: unknown[] = panel.selected.map((record) => record.id)
+const title: string | undefined = panel.resource?.title
+const loaded: Promise<void> = panel.refresh()
+void [names, keys, title, loaded]
+// @ts-expect-error  A member of the element that is not for a page.
+void panel._uid
+
+// The events, at the panel and at the page.
+panel.addEventListener("dp-load", (event) => {
+  const count: number = event.detail.records.length
+  const total: number | null | undefined = event.detail.page?.count
+  void [count, total]
+})
+document.addEventListener("dp-change", (event) => {
+  const action: string = event.detail.action
+  const done: number = event.detail.records?.length ?? 1
+  void [action, done, event.detail.record?.id]
+})
+panel.addEventListener("dp-error", (event) => console.error(event.detail.error))
+panel.addEventListener("dp-live", (event) => {
+  const lost: boolean = event.detail.state === "lost"
+  void lost
+})
+
+// The other exports.
+const words: Words = { ...WORDS, ...de }
+const text: string = phrase(words, "deleted", { count: 2 })
+const label: string = format.humanize("user_id")
+const merged = mergeConfig(defaults, config)
+const sizes: number[] = merged.pagination.pageSize
+const described = describeOpenAPI({ openapi: "3.1.0", paths: {} }, "/api/users")
+const kinds: string[] = Object.values(described?.fields ?? {}).map((field) => field.type)
+void [text, label, sizes, kinds]

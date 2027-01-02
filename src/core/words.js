@@ -111,7 +111,7 @@ export const WORDS = {
 /**
  * A table of words. An entry is a text, or a function from the values to the text.
  *
- * @typedef {Record<string, string|((values: Record<string, *>) => string)>} Words
+ * @typedef {Record<string, string|((values: *) => string)>} Words
  */
 
 /**

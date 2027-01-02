@@ -223,3 +223,6 @@ harness/rrf/tmp/
 harness/rrf/.bundle/
 harness/drf/.venv/
 harness/drf/tmp/
+
+# The declaration files: `npm run types` and `npm pack` write them.
+/types/

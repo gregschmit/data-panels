@@ -16,6 +16,8 @@
 - A field has its type when the schema keeps the type one level down: beside a null in `anyOf`
   (Pydantic, FastAPI), or alone in `allOf`. Such a field was text before.
 - A column of an association sorts when its values are keys.
+- Type declarations for a page in TypeScript: the options (`Config`), the element behind the
+  `data-panel` tag, and the details of its events.
 
 ## 0.1.0 - 2027-01-01
 
