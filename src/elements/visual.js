@@ -588,13 +588,20 @@ function address(url) {
 
 const titleOf = (title) => (title ? ` "${squeeze(title).replace(/[\\"]/g, "\\$&")}"` : "")
 
+// The parser cuts a row of a table at each `|` before it reads the cells, also in a code and
+// in an address. With a backslash the character stays in its cell.
+const inCell = (text, cell) => (cell ? text.replace(/\|/g, "\\|") : text)
+
+// The address and the title of a link or an image, in the parentheses.
+const target = (url, title, cell) => inCell(address(url) + titleOf(title), cell)
+
 function codeSpan(text, cell) {
   const runs = text.match(/`+/g) ?? []
   const ticks = "`".repeat(Math.max(0, ...runs.map((run) => run.length)) + 1)
   const edge = text.startsWith("`") || text.endsWith("`")
   const pad = edge || (text.startsWith(" ") && text.endsWith(" ") && text.trim()) ? " " : ""
 
-  return ticks + pad + (cell ? text.replace(/\|/g, "\\|") : text) + pad + ticks
+  return ticks + pad + inCell(text, cell) + pad + ticks
 }
 
 /**
@@ -623,7 +630,7 @@ function writeInline(items, how) {
         break
       case "image": {
         const alt = escapeText(item.alt, { ...inner, next: "]" })
-        out += `![${alt}](${address(item.src)}${titleOf(item.title)})`
+        out += `![${alt}](${target(item.src, item.title, how.cell)})`
         break
       }
       case "link": {
@@ -635,7 +642,7 @@ function writeInline(items, how) {
         }
 
         const text = writeInline(item.children, { ...inner, before: "[", after: "]" })
-        out += `[${text}](${address(item.href)}${titleOf(item.title)})`
+        out += `[${text}](${target(item.href, item.title, how.cell)})`
         break
       }
       default: {
@@ -938,8 +945,29 @@ function writePlaced(model, places, before) {
   return out
 }
 
-// How many times more blocks beside the new blocks are written anew, before all of them are.
-const ROUNDS = 4
+// True when the block before a block, or after it, is not the block that was there in the
+// text before.
+const newBefore = (places, i) => i > 0 && (places[i - 1] === -1 || places[i - 1] !== places[i] - 1)
+const newAfter = (places, i) =>
+  i < places.length - 1 && (places[i + 1] === -1 || places[i + 1] !== places[i] + 1)
+
+/**
+ * Which blocks are written anew with the blocks that changed, from few to many. A block can
+ * change how the block beside it reads: two lists with one mark are one list. So the text
+ * is written with more and more of the blocks beside a change, until it reads as the model:
+ * the block before each change, the block after it, then both.
+ *
+ * @type {Array<(places: number[], i: number) => boolean>}
+ */
+const BESIDE = [
+  () => false,
+  newAfter,
+  newBefore,
+  (places, i) => newAfter(places, i) || newBefore(places, i),
+]
+// How many times more the blocks beside those blocks are written anew too, before all of
+// the blocks are.
+const WIDER = 2
 
 /**
  * The Markdown of a model, when a text was there before. A block that the text before has
@@ -965,20 +993,26 @@ function writeKept(model, previous) {
 
   // The lines with no text before the first block and after the last block stay too.
   const around = (body) => (before.length ? lead + body + before.at(-1).gap : body)
-  let places = placesOf(had, wanted)
-  for (let round = 0; round < ROUNDS && places.some((at) => at !== -1); round++) {
+  const first = placesOf(had, wanted)
+  let places = first
+  let last = ""
+  for (let round = 0; round < BESIDE.length + WIDER; round++) {
+    const beside = BESIDE[round] ?? BESIDE.at(-1)
+    const from = round < BESIDE.length ? first : places
+    places = from.map((at, i) => (at !== -1 && beside(from, i) ? -1 : at))
+    if (places.every((at) => at === -1)) {
+      break
+    }
+    // The same blocks as the last time would read the same.
+    if (String(places) === last) {
+      continue
+    }
+
+    last = String(places)
     const out = around(writePlaced(model, places, before))
     if (reads(markdownBlocks(out).blocks.map((part) => keyOf(part.text)))) {
       return out
     }
-
-    // A block can change how the block beside it reads: two lists with one mark are one
-    // list. So the blocks beside the new blocks are written anew too: first the block
-    // before each, then also the block after it.
-    const after = round > 0
-    places = places.map((at, i) =>
-      places[i + 1] === -1 || (after && places[i - 1] === -1) ? -1 : at,
-    )
   }
 
   return writeAll(model, around)
@@ -1026,8 +1060,16 @@ export function keepsText(format, text) {
     // A block that shows nothing (a heading with no text) has no place in what the user
     // sees, so the mode cannot say where it stays.
     const shows = markdownBlocks(text).blocks.every((part) => keyOf(part.text) !== "[]")
+    if (!shows || !same(model, read(writeBlocks(model, 0)))) {
+      return false
+    }
 
-    return shows && same(model, read(writeBlocks(model, 0)))
+    // The view of the text, with no change, must give the text. If not, the user would
+    // change the text with only a look at it.
+    const view = document.createElement("div")
+    view.append(visualContent(format, text))
+
+    return visualText(format, view, text, holdsCursor(view)) === text
   }
 
   const parsed = new DOMParser().parseFromString(`<!doctype html><body>${text}`, "text/html")
@@ -1046,11 +1088,13 @@ export function keepsText(format, text) {
 export const CURSOR_HOLD = "\ufeff"
 
 /**
- * Whether the editor can put `CURSOR_HOLD` in the view of a text.
+ * Whether the editor can put `CURSOR_HOLD` in a view: the text that the view was made of has
+ * no such character. The text can say the character with a code (`&#65279;`), so the answer
+ * is in what the view shows.
  *
- * @param {string} text  The text that the view was made of.
+ * @param {Element} root  The view, as `visualContent` made it.
  */
-export const holdsCursor = (text) => !text.includes(CURSOR_HOLD)
+export const holdsCursor = (root) => !root.innerHTML.includes(CURSOR_HOLD)
 
 // The box of a task is set and cleared in the view. The text says that the reader cannot
 // change it, and the view keeps that here.
@@ -1146,11 +1190,13 @@ export function visualHtml(root, holds = true) {
   box.append(keptHtml(htmlOf(root, holds)))
 
   // A browser ends a line with a break that shows nothing. A line of its own with only a
-  // break is an empty line, which stays.
+  // break is an empty line, which stays. So does a break after a break: the first of the two
+  // is a line with no text, which the reader sees.
+  const isBreak = (node) => node && isElement(node) && node.localName === "br"
   for (const holder of box.querySelectorAll(HOLDERS)) {
     const last = holder.lastChild
-    const isBreak = last && isElement(last) && /** @type {Element} */ (last).localName === "br"
-    if (isBreak && last.previousSibling && holder.localName !== "pre") {
+    const before = last?.previousSibling
+    if (isBreak(last) && before && !isBreak(before) && holder.localName !== "pre") {
       last.remove()
     }
   }
@@ -1186,9 +1232,9 @@ export function visualHtml(root, holds = true) {
  * @param {string} [previous]  The text that the view was made of: one that `keepsText`
  *   permits. Markdown keeps the blocks of it that the user did not change as they are
  *   written there.
+ * @param {boolean} [holds]  What `holdsCursor` said of the view when it was made.
  */
-export function visualText(format, root, previous = "") {
-  const holds = holdsCursor(previous)
+export function visualText(format, root, previous = "", holds = true) {
   if (format !== "markdown") {
     return visualHtml(root, holds)
   }
@@ -1300,7 +1346,8 @@ function oneSpace(root) {
           walk(child)
         }
         endLine()
-      } else if (tag === "img" || tag === "input") {
+      } else if (tag === "img" || tag === "input" || tag === "code") {
+        // The spaces of a code are its text: Markdown keeps each of them.
         last = null
         fresh = false
       } else {

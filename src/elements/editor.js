@@ -321,7 +321,9 @@ const stateOf = (view) =>
  * view as it was made. The text of a view that is as it was made is the text that it was
  * made of, each character of it.
  *
- * @type {WeakMap<HTMLElement, {source: string, base: string|null}>}
+ * `holds`: what `holdsCursor` said of the view then.
+ *
+ * @type {WeakMap<HTMLElement, {source: string, base: string|null, holds: boolean}>}
  */
 const made = new WeakMap()
 
@@ -391,9 +393,11 @@ function fillView(view) {
   view.replaceChildren(
     edits ? visualContent(format, input.value) : richContent(format, input.value),
   )
+  const holds = holdsCursor(view)
   made.set(view, {
     source: input.value,
-    base: edits && format === "html" ? visualText(format, view, input.value) : null,
+    base: edits && format === "html" ? visualText(format, view, input.value, holds) : null,
+    holds,
   })
   ranges.delete(view)
   view.contentEditable = String(edits)
@@ -632,7 +636,7 @@ function wantsBlock() {
 }
 
 // True when the editor can put the text that holds the cursor in the view.
-const holds = (view) => holdsCursor(made.get(view)?.source ?? "")
+const holds = (view) => made.get(view)?.holds ?? false
 const holdOf = (view) => (holds(view) ? CURSOR_HOLD : "")
 
 /** What each button of the bar does in the visual mode. */
@@ -1022,8 +1026,8 @@ function resetEmpty(view) {
 // Give the text of the view to the text box, which is the input of the form.
 function readView(view) {
   const input = inputOf(view)
-  const { source, base } = made.get(view)
-  const written = visualText(formatOf(view), view, source)
+  const { source, base, holds } = made.get(view)
+  const written = visualText(formatOf(view), view, source, holds)
   // The HTML of a view that is as it was made is the text that the view was made of.
   const text = written === base ? source : written
   if (text === input.value) {
@@ -1168,8 +1172,10 @@ function onViewKey(event) {
   const [before, after] = aroundCursor(block)
   // The end of the last line shows nothing: a cursor after it is at the end of that line.
   const line = !after && before.endsWith("\n") ? before.slice(0, -1) : before
+  // The last line: nothing is after the cursor but the end of that line.
+  const last = after === "" || after === "\n"
   const leaves = document.getSelection().isCollapsed && !event.shiftKey
-  if (leaves && line.endsWith("\n") && !after.trim()) {
+  if (leaves && last && line.endsWith("\n")) {
     leaveCode(block)
   } else {
     command("insertLineBreak")

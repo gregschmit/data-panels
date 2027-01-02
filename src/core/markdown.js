@@ -821,8 +821,8 @@ function readList(lines, start, depth) {
  *
  * @param {string[]} lines
  * @param {number} depth
- * @returns {Array<{kind: "p"|"block", html: string, start: number}>}  `start` is the index of
- *   the first line of the block.
+ * @returns {Array<{kind: "p"|"block", html: string, start: number, open?: boolean}>}  `start`
+ *   is the index of the first line of the block. `open`: a fence with no end.
  */
 function parseBlocks(lines, depth) {
   const nodes = []
@@ -844,10 +844,12 @@ function parseBlocks(lines, depth) {
       for (i++; i < lines.length && !close.test(lines[i]); i++) {
         body.push(lines[i].replace(new RegExp(`^ {0,${indent.length}}`), ""))
       }
+      // A fence with no end takes all the lines that are left, also the ones with no text.
+      const open = i >= lines.length
       i++
       const name = LANGUAGE.test(language) ? ` class="language-${escapeHtml(language)}"` : ""
       const code = body.map((row) => escapeHtml(row) + "\n").join("")
-      nodes.push({ kind: "block", start, html: `<pre><code${name}>${code}</code></pre>` })
+      nodes.push({ kind: "block", start, open, html: `<pre><code${name}>${code}</code></pre>` })
       continue
     }
 
@@ -954,13 +956,17 @@ export function markdownToHtml(text) {
   return renderBlocks(parseBlocks(linesOf(text), 0))
 }
 
-const linesOf = (text) =>
-  String(text)
-    .replace(/\r\n?/g, "\n")
-    .replaceAll("\0", "\uFFFD")
-    .split("\n")
-    // A tab before the text of a line is four spaces.
-    .map((line) => line.replace(/^[ \t]+/, (space) => space.replace(/\t/g, "    ")))
+function linesOf(text) {
+  const lines = String(text).replace(/\r\n?/g, "\n").replaceAll("\0", "\uFFFD").split("\n")
+  // The end of the last line starts no line: a fence with no end would have it for a line of
+  // its code.
+  if (lines.length > 1 && lines.at(-1) === "") {
+    lines.pop()
+  }
+
+  // A tab before the text of a line is four spaces.
+  return lines.map((line) => line.replace(/^[ \t]+/, (space) => space.replace(/\t/g, "    ")))
+}
 
 /**
  * The parts of a Markdown text: each block that is not in another block, with each character
@@ -996,7 +1002,8 @@ export function markdownBlocks(text) {
       end--
     }
 
-    const stop = ends[end - 1]
+    // The lines with no text after a fence with no end are lines of its code.
+    const stop = node.open ? source.length : ends[end - 1]
 
     return {
       text: source.slice(starts[node.start], stop),

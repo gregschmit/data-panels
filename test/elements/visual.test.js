@@ -223,10 +223,24 @@ test("gives the parts of a Markdown text as the text has them", () => {
     "a\rb\r\rc",
     "a\0b\n\n- c\n\n\n",
     "no end",
+    "a\n\n~~~\nx\n\n\n",
   ]) {
     const { lead, blocks } = markdownBlocks(text)
     assert.equal(lead + blocks.map((part) => part.text + part.gap).join(""), text)
   }
+  // A fence with no end has all the text after it: the lines with no text are lines of its
+  // code, and not what is between two blocks.
+  assert.deepEqual(markdownBlocks("a\n\n~~~\nx\n\n\n"), {
+    lead: "",
+    blocks: [
+      { text: "a", gap: "\n\n" },
+      { text: "~~~\nx\n\n\n", gap: "" },
+    ],
+  })
+  assert.deepEqual(markdownBlocks("~~~\nx\n~~~\n\n"), {
+    lead: "",
+    blocks: [{ text: "~~~\nx\n~~~", gap: "\n\n" }],
+  })
   assert.deepEqual(markdownBlocks("\n\ta\r\n\r\nb"), {
     lead: "\n",
     blocks: [
@@ -291,9 +305,10 @@ test("writes all the blocks anew when a kept block would change the next", () =>
 test("keeps each character of a block that the user did not change", () => {
   const edit = (value, to = "edited") => {
     const shown = view("markdown", value)
+    const holds = holdsCursor(shown)
     ;[...shown.querySelectorAll("p, li")].at(-1).textContent = to
 
-    return visualText("markdown", shown, value)
+    return visualText("markdown", shown, value, holds)
   }
 
   // An empty line in a block of code, and the marks of the block.
@@ -308,10 +323,32 @@ test("keeps each character of a block that the user did not change", () => {
   assert.equal(edit("end\n"), "edited\n")
   // The box of a task before a heading.
   assert.equal(edit("- [x] # heading\n- item", "new"), "- [x] # heading\n- new")
-  // A character that the editor itself uses to hold the cursor.
+  // A character that the editor itself uses to hold the cursor, also as a code of the
+  // character. The editor puts none in the view of such a text.
   assert.equal(edit(`a${CURSOR_HOLD}b\n\nend`), `a${CURSOR_HOLD}b\n\nedited`)
-  assert.ok(!holdsCursor(`a${CURSOR_HOLD}b`))
-  assert.ok(holdsCursor("ab"))
+  assert.equal(edit("a&#65279;b\n\nend"), "a&#65279;b\n\nedited")
+  assert.equal(edit("end\n\na&#xFEFF;b", "a\ufeffb!"), "end\n\na\ufeffb!")
+  assert.ok(!holdsCursor(view("markdown", `a${CURSOR_HOLD}b`)))
+  assert.ok(!holdsCursor(view("markdown", "a&#65279;b")))
+  assert.ok(!holdsCursor(view("markdown", `[x](y "a${CURSOR_HOLD}b")`)))
+  assert.ok(!holdsCursor(view("html", "<p>a&#xfeff;b</p>")))
+  assert.ok(holdsCursor(view("markdown", "ab")))
+  // The spaces of a code.
+  assert.equal(edit("` a`\n\n` `\n\n`b `\n\nend"), "` a`\n\n` `\n\n`b `\n\nedited")
+  // A block of code with no end has each line after it, also the lines with no text.
+  assert.equal(edit("end\n\n~~~\nx\n\n\n"), "edited\n\n~~~\nx\n\n\n")
+  for (const fence of [
+    "~~~\nx",
+    "~~~\nx\n",
+    "~~~\nx\n\n",
+    "a\n\n```\nx\n\n\n",
+    "~~~\n",
+    "- ~~~\n  x\n",
+  ]) {
+    const shown = view("markdown", fence)
+    assert.ok(keepsText("markdown", fence), fence)
+    assert.equal(visualText("markdown", shown, fence), fence)
+  }
 })
 
 test("writes anew only the blocks beside a new block that would read as another", () => {
@@ -320,6 +357,19 @@ test("writes anew only the blocks beside a new block that would read as another"
   const shown = view("markdown", value)
   shown.querySelectorAll("li")[1].textContent = "two!"
   assert.equal(visualText("markdown", shown, value), "__keep__\n\n- one\n\n+ two!\n\n__end__")
+
+  // A changed list takes the mark of the list after it. Only that list is written anew,
+  // and not the paragraph before.
+  const lists = "__keep__\n\n+ a\n\n- b\n\n__end__"
+  const beside = view("markdown", lists)
+  beside.querySelector("li").textContent = "a!"
+  assert.equal(visualText("markdown", beside, lists), "__keep__\n\n- a!\n\n+ b\n\n__end__")
+
+  // Two lists with one mark, and the paragraph between them goes away.
+  const apart = "__keep__\n\n- a\n\nbetween\n\n- b\n\n__end__"
+  const together = view("markdown", apart)
+  together.querySelectorAll("p")[1].remove()
+  assert.equal(visualText("markdown", together, apart), "__keep__\n\n- a\n\n+ b\n\n__end__")
 
   // A block of code with no end takes all the text after it. It gets its end.
   const open = "__keep__\n\n```\ncode"
@@ -361,6 +411,19 @@ test("keeps the box of a task with no text, and the cells of each row of a table
     pastedHtml("markdown", table),
     "<table><thead><tr><th>A</th><th></th></tr></thead><tbody><tr><td>B</td><td>C</td></tr></tbody></table>",
   )
+
+  // The parser cuts a row at each `|`, also in the address of a link. With a backslash the
+  // character stays in its cell, and the cells after it stay too.
+  const piped = "a|b\n---|---\n[x](abc)|y"
+  const cells = view("markdown", piped)
+  const link = cells.querySelector("a")
+  link.setAttribute("href", "a|bc")
+  link.setAttribute("title", "t|u")
+  const code = Object.assign(document.createElement("code"), { textContent: "m|n" })
+  link.after(Object.assign(document.createElement("img"), { src: "i|j", alt: "k|l" }), " ", code)
+  const row = visualText("markdown", cells, piped)
+  assert.equal(row, '| a | b |\n| --- | --- |\n| [x](a\\|bc "t\\|u")![k\\|l](i\\|j) `m\\|n` | y |')
+  assert.ok(same(read(row), modelOf(cells)))
 })
 
 test("reads a text with a long run of spaces in the time of its length", () => {
@@ -497,7 +560,15 @@ test("writes the HTML of what the user made", () => {
 
   // A text that has the character that holds the cursor keeps each one.
   const held = `<p>a${CURSOR_HOLD}b</p>`
-  assert.equal(visualText("html", view("html", held), held), held)
+  const heldView = view("html", "<p>a&#65279;b</p>")
+  assert.equal(visualText("html", heldView, held, holdsCursor(heldView)), held)
+
+  // A break after a break is a line with no text, which the reader sees. One break at the
+  // end of a line shows nothing.
+  assert.equal(
+    visualHtml(box("<p>A</p><p>x<br><br></p><p>y<br></p><p><br></p>")),
+    "<p>A</p><p>x<br><br></p><p>y</p><p><br></p>",
+  )
 })
 
 test("reads a list that a browser put in a paragraph", () => {
@@ -1503,13 +1574,22 @@ test("makes a new line for the Enter key on a selection in a block of code", asy
 
   // On an empty line at the end, the key with Shift makes a line, and so does the key on
   // spaces that the user selected there. Only the key alone leaves the block.
-  code.replaceChildren("one\n\n", "  ")
-  document.getSelection().collapse(code.firstChild, 5)
   takeCommands()
+  code.replaceChildren("one\n", document.createElement("br"))
+  document.getSelection().collapse(code, 1)
   assert.ok(!keyOn(shown, "Enter", { shiftKey: true }))
+  code.replaceChildren("one\n\n", "  ")
   document.getSelection().setBaseAndExtent(code.firstChild, 5, code.lastChild, 2)
   assert.ok(!keyOn(shown, "Enter"))
-  assert.deepEqual(commands, ["insertLineBreak", "insertLineBreak"])
+  // An empty line with a line after it is not the end of the block: not with an empty line
+  // after it, and not with spaces.
+  code.replaceChildren("one\n\n\n")
+  document.getSelection().collapse(code.firstChild, 4)
+  assert.ok(!keyOn(shown, "Enter"))
+  code.replaceChildren("one\n", "  ")
+  document.getSelection().collapse(code.firstChild, 4)
+  assert.ok(!keyOn(shown, "Enter"))
+  assert.deepEqual(commands, Array(4).fill("insertLineBreak"))
   assert.equal(shown.querySelectorAll("p").length, 0)
   code.replaceChildren("one two")
 

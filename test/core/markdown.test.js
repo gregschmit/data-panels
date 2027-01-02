@@ -68,6 +68,10 @@ test("makes blocks of code from fences, with the language as a class", () => {
   assert.equal(markdownToHtml("~~~\n# no heading\n~~~"), "<pre><code># no heading\n</code></pre>\n")
   // A fence with no end takes the rest of the text.
   assert.equal(markdownToHtml("```\na\nb"), "<pre><code>a\nb\n</code></pre>\n")
+  // The end of its last line is no line of the code. A line with no text after it is one.
+  assert.equal(markdownToHtml("```\na\n"), "<pre><code>a\n</code></pre>\n")
+  assert.equal(markdownToHtml("```\na\r\n\r\n"), "<pre><code>a\n\n</code></pre>\n")
+  assert.equal(markdownToHtml("```\n"), "<pre><code></code></pre>\n")
   // A longer fence holds a shorter one.
   assert.equal(markdownToHtml("````\n```\n````"), "<pre><code>```\n</code></pre>\n")
   assert.equal(html('```"><script>\nx\n```'), "<pre><code>x</code></pre>")
