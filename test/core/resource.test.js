@@ -539,3 +539,14 @@ test("pages by an offset when the API lists that parameter and no page", () => {
   const own = params(["limit", "offset"], { pagination: { params: { offset: "skip" } } })
   assert.deepEqual(own, { page: "page", pageSize: "page_size", offset: "skip" })
 })
+
+test("keeps the page parameters that a description gave out of the resources of the fields", () => {
+  const schema = { fields: { id: { type: "integer" } }, queryParams: ["limit", "offset"] }
+  const found = buildResource(mergeConfig({ src: "/a" }), schema)
+  assert.equal(found.pagination.params.offset, "offset")
+  assert.equal(inheritedConfig(found, "/b").pagination.params.offset, null)
+
+  // The names of the configuration are for the whole API.
+  const given = mergeConfig({ src: "/a", pagination: { params: { offset: "skip" } } })
+  assert.equal(inheritedConfig(buildResource(given), "/b").pagination.params.offset, "skip")
+})

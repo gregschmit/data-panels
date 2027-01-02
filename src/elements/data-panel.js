@@ -86,6 +86,8 @@ const LIVE_WAIT_MS = 250
 const LIVE_BACK_MS = 4000
 // The most requests for single associated records of one source, to show their names.
 const MAX_LOOKUPS = 50
+// The most associated records of one source to keep the names of.
+const MAX_KNOWN = 1000
 // How long to wait before a second request for a list of options that did not come.
 const RETRY_MS = 5000
 
@@ -323,6 +325,10 @@ export class DataPanel extends LitElement {
     this._setupId = 0
     this._ready = false
     this._resume = false
+    /** What the panel does when it returns to the page: a `load`, or a load for a new `query`. */
+    this._reload = null
+    /** The count of the numbers that the rows got. See `_idOf`. */
+    this._rowCount = 0
     this._requestId = 0
     this._formKey = 0
     this._timer = null
@@ -385,22 +391,52 @@ export class DataPanel extends LitElement {
     }
 
     if (this._resume) {
-      this._resume = false
-      this._setup()
-    } else {
-      this._startTimer()
-      this._startLive()
+      // A change of the source that waits for the next update starts the setup by itself.
+      const setupId = this._setupId
+      const setup = () => {
+        if (this._resume && setupId === this._setupId && this.isConnected) {
+          this._setup()
+        }
+      }
+      this.updateComplete.then(setup, setup)
+      return
+    }
+
+    this._startTimer()
+    this._startLive()
+    // The panel left the page with a load on its way, or with a search that waited for a pause.
+    const reload = this._reload
+    this._reload = null
+    if (reload === "query") {
+      this._listChanged()
+    } else if (reload === "load") {
+      this.refresh()
     }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback()
+    // A panel that is not in the page loads nothing. It loads again when it returns, if a load
+    // was on its way, or a search waited for the user to pause.
+    if (this._ready) {
+      this._reload = this._typingTimer !== null ? "query" : this._loading ? "load" : this._reload
+      this._requestId++
+      if (this._loading) {
+        this._busy = false
+      }
+    }
+    this._endLoad()
     this._stopTimer()
     this._stopLive()
     this._stopTyping()
     this._observer?.disconnect()
     this._observer = null
     this._stopLongPress?.()
+    // The watch of an open menu holds the menu from the window.
+    for (const menu of this.querySelectorAll("[popover]")) {
+      menuWatches.get(menu)?.abort()
+      menuWatches.delete(menu)
+    }
     // No answer can come now, and a later one must not count.
     this._answer(false)
     this._askId++
@@ -440,6 +476,8 @@ export class DataPanel extends LitElement {
   // Read the configuration, ask the API to describe itself, then load the records.
   async _setup() {
     const setupId = ++this._setupId
+    this._resume = false
+    this._reload = null
     this._stopTimer()
     this._stopLive()
     this._stopTyping()
@@ -869,6 +907,29 @@ export class DataPanel extends LitElement {
       return "records" in list ? { ...list, page: null } : list
     }
 
+    // The place of a later page is a count of records. With no size for the pages, only the
+    // first page can show it.
+    const { offset } = resource.pagination.params
+    if (offset && (state.page || 1) > 1 && !(state.seenPageSize ?? state.pageSize)) {
+      const start = { ...state, page: 1 }
+      const result = await this._request(collectionUrl(resource), {
+        query: listQuery(resource, start),
+      })
+      const first = result.ok ? parseList(result.data, resource, start) : { error: result.error }
+      const size = first.page?.hasNext ? first.page.pageSize : null
+      if (stale()) {
+        return first
+      }
+      if (!size) {
+        // With no later page, the first page is the answer.
+        this._wantPage = 1
+        return first
+      }
+
+      state = { ...state, seenPageSize: size }
+      query = listQuery(resource, state)
+    }
+
     const result = await this._request(collectionUrl(resource), { query })
     return result.ok ? parseList(result.data, resource, state) : { error: result.error }
   }
@@ -942,8 +1003,9 @@ export class DataPanel extends LitElement {
         return true
       })
       // An API that gives the same records again does not page in the way that the panel
-      // asks. Records with no key show this only as a page that is the same as the last.
-      const text = JSON.stringify(list.records)
+      // asks. Records with no key show this only as an answer that is the same as the last,
+      // with its count and its links.
+      const text = JSON.stringify(result.data)
       if (number > 1 && (!fresh.length || text === before)) {
         return { records, changed, partial: true }
       }
@@ -996,7 +1058,7 @@ export class DataPanel extends LitElement {
     }
 
     const setupId = this._setupId
-    const stale = () => setupId !== this._setupId
+    const stale = () => setupId !== this._setupId || !this.isConnected
     this._exporting = true
     try {
       // A load in progress can still change the filters (see `_takeHeld`). The file is of the
@@ -1019,11 +1081,14 @@ export class DataPanel extends LitElement {
         this._alert = { type: "error", message: list.error ?? this._t("expectedList") }
         return
       }
+      // With `clientSide`, the warning is of the records that the panel keeps: the next load
+      // takes it away.
+      const load = Boolean(resource.clientSide)
       if (list.changed) {
-        this._alert = { type: "warning", message: this._t("listChanged") }
+        this._alert = { type: "warning", message: this._t("listChanged"), load }
       } else if (list.partial) {
         const message = this._t("tooMany", { count: list.records.length })
-        this._alert = { type: "warning", message }
+        this._alert = { type: "warning", message, load }
       }
 
       // The mark at the start tells a spreadsheet that the text is UTF-8.
@@ -1047,7 +1112,8 @@ export class DataPanel extends LitElement {
         this._alert = { type: "error", message: error?.message || String(error) }
       }
     } finally {
-      if (!stale()) {
+      // A new setup can have an export of its own by now.
+      if (setupId === this._setupId) {
         this._exporting = false
       }
     }
@@ -1122,6 +1188,13 @@ export class DataPanel extends LitElement {
     if ([...this._selected].some((key) => !kept.has(key))) {
       this._selected = new Set([...this._selected].filter((key) => kept.has(key)))
     }
+    // A list that changes for days must not keep a number for each record that it had.
+    const shown = new Set(records.map((record, i) => this._keyOf(record, i)))
+    for (const key of [...this._rowIds.keys()]) {
+      if (!shown.has(key)) {
+        this._rowIds.delete(key)
+      }
+    }
   }
 
   _startTimer() {
@@ -1133,11 +1206,15 @@ export class DataPanel extends LitElement {
     }
 
     // Wait for each refresh to end before the next wait starts, so that they cannot pile up.
+    const setupId = this._setupId
     this._timer = setTimeout(async () => {
       if (!this._paused && !document.hidden) {
         await this.refresh({ quiet: true })
       }
-      this._startTimer()
+      // A new setup starts a timer of its own, when it has its records.
+      if (setupId === this._setupId) {
+        this._startTimer()
+      }
     }, seconds * 1000)
   }
 
@@ -2018,8 +2095,7 @@ export class DataPanel extends LitElement {
       }
       done++
       this._emit("dp-change", { action: "delete", record })
-      // The page can give the panel another source when it hears of the change.
-      if (setupId !== this._setupId) {
+      if (await this._left(setupId)) {
         return
       }
     }
@@ -2035,6 +2111,28 @@ export class DataPanel extends LitElement {
     }
     await this.refresh()
     await this._keepFocus(inside)
+  }
+
+  /**
+   * After a write of a row of writes: did the panel leave the page, or get another source? The
+   * page can do both when it hears of the write. A change of the source counts only at the next
+   * update of the element, so this waits for it.
+   *
+   * @param {number} setupId
+   */
+  async _left(setupId) {
+    await this.updateComplete
+    if (setupId === this._setupId && this.isConnected) {
+      return false
+    }
+    // The rest of the writes does not go. A panel that is still this one is free again, and
+    // loads its records when it returns.
+    if (setupId === this._setupId) {
+      this._busy = false
+      this._reload ??= "load"
+    }
+
+    return true
   }
 
   /**
@@ -2079,13 +2177,19 @@ export class DataPanel extends LitElement {
       try {
         message = await action.run({ record, records: records || [], panel: this })
       } catch (error) {
-        this._busy = false
-        this._alert = { type: "error", message: error.message }
+        if (setupId === this._setupId) {
+          this._busy = false
+          this._alert = { type: "error", message: error?.message || String(error) }
+        }
         return
       }
     } else {
       const targets = records || [null]
       for (const [i, target] of targets.entries()) {
+        // The code of the page ran between two records, in the `fetch` or `headers` option.
+        if (i && (await this._left(setupId))) {
+          return
+        }
         const url = this._recordUrl(target, action.path ?? action.name)
         const result = await this._request(url, { method })
         if (setupId !== this._setupId) {
@@ -2168,6 +2272,7 @@ export class DataPanel extends LitElement {
       for (const record of list.records) {
         entry.known.set(String(record[pk]), record)
       }
+      this._trimKnown(entry)
       this.requestUpdate()
       this._keepPickerFocus()
       this._keepFilterFocus()
@@ -2188,6 +2293,18 @@ export class DataPanel extends LitElement {
     await this.updateComplete
     if (!active.isConnected) {
       this._filterNode(filter.dataset.filter)?.focus()
+    }
+  }
+
+  // A page that stays open for days must not keep every record that a search found. The oldest
+  // go first, and the panel can ask for one of them again.
+  _trimKnown(entry) {
+    for (const key of entry.known.keys()) {
+      if (entry.known.size <= MAX_KNOWN) {
+        break
+      }
+      entry.known.delete(key)
+      entry.asked.delete(key)
     }
   }
 
@@ -2265,6 +2382,7 @@ export class DataPanel extends LitElement {
         return
       }
       entry.known.set(String(result.data[pk] ?? id), result.data)
+      this._trimKnown(entry)
       this.requestUpdate()
     })
   }
@@ -2928,7 +3046,8 @@ export class DataPanel extends LitElement {
       return `${this._uid}-panel`
     }
     if (!this._rowIds.has(key)) {
-      this._rowIds.set(key, this._rowIds.size + 1)
+      // A number is not used again: the row of another record can still have it in the page.
+      this._rowIds.set(key, ++this._rowCount)
     }
 
     return `${this._uid}-row${this._rowIds.get(key)}`

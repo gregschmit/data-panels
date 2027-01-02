@@ -1,0 +1,211 @@
+// What the panel does when it leaves the page, returns to it, or gets another source while work
+// is on its way.
+
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import {
+  button,
+  cells,
+  change,
+  click,
+  footer,
+  header,
+  hold,
+  mock,
+  mount,
+  place,
+  rows,
+  sent,
+  settle,
+  text,
+  tick,
+  wait,
+} from "../support/panel.js"
+
+const paths = (method) =>
+  mock.calls.filter((call) => call.method === method).map((call) => call.path)
+
+test("stops the deletion of a selection when the page gives the panel another source", async () => {
+  const panel = await mount("/api/users", { selectable: true })
+  for (const i of [0, 1, 2]) {
+    await change(panel, rows(panel)[i].querySelector("td.dp-select input"), true)
+  }
+  panel.addEventListener("dp-change", () => (panel.src = "/api/teams"), { once: true })
+
+  await click(panel, panel.querySelector(".dp-batch"), "Delete")
+  assert.deepEqual(paths("DELETE"), ["/api/users/1"])
+  assert.equal(text(panel.querySelector(".dp-title")), "Teams")
+})
+
+test("stops the deletion of a selection when the panel leaves the page", async () => {
+  const panel = await mount("/api/users", { selectable: true })
+  for (const i of [0, 1, 2]) {
+    await change(panel, rows(panel)[i].querySelector("td.dp-select input"), true)
+  }
+  panel.addEventListener("dp-change", () => panel.remove(), { once: true })
+
+  button(panel.querySelector(".dp-batch"), "Delete").click()
+  await settle(panel)
+  assert.deepEqual(paths("DELETE"), ["/api/users/1"])
+  const gets = paths("GET").length
+
+  // The panel has the list as it is now when it returns.
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(paths("GET").length, gets + 1)
+  assert.equal(cells(rows(panel)[0])[1], "2")
+  assert.equal(header(panel).querySelector(".dp-spinner"), null)
+})
+
+test("stops an action on a selection when the panel leaves the page", async () => {
+  const panel = await mount("/api/users", {
+    selectable: true,
+    memberActions: [{ name: "promote", batch: true }],
+    // The code of the page runs for each request.
+    headers: ({ url }) => {
+      if (url.endsWith("/2/promote")) {
+        panel.remove()
+      }
+      return {}
+    },
+  })
+  for (const i of [1, 2, 3]) {
+    await change(panel, rows(panel)[i].querySelector("td.dp-select input"), true)
+  }
+
+  button(panel.querySelector(".dp-batch"), "Promote").click()
+  await settle(panel)
+  assert.deepEqual(paths("POST"), ["/api/users/2/promote"])
+})
+
+test("loads nothing while it is out of the page, and loads again when it returns", async () => {
+  const config = { schema: false, clientSide: true, fields: ["id"] }
+  const panel = await mount("/api/drf/users/", config)
+  assert.equal(rows(panel).length > 0, true)
+
+  mock.calls.length = 0
+  const release = hold((call) => call.path === "/api/drf/users/")
+  panel.refresh()
+  await tick(panel)
+  panel.remove()
+  release()
+  await settle(panel)
+  assert.deepEqual(paths("GET"), ["/api/drf/users/"], "no more pages for a panel that left")
+  assert.equal(panel._loading, false)
+
+  let loads = 0
+  panel.addEventListener("dp-load", () => loads++)
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(paths("GET").length, 7, "every page, from the first")
+  assert.equal(loads, 1)
+})
+
+test("ends the load and the export of a panel that leaves the page at its first load", async () => {
+  const release = hold((call) => call.method === "GET")
+  const panel = place("/api/users", { schema: false, canExport: true })
+  await tick(panel)
+  const exported = panel._export()
+  await tick(panel)
+  panel.remove()
+  release()
+  await exported
+  await settle(panel)
+
+  assert.equal(panel._loading, false)
+  assert.equal(panel._loadWaiters.length, 0)
+
+  // The setup starts again when the panel returns.
+  document.body.append(panel)
+  await settle(panel)
+  assert.equal(rows(panel).length, 10)
+  assert.equal(button(header(panel), "Export").disabled, false)
+})
+
+test("sends a search that waited for a pause when the panel moves in the page", async () => {
+  const panel = await mount("/api/users")
+  const search = header(panel).querySelector(".dp-search")
+  search.value = "bob"
+  search.dispatchEvent(new Event("input", { bubbles: true }))
+  await tick(panel)
+
+  const other = document.createElement("div")
+  document.body.append(other)
+  other.append(panel)
+  await settle(panel)
+  assert.equal(sent(), "GET /api/users?search=bob")
+  assert.ok(rows(panel).every((row) => cells(row)[1].startsWith("bob")))
+})
+
+test("says nothing of an action that fails after the panel got another source", async () => {
+  let fail
+  const panel = await mount("/api/users", {
+    collectionActions: [{ name: "sync", run: () => new Promise((_, reject) => (fail = reject)) }],
+  })
+  button(header(panel), "Sync").click()
+  await tick(panel)
+
+  const release = hold((call) => call.method === "OPTIONS")
+  panel.src = "/api/teams"
+  await tick(panel)
+  fail(new Error("Too late"))
+  await tick(panel)
+  assert.equal(panel.querySelector(".dp-alert-error"), null)
+  assert.ok(header(panel).querySelector(".dp-spinner"), "the new source still loads")
+
+  release()
+  await settle(panel)
+  assert.equal(panel.querySelector(".dp-alert-error"), null)
+  assert.equal(rows(panel).length, 4)
+})
+
+test("leaves the refresh at an interval to the setup of the new source", async () => {
+  const panel = await mount("/api/users", { autoRefreshSeconds: 0.03 })
+  const users = hold((call) => call.method === "GET" && call.path === "/api/users")
+  await wait(60)
+  await tick(panel)
+
+  const schema = hold((call) => call.method === "OPTIONS")
+  panel.src = "/api/teams"
+  await tick(panel)
+  users()
+  await wait(100)
+  await tick(panel)
+  assert.deepEqual(
+    mock.calls.filter((call) => call.path.startsWith("/api/teams")).map((call) => call.method),
+    ["OPTIONS"],
+    "no records before the description",
+  )
+
+  schema()
+  await settle(panel)
+  assert.equal(rows(panel).length, 4)
+  panel.remove()
+})
+
+test("starts one setup when a panel returns with a new source", async () => {
+  const panel = await mount("/api/users")
+  panel.remove()
+  panel.src = "/api/emails"
+  await panel.updateComplete
+  panel.src = "/api/teams"
+  document.body.append(panel)
+  await settle(panel)
+
+  assert.deepEqual(paths("OPTIONS").slice(1), ["/api/teams"])
+  assert.equal(text(panel.querySelector(".dp-title")), "Teams")
+})
+
+test("keeps a number only for the rows that it shows", async () => {
+  const panel = await mount("/api/users", { pagination: { pageSize: 5 } })
+  for (const page of ["2", "3"]) {
+    await click(panel, footer(panel), page)
+  }
+
+  assert.equal(panel._rowIds.size, 5)
+  await click(panel, footer(panel), "1")
+  await click(panel, rows(panel)[0], "Show")
+  const ids = [...panel.querySelectorAll("[id]")].map((element) => element.id)
+  assert.equal(new Set(ids).size, ids.length, "each id once")
+})

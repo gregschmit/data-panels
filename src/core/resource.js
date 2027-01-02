@@ -463,6 +463,7 @@ function mergeActions(configured, discovered) {
  *   recordTitle: string,
  *   description: *,
  *   inflections: Record<string, string|null>,
+ *   givenPageParams: {page: string, pageSize: string, offset: string|null},
  *   fields: Record<string, Field>,
  *   listFields: string[],
  *   showFields: string[],
@@ -635,6 +636,9 @@ export function buildResource(config, schema = null, sample = null) {
     locale: validLocale(config.locale),
     inflections,
     pagination: { ...config.pagination, params: pageParams(config.pagination.params, schema) },
+    // The names of the configuration, for the resources of the fields: each of them has a
+    // description of its own.
+    givenPageParams: config.pagination.params,
     live: normalizeLive(config.live),
     fields,
     listFields: lists.listFields || listable,
@@ -856,7 +860,10 @@ export function inheritedConfig(resource, src) {
     actionPermissionField: resource.actionPermissionField,
     sortParam: resource.sortParam,
     searchParam: resource.searchParam,
-    pagination: { params: resource.pagination.params, keys: resource.pagination.keys },
+    pagination: {
+      params: resource.givenPageParams ?? resource.pagination.params,
+      keys: resource.pagination.keys,
+    },
     compact: resource.compact,
     compactWidth: resource.compactWidth,
   }

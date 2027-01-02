@@ -1026,3 +1026,73 @@ test("ends a load that fails inside the panel", async () => {
   assert.equal(text(panel.querySelector(".dp-alert-error span")), "Broken")
   assert.equal(header(panel).querySelector(".dp-spinner"), null)
 })
+
+test("pages by an offset with the size that the API gave, not the one that it was asked for", async () => {
+  // The API gives 50 records at most.
+  const panel = await mount("/api/drf/users/", {
+    schema: false,
+    fields: ["id"],
+    pagination: { params: { offset: "offset", pageSize: "limit" }, pageSize: 100 },
+  })
+  assert.equal(rows(panel).length, 50)
+
+  await click(panel, footer(panel), "2")
+  assert.equal(sent(), "GET /api/drf/users/?offset=50&limit=100")
+  assert.deepEqual([rows(panel).length, cells(rows(panel)[0])[0]], [7, "51"])
+})
+
+test("finds the size of the pages before it asks for a later page by an offset", async () => {
+  const config = {
+    schema: false,
+    fields: ["id"],
+    pagination: { params: { offset: "offset" }, initialPage: 3 },
+  }
+  const panel = await mount("/api/drf/users/", config)
+
+  assert.deepEqual(
+    mock.calls.map((call) => call.path),
+    ["/api/drf/users/", "/api/drf/users/?offset=20"],
+  )
+  assert.equal(cells(rows(panel)[0])[0], "21")
+  assert.equal(text(panel.querySelector("[aria-current=page]")), "3")
+
+  // A list with one page has no third page.
+  panel.remove()
+  const short = await mount("/api/drf/teams/", { ...config, fields: ["id", "name"] })
+  assert.equal(rows(short).length, 4)
+  assert.equal(mock.calls.length, 1)
+})
+
+test("takes every page of records with no key, when only their links tell the pages apart", async (t) => {
+  const files = downloads(t)
+  const { api } = paged({
+    1: { count: 3, next: "?page=2", results: [{ name: "a" }] },
+    2: { count: 3, next: "?page=3", results: [{ name: "a" }] },
+    3: { count: 3, next: null, results: [{ name: "b" }] },
+  })
+  const config = { schema: false, canExport: true, fields: ["name"], fetch: api }
+  const panel = await mount("/things", config)
+  await click(panel, header(panel), "Export")
+
+  assert.deepEqual(await exported(files[0]), ["a", "a", "b"])
+  assert.equal(panel.querySelector(".dp-alert-warning"), null)
+})
+
+test("takes the warning of an export of kept records away with the next load", async (t) => {
+  downloads(t)
+  let stuck = true
+  const { api } = paged((page) =>
+    stuck
+      ? { next: "more", results: [{ id: 1 }] }
+      : { count: 2, next: null, results: [{ id: 1 }, { id: 2 }] },
+  )
+  const config = { schema: false, clientSide: true, canExport: true, fetch: api }
+  const panel = await mount("/things", config)
+  await click(panel, header(panel), "Export")
+  assert.ok(panel.querySelector(".dp-alert-warning"))
+
+  stuck = false
+  await click(panel, header(panel), "Refresh")
+  assert.equal(panel.querySelector(".dp-alert-warning"), null)
+  assert.equal(rows(panel).length, 2)
+})

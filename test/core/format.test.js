@@ -128,6 +128,14 @@ test("writes the words that it knows in their own form", () => {
   assert.equal(humanize("apiURLValue"), "API URL Value")
   assert.equal(humanize("XMLHttpRequest"), "XML HTTP Request")
   assert.equal(humanize("userIDsList"), "User IDs List")
+  assert.equal(humanize("APIKey"), "API Key")
+  // A name with capitals of its own stays as it is.
+  assert.equal(humanize("OAuth2Token"), "OAuth2 Token")
+  assert.equal(humanize("oauth2_client_id"), "OAuth2 Client ID")
+  assert.equal(humanize("IPsec"), "IPsec")
+  assert.equal(humanize("sha256_sum"), "SHA256 Sum")
+  assert.equal(humanize("github_url"), "GitHub URL")
+  assert.equal(humanize("line_2"), "Line 2")
   // A name that every object has is a word like any other.
   assert.equal(humanize("constructor"), "Constructor")
   assert.equal(humanize("to_string"), "To String")

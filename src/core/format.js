@@ -150,6 +150,7 @@ export const INFLECTIONS = {
   ips: "IPs",
   ipv4: "IPv4",
   ipv6: "IPv6",
+  ipsec: "IPsec",
   mac: "MAC",
   dns: "DNS",
   dhcp: "DHCP",
@@ -173,7 +174,19 @@ export const INFLECTIONS = {
   sso: "SSO",
   saml: "SAML",
   oauth: "OAuth",
+  openapi: "OpenAPI",
+  graphql: "GraphQL",
+  github: "GitHub",
+  gitlab: "GitLab",
+  ios: "iOS",
   jwt: "JWT",
+  totp: "TOTP",
+  hmac: "HMAC",
+  rsa: "RSA",
+  aes: "AES",
+  sha: "SHA",
+  md5: "MD5",
+  utf: "UTF",
   mfa: "MFA",
   otp: "OTP",
   "2fa": "2FA",
@@ -219,22 +232,33 @@ export const INFLECTIONS = {
  * @param {Record<string, string>} [inflections]  The words with a form of their own.
  */
 export function humanize(name, inflections = INFLECTIONS) {
-  // A name such as `constructor` is also a part of every object.
-  const known = (word) =>
-    Object.hasOwn(inflections, word.toLowerCase()) &&
-    typeof inflections[word.toLowerCase()] === "string"
+  // The form of a word that the table knows, also with a number after it: `oauth2`.
+  const formOf = (word) => {
+    const [, stem, digits] = /^(.*?)(\d*)$/.exec(word.toLowerCase())
+    for (const [key, rest] of [
+      [stem + digits, ""],
+      [stem, digits],
+    ]) {
+      // A name such as `constructor` is also a part of every object.
+      if (key && Object.hasOwn(inflections, key) && typeof inflections[key] === "string") {
+        return inflections[key] + rest
+      }
+    }
+
+    return null
+  }
   // A capital starts a word: `lastReviewedOn`. A word that the table knows stays whole (`2FA`,
   // `OAuth`), and so does a row of capitals, up to the start of the next word: `apiURLValue`.
   const split = (part) =>
-    known(part)
+    formOf(part)
       ? [part]
       : part
           .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
           .split(" ")
           .flatMap((word) =>
-            known(word)
+            formOf(word)
               ? [word]
-              : word.replace(/([A-Z])([A-Z](?:[a-z]{2}|[a-rt-z]))/g, "$1 $2").split(" "),
+              : word.replace(/([A-Z]{2})([A-Z](?:[a-z]{2}|[a-rt-z]))/g, "$1 $2").split(" "),
           )
 
   const words = String(name)
@@ -245,11 +269,7 @@ export function humanize(name, inflections = INFLECTIONS) {
     return String(name)
   }
 
-  return words
-    .map((word) =>
-      known(word) ? inflections[word.toLowerCase()] : word[0].toUpperCase() + word.slice(1),
-    )
-    .join(" ")
+  return words.map((word) => formOf(word) ?? word[0].toUpperCase() + word.slice(1)).join(" ")
 }
 
 /**

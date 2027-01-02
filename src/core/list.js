@@ -214,8 +214,9 @@ export function listQuery(resource, state) {
       ? Object.entries(resource.sortParam(state.sort) || {})
       : [[resource.sortParam, formatSort(state.sort)]]
 
-  // An API that pages by an offset gets the place of the first record of the page.
-  const size = state.pageSize ?? state.seenPageSize
+  // An API that pages by an offset gets the place of the first record of the page. The API
+  // can give smaller pages than the panel asks for, so the size that it used counts first.
+  const size = state.seenPageSize ?? state.pageSize
   const offset = state.offset ?? (size ? ((state.page || 1) - 1) * size : 0)
   const place = params.offset ? [params.offset, offset || null] : [params.page, state.page]
 
