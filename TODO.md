@@ -30,12 +30,17 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Features
 
+- [ ] The demo: a page with two panels of one API that is slow (3 seconds for each request).
+      An Advanced button in the bar at the top opens a dialog that sets the lag of the API.
 - [ ] Nested panels from the table. A column of a has-many association lists the records up to
       a limit, as a link. A click on the link opens a panel of those records below the row: it
       asks the API of the association, with a filter for the record of the row.
 - [ ] A registry of configurations: the page gives the configuration of each resource of the
       API once, by its address. Every panel of that resource uses it, and so does a nested panel,
       so a resource looks the same wherever it shows.
+- [ ] Words as gettext has them: the source has the English text, in a helper (`_("No
+records.")`), and only the other languages have a table, by the English text. Today the
+      source has a name for each text (`noRecords`), and the English text is in a table too.
 - [ ] The bundle of Lit writes a warning in the console of each page ("Lit has been loaded from
       a bundle"). The package uses the bundle on purpose, so it must not show.
 - [ ] Have native speakers check the tables of words in `src/words`. Programs wrote them, and

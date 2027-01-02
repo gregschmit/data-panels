@@ -59,7 +59,7 @@ test("shows the files of a record as links", async () => {
       ["Title", true],
       ["File", false],
       ["Pages", false],
-      ["Actions", false],
+      ["Actions Columns", false],
     ],
   )
 

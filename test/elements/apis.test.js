@@ -41,7 +41,7 @@ test("reads what Django REST Framework says about itself", async () => {
   assert.equal(rows(panel).length, 10)
   assert.equal(count(panel), "10 of 57 total")
   assert.equal(cells(rows(panel)[1])[6], "Online", "a choice shows its name")
-  assert.equal(panel.querySelector("thead button"), null, "it does not say that it can sort")
+  assert.ok(!panel.querySelector("thead button.dp-sort"), "it does not say that it can sort")
 
   await click(panel, footer(panel), "6")
   assert.equal(sent(), "GET /api/drf/users/?page=6")
@@ -84,7 +84,7 @@ test("works with Django REST Framework from the configuration only", async () =>
     "Login",
     "Age",
     "Status",
-    "Actions",
+    "Actions Columns",
   ])
   assert.equal(panel.resource.fields.age.type, "integer", "the first record gives the types")
   assert.equal(cells(rows(panel)[1])[3], "On")
@@ -165,7 +165,11 @@ test("takes a schema from the configuration, or from a URL", async () => {
 
   assert.deepEqual(methods(), ["GET"])
   assert.equal(text(panel.querySelector(".dp-title")), "People")
-  assert.deepEqual([...panel.querySelectorAll("th")].map(text), ["Number", "Sign-in", "Actions"])
+  assert.deepEqual([...panel.querySelectorAll("th")].map(text), [
+    "Number",
+    "Sign-in",
+    "Actions Columns",
+  ])
   // The document has no path for a write.
   assert.equal(button(panel, "New"), undefined)
   assert.equal(button(panel, "Edit"), undefined)

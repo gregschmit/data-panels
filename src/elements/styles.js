@@ -642,6 +642,11 @@ const CSS = `
     text-align: end;
     white-space: nowrap;
   }
+  /* The heading of that column has the Columns button. */
+  data-panel th.dp-actions-head {
+    padding-block: 0;
+    text-align: end;
+  }
   data-panel .dp-select {
     width: 1%;
   }
@@ -1151,10 +1156,24 @@ const CSS = `
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* A narrow table has no room for a column that stays in sight. */
-    :scope td.dp-row-actions,
-    :scope thead th:last-child {
+    /* A narrow table has no room for a column that stays in sight. Only the Columns button of
+       its heading stays: the heading lets the headings below it show, and takes no click of
+       theirs. */
+    :scope td.dp-row-actions {
       position: static;
+    }
+    :scope thead tr {
+      background-color: var(--_dp-surface);
+    }
+    :scope th.dp-actions-head {
+      background-color: transparent;
+      pointer-events: none;
+    }
+    :scope th.dp-actions-head > .dp-btn {
+      pointer-events: auto;
+    }
+    :scope th.dp-actions-head > .dp-btn:not([aria-pressed="true"]) {
+      background-color: var(--_dp-surface);
     }
     :scope .dp-view dl {
       grid-template-columns: 1fr;

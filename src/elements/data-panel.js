@@ -1959,8 +1959,14 @@ export class DataPanel extends LitElement {
   }
 
   _focusAction(key, action) {
-    const scope = key === PANEL ? find(this, ":scope > .dp-header") : this._rowOf(key)
-    const button = find(scope, `[data-action="${action}"]`)
+    const selector = `[data-action="${action}"]`
+    // The buttons of the panel are in its header. The Columns button is in the head of the
+    // table.
+    const button =
+      key === PANEL
+        ? find(this, `:scope > .dp-header ${selector}`) ||
+          find(this, `:scope > .dp-body > .dp-table-wrapper > table > thead ${selector}`)
+        : find(this._rowOf(key), selector)
     ;(button || find(this, ":scope > .dp-header button"))?.focus()
   }
 
@@ -4230,17 +4236,6 @@ export class DataPanel extends LitElement {
               : nothing
           }
           ${
-            loaded && resource.chooseColumns && resource.listFields.length > 1 && !this._isSingular
-              ? this._button({
-                  label: this._t("columns"),
-                  icon: "columns",
-                  action: "columns",
-                  pressed: this._view?.kind === "columns",
-                  onClick: () => this._toggleView(PANEL, "columns"),
-                })
-              : nothing
-          }
-          ${
             resource.help
               ? this._button({
                   label: this._t("help"),
@@ -5075,7 +5070,21 @@ export class DataPanel extends LitElement {
                     : nothing
                 }
                 ${columns.map((field) => this._renderColumnHeader(field))}
-                <th><span class="dp-sr">${this._t("actions")}</span></th>
+                <th class="dp-actions-head">
+                  <span class="dp-sr">${this._t("actions")}</span>
+                  ${
+                    resource.chooseColumns && resource.listFields.length > 1
+                      ? this._button({
+                          label: this._t("columns"),
+                          icon: "columns",
+                          iconOnly: true,
+                          action: "columns",
+                          pressed: this._view?.kind === "columns",
+                          onClick: () => this._toggleView(PANEL, "columns"),
+                        })
+                      : nothing
+                  }
+                </th>
               </tr>
             </thead>
             <tbody>

@@ -47,7 +47,7 @@ test("sorts and pages on the server", async () => {
 
 test("has no sort buttons when the API cannot sort", async () => {
   const panel = await mount("/api/plain/users?limit=3", { schema: false })
-  assert.equal(panel.querySelector("thead button"), null)
+  assert.ok(!panel.querySelector("thead button.dp-sort"))
   assert.equal(panel.querySelector(".dp-search"), null)
 
   const forced = await mount("/api/plain/users?limit=3", { schema: false, sortable: true })
@@ -367,14 +367,49 @@ test("sorts by the heading of the click first, before the sort of the page", asy
 })
 
 const headings = (panel) => [...panel.querySelectorAll("thead th")].map(text).slice(0, -1)
+// The Columns button is in the heading of the last column of the table.
+const tableHead = (panel) => panel.querySelector(":scope > .dp-body > .dp-table-wrapper thead")
 const columnItems = (panel) => [...panel.querySelectorAll(".dp-columns li")]
 const columnItem = (panel, label) =>
   columnItems(panel).find((item) => text(item.querySelector("label")) === label)
 
+test("has the Columns button in the heading of the last column, as an icon", async () => {
+  const panel = await mount("/api/users", { fields: ["id", "login", "name"] })
+  const last = tableHead(panel).querySelector("th:last-child")
+  const columns = button(last, "Columns")
+  assert.ok(columns.classList.contains("dp-icon-only"))
+  assert.equal(columns.title, "Columns")
+  assert.equal(columns.getAttribute("aria-pressed"), "false")
+  assert.ok(!button(header(panel), "Columns"), "not with the buttons of the panel")
+
+  // The button opens the list of the columns, and the focus comes back to it.
+  await click(panel, last, "Columns")
+  assert.equal(button(last, "Columns").getAttribute("aria-pressed"), "true")
+  // A click of a user gives the focus to the button first.
+  button(panel.querySelector(".dp-columns"), "Close").focus()
+  await click(panel, panel.querySelector(".dp-columns"), "Close")
+  assert.ok(panel.querySelector(".dp-columns") === null)
+  assert.ok(document.activeElement === button(last, "Columns"))
+})
+
+test("keeps the last column for the Columns button when a row has no action", async () => {
+  const bare = { canShow: false, canUpdate: false, canDelete: false, discoverActions: false }
+  const panel = await mount("/api/users", { ...bare, fields: ["id", "login", "name"] })
+  assert.deepEqual(
+    [...rows(panel)[0].querySelectorAll("td.dp-row-actions button")].map((item) => text(item)),
+    [],
+  )
+  assert.ok(button(tableHead(panel).querySelector("th:last-child"), "Columns"))
+  // A table with one column has nothing to choose.
+  const one = await mount("/api/users", { ...bare, fields: ["login"] })
+  assert.ok(!button(tableHead(one), "Columns"))
+  assert.equal(tableHead(one).querySelectorAll("th").length, 2)
+})
+
 test("lets the user hide, show and move the columns, and keeps the choice", async () => {
   const config = { fields: ["id", "login", "name", "age"] }
   const panel = await mount("/api/users", config)
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   assert.deepEqual(
     columnItems(panel).map((item) => text(item.querySelector("label"))),
     ["ID", "Login", "Name", "Age"],
@@ -409,9 +444,9 @@ test("lets the user hide, show and move the columns, and keeps the choice", asyn
   assert.deepEqual(headings(again), ["Age", "ID", "Login"])
   const fixed = await mount("/api/users", { ...config, chooseColumns: false })
   assert.deepEqual(headings(fixed), ["ID", "Login", "Name", "Age"])
-  assert.ok(!button(header(fixed), "Columns"))
+  assert.ok(!button(tableHead(fixed), "Columns"))
 
-  await click(again, header(again), "Columns")
+  await click(again, tableHead(again), "Columns")
   await click(again, again.querySelector(".dp-columns"), "Reset")
   assert.deepEqual(headings(again), ["ID", "Login", "Name", "Age"])
   assert.equal(localStorage.getItem("data-panels:columns:/api/users"), null)
@@ -420,7 +455,7 @@ test("lets the user hide, show and move the columns, and keeps the choice", asyn
 
 test("moves a column when the user drags the handle of its row", async () => {
   const panel = await mount("/api/users", { fields: ["id", "login", "name", "age"] })
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   // The emulator has no layout: each row is 30 pixels tall, in the order of the document.
   for (const item of columnItems(panel)) {
     item.getBoundingClientRect = () => {
@@ -488,7 +523,7 @@ test("keeps one column at least, and leaves out what the store has of other fiel
   const panel = await mount("/api/users", { fields: ["id", "login"] })
   assert.deepEqual(headings(panel), ["Login"])
 
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   assert.equal(columnItem(panel, "Login").querySelector("input").disabled, true)
   assert.equal(columnItem(panel, "ID").querySelector("input").disabled, false)
 
@@ -1611,7 +1646,7 @@ test("leaves out the columns that the page names when the panel is too narrow fo
   assert.deepEqual(headings(panel), ["ID", "Login"])
 
   // The user asks for a column that the width took away, and it stays at every width.
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   const box = (label) => columnItem(panel, label).querySelector("input")
   assert.deepEqual([box("Name").checked, box("Age").checked], [false, false])
   await change(panel, box("Age"), true)
@@ -1646,7 +1681,7 @@ test("starts from the columns on screen when the width would leave none", async 
   assert.deepEqual(headings(panel), ["ID", "Login"])
 
   // The user hides one of the two: the other stays, and is the last.
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   const box = (label) => columnItem(panel, label).querySelector("input")
   assert.deepEqual([box("ID").checked, box("Login").checked], [true, true])
   await change(panel, box("ID"), false)
@@ -1669,7 +1704,7 @@ test("gives the focus to a box that is on after Reset, and names a button by tex
   })
   assert.equal(headings(panel).length, 1)
 
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   const items = columnItems(panel)
   // The name of a button is the text of the label that the user sees.
   const up = items[1].querySelector("[data-action=up]")
@@ -1733,7 +1768,7 @@ test("takes the last width when two resizes come before the next frame", async (
 
 test("does not fail when the Columns view closes right after Reset", async () => {
   const panel = await mount("/api/users", { fields: ["id", "login"] })
-  await click(panel, header(panel), "Columns")
+  await click(panel, tableHead(panel), "Columns")
   const view = panel.querySelector(".dp-columns")
   await change(panel, columnItem(panel, "Login").querySelector("input"), false)
 
