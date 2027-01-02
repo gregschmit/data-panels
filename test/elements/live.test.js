@@ -113,6 +113,26 @@ test("shows a lost connection on the status button, and connects at once with a 
   assert.ok(status(panel).classList.contains("dp-status-up"))
 })
 
+test("connects again at once when the server answers after it was away", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+
+  // The server goes away: the connection closes, and a request gets no answer.
+  mock.gate = () => Promise.reject(new TypeError("Failed to fetch"))
+  newest().onclose()
+  await panel.refresh({ quiet: true })
+  mock.gate = null
+  await settle(panel)
+  assert.ok(status(panel).classList.contains("dp-status-down"))
+  const sockets = FakeSocket.all.length
+
+  // The panel would wait longer and longer before it connects again.
+  await panel.refresh({ quiet: true })
+  await settle(panel)
+  assert.ok(status(panel).classList.contains("dp-status-lost"), "the API answers")
+  assert.equal(FakeSocket.all.length, sockets + 1)
+})
+
 test("lets the user pause the live updates", async () => {
   const panel = await mount("/api/users", { live: "/cable" })
   await open(panel)
@@ -127,6 +147,19 @@ test("lets the user pause the live updates", async () => {
   // The change that came during the pause shows when the updates go on.
   status(panel).click()
   await pause()
+  await settle(panel)
+  assert.equal(loads(), before + 1)
+})
+
+test("loads the records when the live updates go on, also with no change missed", async () => {
+  const panel = await mount("/api/users", { live: "/cable" })
+  await open(panel)
+
+  status(panel).click()
+  await settle(panel)
+  const before = loads()
+  // No change came, but the panel cannot know what it missed with a connection that was lost.
+  status(panel).click()
   await settle(panel)
   assert.equal(loads(), before + 1)
 })

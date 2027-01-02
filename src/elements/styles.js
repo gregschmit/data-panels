@@ -36,6 +36,10 @@ const CSS = `
     --_dp-warning-fg: var(--dp-warning-fg, light-dark(#664d03, #ffda6a));
     --_dp-error-bg: var(--dp-error-bg, light-dark(#f8d7da, #2c0b0e));
     --_dp-error-fg: var(--dp-error-fg, light-dark(#58151c, #ea868f));
+    /* The colors of a message are for words on its background. An icon with thin lines needs
+       a color that is easy to tell from black. */
+    --_dp-status-up: var(--dp-status-up, light-dark(#157347, #5dd879));
+    --_dp-status-lost: var(--dp-status-lost, light-dark(#8a6500, #ffda6a));
 
     display: block;
     box-sizing: border-box;
@@ -258,20 +262,48 @@ const CSS = `
   }
   data-panel .dp-toolbar {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: 0.1em;
-    margin-inline-start: auto;
   }
   /* With no title and no description, the search box is at the start of the header, and the
      buttons stay at its end. The sign of a load in progress is beside the box. */
-  data-panel .dp-untitled > .dp-toolbar {
-    flex: 1 1 auto;
-    margin-inline-start: 0;
-  }
   data-panel .dp-untitled .dp-busy {
     margin-inline-end: auto;
+  }
+  /* What the panel says of its server has the room that is free before the controls, and no
+     more: the words come and go, and no control must move with them. So the words give the
+     element no width, which a size container does. */
+  data-panel .dp-status-text {
+    container: dp-status / inline-size;
+    flex: 1 1 0;
+    order: -1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: end;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  data-panel .dp-status-words:not(:empty)::after {
+    content: "";
+    display: inline-block;
+    width: 0.6em;
+  }
+  /* A few letters of the words tell nothing. With so little room, only a screen reader has
+     the words, and the status button shows the state. */
+  @container dp-status (max-width: 9em) {
+    data-panel .dp-status-words {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  data-panel .dp-untitled .dp-status-text {
+    order: 0;
   }
   /* The buttons are a group of their own only in a narrow panel (see below). */
   data-panel .dp-buttons {
@@ -884,11 +916,15 @@ const CSS = `
     text-align: end;
     white-space: nowrap;
   }
-  /* The heading of that column has the Columns button. */
+  /* The heading of that column has the Columns button, and the buttons for the refresh. */
   data-panel th.dp-actions-head {
     padding-block: 0;
     text-align: end;
     white-space: nowrap;
+  }
+  data-panel .dp-head-buttons {
+    display: inline-flex;
+    vertical-align: middle;
   }
   data-panel .dp-select {
     width: 1%;
@@ -1623,19 +1659,15 @@ const CSS = `
   data-panel .dp-confirm-actions .dp-button {
     margin-inline: 0;
   }
-  /* With no words, the element must take no room between the buttons. */
-  data-panel .dp-status-text:empty {
-    position: absolute;
-  }
   data-panel .dp-status-text[data-state="down"] {
     color: var(--_dp-danger);
   }
   /* The status button: its icon and its color tell the state of the server. */
   data-panel .dp-btn.dp-status-up {
-    color: var(--_dp-success-fg);
+    color: var(--_dp-status-up);
   }
   data-panel .dp-btn.dp-status-lost {
-    color: var(--_dp-warning-fg);
+    color: var(--_dp-status-lost);
   }
   data-panel .dp-btn.dp-status-down {
     color: var(--_dp-danger);
@@ -1720,6 +1752,11 @@ const CSS = `
       gap: 0.1em;
       margin-inline-start: auto;
     }
+    /* The heading, the search box and the buttons are in one list here. */
+    :scope .dp-status-text {
+      align-self: center;
+      order: 0;
+    }
     :scope .dp-search {
       flex: 1 1 100%;
       width: 100%;
@@ -1750,11 +1787,10 @@ const CSS = `
       background-color: transparent;
       pointer-events: none;
     }
-    :scope th.dp-actions-head > .dp-btn {
-      pointer-events: auto;
-    }
-    :scope th.dp-actions-head > .dp-btn:not([aria-pressed="true"]) {
+    /* One piece with no gap: a heading below must not show between two buttons. */
+    :scope .dp-head-buttons {
       background-color: var(--_dp-surface);
+      pointer-events: auto;
     }
     :scope .dp-footer {
       justify-content: center;
