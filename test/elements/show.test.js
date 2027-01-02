@@ -6,6 +6,7 @@ import {
   change,
   click,
   createMockApi,
+  fetch,
   fill,
   hold,
   mock,
@@ -352,7 +353,14 @@ test("edits the record in the dialog, and shows its values again", async () => {
 
   fill(form, "name", "Robert")
   form.querySelector("[name=name]").focus()
-  await submit(panel, form)
+  // The answer of the write has the record: the dialog shows it before the list comes.
+  const release = hold((call) => call.method === "GET")
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel, 10)
+  const early = valueOf(dialog(panel), "Name")
+  release()
+  await settle(panel)
+  assert.equal(early, "Robert")
   assert.deepEqual(writes(), ["PATCH /api/users/2"])
   assert.ok(dialog(panel).open, "the dialog stays")
   none(dialog(panel).querySelector("form"))
@@ -380,6 +388,35 @@ test("edits the record in the dialog, and shows its values again", async () => {
   dialog(panel).close()
   await settle(panel)
   none(dialog(panel))
+  mock.api = null
+})
+
+test("waits for the list when the answer of a save is not the record", async () => {
+  mock.api = createMockApi()
+  // An API that answers a write with a part of the record, and no key.
+  const partial = async (url, init) => {
+    const response = await fetch(url, init)
+    if (init.method !== "PATCH") {
+      return response
+    }
+
+    const body = JSON.stringify({ name: "Not the record" })
+    return { ok: true, status: 200, statusText: "OK", text: async () => body }
+  }
+  const panel = await mount("/api/users", { showModal: true, fetch: partial })
+  await click(panel, rows(panel)[1], "Show")
+  await click(panel, dialog(panel), "Edit")
+
+  const form = dialog(panel).querySelector("form")
+  fill(form, "name", "Robert")
+  const release = hold((call) => call.method === "GET")
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+  await tick(panel, 10)
+  const early = valueOf(dialog(panel), "Name")
+  release()
+  await settle(panel)
+  assert.equal(early, "Bob Jones")
+  assert.equal(valueOf(dialog(panel), "Name"), "Robert")
   mock.api = null
 })
 

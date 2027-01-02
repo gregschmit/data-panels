@@ -3432,6 +3432,10 @@ export class DataPanel extends LitElement {
       this._formKey++
       this._dropPickers(key)
     } else if (open) {
+      // The show dialog has the values of its record again, before the list comes.
+      if (this._opened === key) {
+        this._takeWritten(key, null, result.data)
+      }
       await this._closeView(key)
     }
     this._emit("dp-change", { action: record ? "update" : "create", record: result.data })
@@ -3683,12 +3687,13 @@ export class DataPanel extends LitElement {
    * again after the list does.
    *
    * @param {*} key  The key of the row, or `PANEL`.
-   * @param {Field} field
+   * @param {Field|null} field  The one field of the write, or null for the write of a form.
    * @param {*} data  The answer of the write.
    */
   _takeWritten(key, field, data) {
     const pk = /** @type {Resource} */ (this._resource).pkField
-    if (!isObject(data) || !(field.name in data)) {
+    // The answer is the record when it has the field, or the key of a record.
+    if (!isObject(data) || !(field ? field.name in data : !isBlank(data[pk]))) {
       return
     }
 
