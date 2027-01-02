@@ -66,9 +66,11 @@ The description of the API is optional. The panel reads these:
   actions), its pages, and its validation errors.
 - [Django REST Framework](https://www.django-rest-framework.org): the metadata from `OPTIONS`
   (labels, types, choices), its pages and its validation errors. The metadata does not say how
-  to sort, search or filter, so set `sortable`, `searchable` and `filterFields`. Or give the
-  panel the OpenAPI document of [drf-spectacular](https://drf-spectacular.readthedocs.io), which
-  says all of that: `schema: "/api/schema/?format=json"`. Keep the trailing slash in `src`.
+  to sort, search or filter, so set `sortable`, `searchable` and `filterFields`. It also does not
+  say which fields are associations, or if a choice can be blank. Or give the panel the OpenAPI
+  document of [drf-spectacular](https://drf-spectacular.readthedocs.io), which says more of
+  that (see [Associations](#associations)): `schema: "/api/schema/?format=json"`. Keep the
+  trailing slash in `src`.
 - Any OpenAPI 3 document, as an object or a URL in `schema`.
 - No description at all (`schema: false`, or an API that does not answer `OPTIONS`). The panel
   takes the fields and their types from the first record, and the rest from the configuration.
@@ -322,7 +324,15 @@ answer has `records`, and some of them have `errors`, the panel says that those 
 ### Associations
 
 A field can hold another record, or a list of them. Rails REST Framework describes its
-associations, so the panel knows them. For another API, describe them in `fieldConfig`:
+associations, so the panel knows them.
+
+An OpenAPI document of a whole API, such as that of drf-spectacular, says only that a key is a
+number. There the name of the field tells the panel which resource of the document the key
+belongs to: `user` or `user_id` is a record of `/users`, and `teams` or `team_ids` is a list of
+records of `/teams`. The key must be a whole number or a UUID. Set `association: false` for a
+field that only looks like a key.
+
+For another API, or another name, describe the associations in `fieldConfig`:
 
 ```js
 panel.config = {
@@ -355,7 +365,9 @@ panel.config = {
 The form edits an association in one of three ways:
 
 - `input: "list"` gives a dropdown for one record, and checkboxes for many. When the list has more
-  than one page, a search box goes with it. This is the default for one record.
+  than one page, a search box goes with it. This is the default for one record. The user also
+  chooses records by default when the API takes the association by its keys and as nested
+  records too.
 - `input: "search"` gives a search box. The chosen records show as tags. This is the default for
   many records.
 - `input: "form"` gives a **subform**: a form for each associated record, in the form of the

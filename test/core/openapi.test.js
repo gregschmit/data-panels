@@ -499,3 +499,78 @@ test("takes what the document says of the resource", () => {
   assert.equal(describeOpenAPI(whole, "/orders").description, "The orders.")
   assert.equal(describeOpenAPI({ ...whole, tags: [] }, "/users").description, null)
 })
+
+test("finds the resource of a field that holds keys, by the name of the field", () => {
+  const record = (properties) => ({
+    get: {
+      responses: {
+        200: { content: { "application/json": { schema: { type: "object", properties } } } },
+      },
+    },
+  })
+  const key = { type: "integer" }
+  const keys = { type: "array", items: key }
+  const uuid = { type: "string", format: "uuid" }
+  const list = { get: { responses: {} } }
+  const doc = {
+    openapi: "3.0.3",
+    info: { title: "Shop" },
+    paths: {
+      "/api/users/": list,
+      "/api/users/{id}/": record({
+        id: key,
+        age: key,
+        team: { ...key, nullable: true },
+        teams: keys,
+        category_id: uuid,
+        userGroupIds: keys,
+        emails: key,
+        status: key,
+        role: { type: "integer", enum: [1, 2] },
+        tags: { type: "array", items: { type: "string" } },
+        address: key,
+      }),
+      "/api/teams/": list,
+      "/api/teams/{slug}/": record({ slug: { type: "string" }, name: { type: "string" } }),
+      "/api/categories/": list,
+      "/api/categories/{pk}/": record({ id: uuid }),
+      "/api/user-groups/": list,
+      "/api/user-groups/{id}/": record({ id: key }),
+      "/api/emails/": list,
+      "/api/emails/{id}/": record({ id: key, user: key }),
+      // A list with no path for one record is no resource.
+      "/api/statuses/": list,
+      // Two lists have this name.
+      "/api/addresses/": list,
+      "/api/addresses/{id}/": record({ id: key }),
+      "/api/old/addresses/": list,
+      "/api/old/addresses/{id}/": record({ id: key }),
+      // A list inside a record.
+      "/api/users/{id}/tags/": list,
+      "/api/users/{id}/tags/{tag}/": record({ id: key }),
+    },
+  }
+
+  const { fields } = describeOpenAPI(doc, "https://shop.test/v2/api/users/?age=3")
+  const found = Object.entries(fields)
+    .filter(([, field]) => field.association)
+    .map(([name, { association }]) => [name, association.src, association.many, association.pk])
+  assert.deepEqual(found, [
+    ["team", "https://shop.test/v2/api/teams/", false, "slug"],
+    ["teams", "https://shop.test/v2/api/teams/", true, "slug"],
+    ["category_id", "https://shop.test/v2/api/categories/", false, "id"],
+    ["userGroupIds", "https://shop.test/v2/api/user-groups/", true, "id"],
+  ])
+  assert.deepEqual(fields.teams.association, {
+    many: true,
+    param: "teams",
+    pk: "slug",
+    nested: null,
+    fields: null,
+    src: "https://shop.test/v2/api/teams/",
+  })
+
+  const emails = describeOpenAPI(doc, "/api/emails")
+  assert.equal(emails.fields.user.association.src, "/api/users/")
+  assert.equal(emails.fields.id.association, undefined, "the key of the record itself")
+})

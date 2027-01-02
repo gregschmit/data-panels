@@ -11,7 +11,7 @@ import { phrase } from "./words.js"
 
 /**
  * How a field relates its record to other records. The developer writes this in
- * `fieldConfig.<name>.association`. A schema can supply `many`, `param` and `pk`.
+ * `fieldConfig.<name>.association`. A schema can supply `many`, `param`, `pk` and `src`.
  *
  * @typedef {object} Association
  * @property {"belongsTo"|"hasOne"|"hasMany"|"habtm"|null} kind  Sets the defaults below.
@@ -406,7 +406,7 @@ function buildAssociation(name, type, found, given, sample) {
     }
   }
 
-  const src = given.src ?? null
+  const src = given.src ?? found?.src ?? null
   const foreignKey = given.foreignKey ?? null
   const nestedSrc = given.nestedSrc ?? null
   const ownsRecords = kind === "hasOne" || kind === "hasMany"

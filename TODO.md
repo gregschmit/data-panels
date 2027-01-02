@@ -38,18 +38,11 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 ## Frameworks
 
-- [ ] Rails REST Framework: decide the default for an association that the API takes by its
-      keys and as nested attributes too. Today the user chooses records, and the page must ask
-      for `input: "form"`. An association with no keys gets a subform by itself, when the API
-      names its fields.
 - [ ] Rails REST Framework: show the error of a nested record on that record. The API names the
       field (`emails.email`) but not the record, unless the model sets `index_errors`.
-- [ ] Rails REST Framework: the application must load Active Storage, or the API fails to start.
-      Report it upstream.
-- [ ] Django REST Framework: the `OPTIONS` metadata does not say which fields are associations,
-      or whether a choice can be blank or null. The page must say it, or use drf-spectacular.
-- [ ] Read the associations of a drf-spectacular document (a field that is a key of another
-      resource).
+- [ ] Rails REST Framework: the application must load Active Storage, or each request fails
+      (reported as gregschmit/rails-rest-framework#41). Take the `require` out of
+      `harness/rrf/app.rb` when a release of the gem has the fix.
 
 ## Quality
 

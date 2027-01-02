@@ -41,6 +41,7 @@ import { humanize, INFLECTIONS } from "./format.js"
  * @property {{param: string, destroyKey: string|null}|null} nested  Set when a write of the
  *   record can also make, change and remove the associated records (Rails nested attributes).
  * @property {string[]|null} fields  The fields that the API gives for an associated record.
+ * @property {string|null} [src]  The URL of the associated resource, when the document has it.
  */
 
 /**
@@ -321,6 +322,82 @@ function schemaField(doc, name, rawProperty, required) {
   return field
 }
 
+// The path of one record of the list at `base`, such as `/users/{id}`.
+function memberPattern(base) {
+  return new RegExp(`^${escapeRegExp(base)}/\\{([^/}]+)\\}/?$`)
+}
+
+// A name with no case and no separators: `user_groups`, `user-groups` and `userGroups` are one.
+const plain = (name) => name.replace(/[-_]/g, "").toLowerCase()
+
+/**
+ * The resources of the document: each list that has a path for one record, by the last part of
+ * its path. A list inside a record, such as `/users/{id}/emails`, is not one of them.
+ *
+ * @returns {Map<string, {key: string, pk: string}|null>}  Null for a name that two lists have.
+ */
+function resourcesOf(doc) {
+  const keys = Object.keys(doc.paths)
+  const found = new Map()
+  for (const key of keys) {
+    const base = key.replace(/\/+$/, "")
+    const name = plain(base.split("/").at(-1))
+    const memberKey = base.includes("{")
+      ? null
+      : keys.find((other) => memberPattern(base).test(other))
+    if (!name || !memberKey) {
+      continue
+    }
+
+    const param = memberKey.match(memberPattern(base))[1]
+    const record = recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get))
+    const pk = param in (record?.properties || {}) ? param : "id"
+    found.set(name, found.has(name) ? null : { key, pk })
+  }
+
+  return found
+}
+
+// A key of a record: a whole number, or a UUID.
+function isKey(property) {
+  const types = [].concat(property?.type ?? [])
+
+  return types.includes("integer") || (types.includes("string") && property.format === "uuid")
+}
+
+/**
+ * The resource whose records a field holds by their keys. A document such as that of
+ * drf-spectacular says only that the field is a number, so the name of the field decides:
+ * `user` or `user_id` is a record of `/users`, and `teams` or `team_ids` is a list of records of
+ * `/teams`.
+ *
+ * @param {object} doc
+ * @param {string} name  The name of the field.
+ * @param {object} property  The schema of the field.
+ * @param {ReturnType<typeof resourcesOf>} resources
+ * @returns {{key: string, pk: string, many: boolean}|null}
+ */
+function keyTarget(doc, name, property, resources) {
+  const many = [].concat(property?.type ?? []).includes("array")
+  if (!isKey(many ? deref(doc, property.items) : property)) {
+    return null
+  }
+
+  const stem = name.replace(many ? /(_ids|Ids)$/ : /(_id|Id)$/, "")
+  const lists = [
+    `${stem}s`,
+    `${stem}es`,
+    ...(stem.endsWith("y") ? [`${stem.slice(0, -1)}ies`] : []),
+  ]
+  // A list of keys has the name of the list. One number with that name can be a count.
+  if (many && stem === name) {
+    lists.unshift(name)
+  }
+  const target = lists.map((list) => resources.get(plain(list))).find(Boolean)
+
+  return target ? { ...target, many } : null
+}
+
 // Find the collection path of the resource: the longest tail of the URL's path that the document
 // has. A document for one resource uses `/`.
 function collectionPath(paths, src) {
@@ -357,10 +434,9 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   }
 
   const collection = deref(doc, doc.paths[found.key]) || {}
-  const memberPattern = new RegExp(`^${escapeRegExp(found.base)}/\\{([^/}]+)\\}/?$`)
-  const memberKey = Object.keys(doc.paths).find((key) => memberPattern.test(key))
+  const memberKey = Object.keys(doc.paths).find((key) => memberPattern(found.base).test(key))
   const member = memberKey ? deref(doc, doc.paths[memberKey]) || {} : null
-  const memberParam = memberKey ? memberKey.match(memberPattern)[1] : null
+  const memberParam = memberKey ? memberKey.match(memberPattern(found.base))[1] : null
 
   // A singular resource does everything on one path.
   const record = member || collection
@@ -406,6 +482,30 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   let pkField = doc["x-rrf-primary_key"] || null
   if (!pkField && memberParam && memberParam in fields) {
     pkField = memberParam
+  }
+
+  // A document of a whole API has the other resources too, so a key can name its resource.
+  // The URL of that resource is beside the URL of this one.
+  const here = src.replace(/[?#].*$/, "").replace(/\/+$/, "")
+  const resources = here.endsWith(found.base) ? resourcesOf(doc) : new Map()
+  for (const [name, property] of Object.entries(read?.properties || {})) {
+    const field = fields[name]
+    if (name === pkField || field.association || field.options) {
+      continue
+    }
+
+    const target = keyTarget(doc, name, deref(doc, property), resources)
+    if (target) {
+      field.association = {
+        many: target.many,
+        // A write takes the keys under the name of the field.
+        param: name,
+        pk: target.pk,
+        nested: null,
+        fields: null,
+        src: here.slice(0, here.length - found.base.length) + target.key,
+      }
+    }
   }
 
   // The title of a document for one resource names that resource. A document for a whole API

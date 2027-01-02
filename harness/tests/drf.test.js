@@ -73,7 +73,8 @@ test("builds a panel from the metadata that `OPTIONS` gives", async () => {
 test("builds a panel from the document of drf-spectacular", async () => {
   const panel = await mount("/api/users/", { schema: SCHEMA })
 
-  assert.deepEqual(requests(), [`GET ${SCHEMA}`, "GET /api/users/"])
+  // The teams are keys, so their names come from the list of the teams.
+  assert.deepEqual(requests(), [`GET ${SCHEMA}`, "GET /api/users/", "GET /api/teams/"])
   assert.equal(text(panel.querySelector(".dp-title")), "Users")
   assert.equal(count(panel), "10 of 57 Total")
   assert.equal(value(panel, 1, "Status"), "Online", "the label of the choice")
@@ -145,7 +146,7 @@ test("pages by an offset when the document of the API lists one", async () => {
     offset: "offset",
     cursor: null,
   })
-  assert.equal(sent(), "GET /api/offset-users/?limit=10")
+  assert.equal(requests()[1], "GET /api/offset-users/?limit=10")
   assert.equal(count(panel), "10 of 57 Total")
 
   await click(panel, panel, "2")
@@ -337,6 +338,32 @@ test("chooses associated records that the API gives as primary keys", async () =
 
   const saved = await api(`/api/users/${user.id}/`)
   assert.deepEqual([saved.manager, saved.teams], [3, [2, 4]])
+})
+
+test("finds the resource of a key by the name of its field in the document of drf-spectacular", async () => {
+  // The document says only that `teams` is a list of numbers, and `/api/teams/` is in it too.
+  const { user, panel } = await userPanel("live-keys", { schema: SCHEMA }, { teams: [2] })
+  assert.equal(panel.resource.fields.teams.association.src, "/api/teams/")
+  assert.equal(value(panel, 0, "Teams"), "Sales")
+  // No resource has the name of this field, so it stays a number.
+  assert.equal(panel.resource.fields.manager.association, null)
+
+  await click(panel, rows(panel)[0], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const teams = form.querySelector("[data-dp-set=teams]")
+  teams.querySelector(".dp-picker-search").click()
+  await settle(panel)
+  button(teams, "Design").click()
+  await settle(panel)
+  await submit(panel, form)
+  assert.deepEqual(last("PATCH").body, { teams: [2, 4] })
+  assert.equal(value(panel, 0, "Teams"), "Sales, Design")
+  assert.deepEqual((await api(`/api/users/${user.id}/`)).teams, [2, 4])
+
+  // One key: the user of an email.
+  const emails = await mount("/api/emails/?user=3", { schema: SCHEMA })
+  assert.equal(emails.resource.fields.user.association.src, "/api/users/")
+  assert.equal(value(emails, 0, "User"), "Carol Nguyen")
 })
 
 test("filters by a record of an association", async () => {
