@@ -584,13 +584,13 @@ const CSS = `
     content: "▼";
     top: 50%;
   }
-  data-panel [aria-sort="ascending"] .dp-sort-arrows::before,
-  data-panel [aria-sort="descending"] .dp-sort-arrows::after {
+  data-panel [data-sort="ascending"] .dp-sort-arrows::before,
+  data-panel [data-sort="descending"] .dp-sort-arrows::after {
     opacity: 1;
   }
   /* The first key of the sort stands out from the keys after it. */
-  data-panel [data-sort-later][aria-sort="ascending"] .dp-sort-arrows::before,
-  data-panel [data-sort-later][aria-sort="descending"] .dp-sort-arrows::after {
+  data-panel [data-sort-later][data-sort="ascending"] .dp-sort-arrows::before,
+  data-panel [data-sort-later][data-sort="descending"] .dp-sort-arrows::after {
     opacity: 0.55;
   }
 

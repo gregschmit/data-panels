@@ -4423,8 +4423,14 @@ export class DataPanel extends LitElement {
     const key = this._sort[place]
     const direction = key ? (key.desc ? "descending" : "ascending") : "none"
 
-    // The first key of the sort stands out. A later key only puts equal records in order.
-    return html`<th aria-sort=${direction} ?data-sort-later=${place > 0}>
+    // The first key of the sort stands out, and only its heading names the sort to a screen
+    // reader: ARIA asks for one such heading in a table. A later key only puts equal records
+    // in order.
+    return html`<th
+      aria-sort=${place > 0 ? "none" : direction}
+      data-sort=${direction}
+      ?data-sort-later=${place > 0}
+    >
       <button type="button" class="dp-sort" @click=${() => this._sortBy(field.name)}>
         ${field.label}<span class="dp-sort-arrows" aria-hidden="true"></span>
       </button>

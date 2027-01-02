@@ -329,12 +329,13 @@ test("sorts by the heading of the click first, before the sort of the page", asy
   await click(panel, panel.querySelector("thead"), "Login")
   assert.equal(sent(), "GET /api/users?ordering=login%2C-id")
   assert.equal(cells(rows(panel)[0])[1], "alice1")
-  // The heading of the first key stands out from that of a later key.
+  // The heading of the first key stands out from that of a later key, and only it names the
+  // sort to a screen reader.
   assert.deepEqual(
-    [...panel.querySelectorAll("thead th[aria-sort]")]
-      .filter((th) => th.getAttribute("aria-sort") !== "none")
-      .map((th) => `${text(th)}:${th.hasAttribute("data-sort-later")}`),
-    ["ID:true", "Login:false"],
+    [...panel.querySelectorAll("thead th[data-sort]")]
+      .filter((th) => th.dataset.sort !== "none")
+      .map((th) => `${text(th)}:${th.getAttribute("aria-sort")}:${th.dataset.sort}`),
+    ["ID:none:descending", "Login:ascending:ascending"],
   )
 
   await click(panel, panel.querySelector("thead"), "Login")
