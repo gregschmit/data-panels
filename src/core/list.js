@@ -33,7 +33,9 @@ export function formatSort(keys) {
 }
 
 /**
- * A click on a column header: unsorted becomes ascending, then descending, then unsorted.
+ * A click on a column header: unsorted becomes ascending, then descending, then unsorted. The
+ * column of the click becomes the first key, so that each click shows in the records. The
+ * earlier keys then only put records with the same value in order.
  *
  * @param {SortKey[]} keys
  * @param {string} field
@@ -41,14 +43,12 @@ export function formatSort(keys) {
  */
 export function cycleSort(keys, field) {
   const current = keys.find((key) => key.field === field)
-  if (!current) {
-    return [...keys, { field, desc: false }]
-  }
-  if (!current.desc) {
-    return keys.map((key) => (key === current ? { field, desc: true } : key))
+  const others = keys.filter((key) => key !== current)
+  if (current?.desc) {
+    return others
   }
 
-  return keys.filter((key) => key !== current)
+  return [{ field, desc: Boolean(current) }, ...others]
 }
 
 /**

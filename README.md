@@ -182,6 +182,10 @@ The panel asks the server by default: `?search=ali&status=online&ordering=-age&p
 names with `searchParam`, `sortParam`, `filterParam` and `pagination.params`. `sortParam` can be a
 function from the sort keys (`[{ field, desc }]`) to parameters, for an API with another form.
 
+A click on a heading sorts by that column, a second click turns the order, and a third takes the
+column out of the order. The column of the last click is the first key: the columns of earlier
+clicks, and those of `initialSort`, only put records with the same value in order.
+
 An API can take the place of the first record of a page in place of the number of the page
 (`?offset=20&limit=10`). Name the two parameters, and the panel sends them:
 

@@ -35,7 +35,9 @@ test("cycles a column through ascending, descending and unsorted", () => {
   let keys = cycleSort([], "name")
   assert.equal(formatSort(keys), "name")
 
+  // The column of the click is the first key, so that the click shows in the records.
   keys = cycleSort(keys, "age")
+  assert.equal(formatSort(keys), "age,name")
   keys = cycleSort(keys, "name")
   assert.equal(formatSort(keys), "-name,age")
 

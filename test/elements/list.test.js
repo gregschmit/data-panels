@@ -322,6 +322,20 @@ test("sorts a compact panel by the headings of its table", async () => {
   assert.equal(cells(rows(panel)[0])[1], "alice1")
 })
 
+test("sorts by the heading of the click first, before the sort of the page", async () => {
+  const panel = await mount("/api/users", { initialSort: "-id" })
+  assert.equal(cells(rows(panel)[0])[1], "carol57")
+
+  await click(panel, panel.querySelector("thead"), "Login")
+  assert.equal(sent(), "GET /api/users?ordering=login%2C-id")
+  assert.equal(cells(rows(panel)[0])[1], "alice1")
+
+  await click(panel, panel.querySelector("thead"), "Login")
+  assert.equal(sent(), "GET /api/users?ordering=-login%2C-id")
+  await click(panel, panel.querySelector("thead"), "Login")
+  assert.equal(sent(), "GET /api/users?ordering=-id")
+})
+
 const headings = (panel) => [...panel.querySelectorAll("thead th")].map(text).slice(0, -1)
 const columnItems = (panel) => [...panel.querySelectorAll(".dp-columns li")]
 const columnItem = (panel, label) =>

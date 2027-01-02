@@ -22,8 +22,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
       itself. For a token, set `defaults.headers`.
 - [ ] Check that m8r's error for one field can reach that field. Today the panel shows the
       `description` above the form, because the answer does not name a field.
-- [ ] Look at the panels on a phone. The narrow layout was only checked in a narrow window of
-      Chrome.
+- [ ] Look at the panels on a phone. The narrow layout was checked in a narrow window of
+      Chrome and in WebKit as an iPhone (touch, and the viewport of a phone), not on a device.
 
 ## Release
 
@@ -49,7 +49,8 @@ scripts in `assets/static/vendor`. The panel works with all of that today.
 
 - [ ] Rails REST Framework: decide the default for an association that the API takes by its
       keys and as nested attributes too. Today the user chooses records, and the page must ask
-      for `input: "form"`. An association with no keys gets a subform by itself.
+      for `input: "form"`. An association with no keys gets a subform by itself, when the API
+      names its fields.
 - [ ] Rails REST Framework: show the error of a nested record on that record. The API names the
       field (`emails.email`) but not the record, unless the model sets `index_errors`.
 - [ ] Rails REST Framework: the application must load Active Storage, or the API fails to start.
