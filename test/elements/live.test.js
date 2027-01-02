@@ -447,6 +447,70 @@ test("takes the record from the message, with no request", async () => {
   assert.doesNotMatch(text(rows(panel)[1]), /Another|From the message/)
 })
 
+test("adds up the parts of a record that come in one burst", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+
+  await say(panel, { id: 2, record: { name: "New name" } }, { id: 2, record: { age: 66 } })
+  assert.equal(mock.calls.length, before)
+  assert.equal(panel.records[1].name, "New name")
+  assert.equal(panel.records[1].age, 66)
+
+  // One of the messages has no record, so the API gives all of it.
+  mock.api.users[1].name = "From the API"
+  await say(panel, { id: 2 }, { id: 2, record: { name: "A part" } })
+  assert.deepEqual(requests(before), ["GET /api/users/2"])
+  assert.equal(panel.records[1].name, "From the API")
+})
+
+test("loads one record once at a time, and once more for the changes of that time", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const before = mock.calls.length
+  const release = hold((call) => call.path === "/api/users/2")
+
+  newest().say({ id: 2 })
+  await pause()
+  await tick(panel)
+  // More changes come before the answer does.
+  newest().say({ id: 2 })
+  await pause()
+  newest().say({ id: 2, record: { name: "A part" } })
+  await pause()
+  await tick(panel)
+  assert.deepEqual(requests(before), ["GET /api/users/2"])
+
+  // The answer shows, although the messages did not stop.
+  mock.api.users[1].name = "First"
+  release()
+  await tick(panel)
+  assert.match(text(rows(panel)[1]), /First/)
+
+  mock.api.users[1].name = "Second"
+  await pause()
+  await settle(panel)
+  assert.deepEqual(requests(before), ["GET /api/users/2", "GET /api/users/2"])
+  assert.match(text(rows(panel)[1]), /Second/)
+})
+
+test("changes no more records when the page removes the panel at one of them", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  let heard = 0
+  panel.addEventListener("dp-load", () => {
+    heard++
+    panel.remove()
+  })
+
+  newest().say({ id: 1, record: { name: "One" } })
+  newest().say({ id: 2, record: { name: "Two" } })
+  await pause()
+  assert.equal(heard, 1)
+  assert.equal(panel.records[0].name, "One")
+  assert.notEqual(panel.records[1].name, "Two")
+})
+
 test("loads the list when the record of a message is gone", async () => {
   const panel = await mount("/api/users", { live: named })
   await open(panel)

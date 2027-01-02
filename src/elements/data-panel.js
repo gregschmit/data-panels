@@ -107,6 +107,15 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
+// An API can give a record that it wrote an empty set of errors.
+function hasErrors(errors) {
+  if (Array.isArray(errors)) {
+    return errors.length > 0
+  }
+
+  return isObject(errors) ? Object.keys(errors).length > 0 : !isBlank(errors)
+}
+
 // The token that a Rails or Django page expects with a write. Other origins never get it.
 function csrfHeaders(url) {
   if (url.origin !== location.origin) {
@@ -394,7 +403,7 @@ export class DataPanel extends LitElement {
     /** The changes that wait: of the list as a whole, and of single records by their key. */
     this._liveWhole = false
     this._liveOnes = new Map()
-    /** The number of the newest load of one record, by the key of the record. */
+    /** The loads of one record that are in progress, by the key of the record. */
     this._liveLoads = new Map()
     this._liveStarts = 0
     /** The connection came back a moment ago. */
@@ -1472,7 +1481,11 @@ export class DataPanel extends LitElement {
     if (id === null || this._isSingular || !room) {
       this._liveWhole = true
     } else {
-      this._liveOnes.set(id, isObject(change.record) ? change.record : null)
+      // The parts of a record that came in one burst add up. A message with no record asks for
+      // a load, which gives all of the record: null stands for that.
+      const part = isObject(change.record) ? change.record : null
+      const waits = this._liveOnes.get(id)
+      this._liveOnes.set(id, part === null || waits === null ? null : { ...waits, ...part })
     }
     this._liveWait()
   }
@@ -1507,7 +1520,14 @@ export class DataPanel extends LitElement {
         this.refresh({ quiet: true })
         return
       }
-      ones.forEach((record, id) => this._liveOne(id, record))
+      // The page hears of each record, and it can remove the panel then.
+      const started = this._liveStarts
+      for (const [id, record] of ones) {
+        if (started !== this._liveStarts) {
+          return
+        }
+        this._liveOne(id, record)
+      }
     }, LIVE_WAIT_MS)
   }
 
@@ -1531,23 +1551,44 @@ export class DataPanel extends LitElement {
       return
     }
 
-    const setupId = this._setupId
-    const requestId = this._requestId
-    const load = (this._liveLoads.get(id) ?? 0) + 1
-    this._liveLoads.set(id, load)
-    const result = given ? { ok: true, data: given } : await this._request(this._recordUrl(old))
-    // A newer load of this record has what this one has, and more.
-    if (setupId !== this._setupId || this._liveLoads.get(id) !== load) {
-      return
-    }
-    this._liveLoads.delete(id)
-    // So has a load of the list that started after this one.
-    const index = find()
-    if (requestId !== this._requestId || index < 0) {
+    // One load of a record at a time. With a load for each message, messages that come faster
+    // than the answers would make each answer too old to show. The load that is in progress
+    // can be older than this change, so one more load follows it.
+    const loading = this._liveLoads.get(id)
+    if (loading) {
+      loading.again = true
       return
     }
 
-    const record = result.ok && isObject(result.data) ? result.data : null
+    let record = given
+    if (!given) {
+      const setupId = this._setupId
+      const requestId = this._requestId
+      const load = { again: false }
+      this._liveLoads.set(id, load)
+      const result = await this._request(this._recordUrl(old))
+      // The updates stopped during the load.
+      if (this._liveLoads.get(id) !== load) {
+        return
+      }
+      this._liveLoads.delete(id)
+      if (setupId !== this._setupId) {
+        return
+      }
+      if (load.again) {
+        this._liveChange({ id })
+      }
+      // A load of the list that started after this one has what this one has, and more.
+      if (requestId !== this._requestId) {
+        return
+      }
+      record = result.ok && isObject(result.data) ? result.data : null
+    }
+
+    const index = find()
+    if (index < 0) {
+      return
+    }
     // A record with another key is another record.
     if (!record || !(isBlank(record[pk]) || String(record[pk]) === id)) {
       // The record can be gone. The list tells.
@@ -2534,17 +2575,18 @@ export class DataPanel extends LitElement {
     const resource = this._resource
     const pk = resource.pkField
     const keys = records.map((record) => record[pk])
-    let result
+    let body = keys
     try {
-      const body = endpoint.body ? endpoint.body(keys, records) : keys
-      result = await this._request(collectionUrl(resource, endpoint.path), {
-        method: endpoint.method,
-        body,
-      })
+      body = endpoint.body ? endpoint.body(keys, records) : keys
     } catch (error) {
-      // The `body` function of the page failed.
-      result = { ok: false, error: error?.message || String(error) }
+      // The `body` function of the page failed. No request went, so the list is as it was.
+      this._alert = { type: "error", message: error?.message || String(error) }
+      this._busy = false
+      return
     }
+
+    const url = collectionUrl(resource, endpoint.path)
+    const result = await this._request(url, { method: endpoint.method, body })
     if (setupId !== this._setupId) {
       return
     }
@@ -2552,7 +2594,7 @@ export class DataPanel extends LitElement {
     // An API can delete some of the records, and say which it could not: Rails REST Framework
     // gives each of those its errors.
     const answered = result.ok && Array.isArray(result.data?.records) ? result.data.records : null
-    const failed = (answered || []).filter((item) => isObject(item) && !isBlank(item.errors))
+    const failed = (answered || []).filter((item) => isObject(item) && hasErrors(item.errors))
     const gone = records.filter(
       (record) => !failed.some((item) => String(item[pk]) === String(record[pk])),
     )

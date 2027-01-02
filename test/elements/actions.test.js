@@ -277,6 +277,16 @@ test("deletes the selected records with the request that the page describes", as
   await deleteRows(panel, [])
   assert.equal(alertText(panel, "error"), "Deleted 1 of 2 records. Carol stays.")
   assert.deepEqual(gone, [2, 3, 2])
+
+  // An empty set of errors is no error.
+  const fine = [
+    { id: 2, errors: {} },
+    { id: 3, errors: [] },
+  ]
+  answer = () => Response.json({ records: fine })
+  await deleteRows(panel, [])
+  assert.equal(alertText(panel, "success"), "Deleted 2 records.")
+  assert.deepEqual(gone, [2, 3, 2, 2, 3])
 })
 
 test("sends no request when the body of the page for a delete of many fails", async () => {
@@ -291,12 +301,14 @@ test("sends no request when the body of the page for a delete of many fails", as
       },
     },
   })
-  const before = mock.calls.filter((call) => call.method !== "GET").length
+  const before = mock.calls.length
 
   await deleteRows(panel, [0])
   assert.equal(alertText(panel, "error"), "No body.")
-  assert.equal(mock.calls.filter((call) => call.method !== "GET").length, before)
+  // The list is as it was, so it does not load.
+  assert.equal(mock.calls.length, before)
   assert.equal(header(panel).querySelector(".dp-spinner"), null)
+  assert.equal(panel.selected.length, 1)
 })
 
 test("runs an action on each selected record", async () => {

@@ -416,6 +416,9 @@ panel.config = {
   gone: the list loads then.
 - In a list that the server sorts and filters, the record stays in its row until the next load.
   With `clientSide`, the browser puts it in its new place.
+- The parts of one record that come in one burst add up. If one of those messages has no record,
+  the API gives all of it.
+- One record loads once at a time. Changes that come during the load give one more load after it.
 - More than 5 such records in one burst give one load of the list. So do the changes that come
   during a pause, and a record that the API does not have any more.
 - A burst of messages gives one load. A write of the panel loads the records when it ends, so a
