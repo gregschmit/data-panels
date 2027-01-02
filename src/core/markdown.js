@@ -35,14 +35,15 @@ export function safeUrl(url, schemes = LINK_SCHEMES) {
   }
 }
 
-const FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/
+const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+|$)(.*)$/
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 const QUOTE = /^ {0,3}> ?/
 const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+|$)(.*)$/
 const TASK = /^\[([ xX])\][ \t]+/
-const DELIMITER_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+// A cell of the row under the headings of a table.
+const DELIMITER_CELL = /^:?-+:?$/
 // A language of a block of code, as the class of its element (`language-ruby`).
 const LANGUAGE = /^[\w+#.-]+$/
 
@@ -64,8 +65,45 @@ function matchAt(pattern, source, index) {
   return pattern.exec(source)
 }
 
-// The index of the run of backticks that closes a span of code, or -1.
-function closingTicks(source, from, length) {
+// The patterns of the lines have no two parts that can take the same run of spaces: a long
+// line of a hostile text must not take a long time.
+
+/**
+ * The start of a block of code: three or more backticks or tildes, and the language.
+ *
+ * @returns {{indent: string, marks: string, language: string}|null}
+ */
+function fenceOf(line) {
+  const found = FENCE.exec(line)
+  // The text after the marks has no backtick: such a line is a span of code in a paragraph.
+  if (!found || found[3].includes("`")) {
+    return null
+  }
+
+  return { indent: found[1], marks: found[2], language: found[3].trim().split(/\s/)[0] }
+}
+
+// The text of a heading, with no marks at its end: `## Title ##`.
+function headingText(text) {
+  const trimmed = text.trim()
+  let end = trimmed.length
+  while (end > 0 && trimmed[end - 1] === "#") {
+    end--
+  }
+  if (end === trimmed.length || (end > 0 && !" \t".includes(trimmed[end - 1]))) {
+    return trimmed
+  }
+
+  return trimmed.slice(0, end).trimEnd()
+}
+
+// The index of the run of backticks that closes a span of code, or -1. `none` keeps, by the
+// length of the run, where a search found nothing: a later search finds nothing too.
+function closingTicks(source, from, length, none) {
+  if (from >= (none[length] ?? Infinity)) {
+    return -1
+  }
+
   for (let i = from; i < source.length; i++) {
     if (source[i] !== "`") {
       continue
@@ -77,35 +115,79 @@ function closingTicks(source, from, length) {
     }
     i += run - 1
   }
+  none[length] = from
 
   return -1
 }
 
 const unescape = (text) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1")
 
+// An address in brackets can have brackets in it, as deep as this.
+const MAX_PARENS = 32
+// An image can be in the text of a link, and the other way round, as deep as this.
+const MAX_LINKS = 8
+// Emphasis in emphasis, as deep as this.
+const MAX_EMPHASIS = 32
+
 /**
- * A link or an image that starts at a bracket: `[text](address "title")`.
+ * What a search in a text found, for the searches after it. A hostile text can start many
+ * links that have no end: each search must not read the text to its end again.
  *
- * @returns {{text: string, href: string, title: string|null, end: number}|null}
+ * @param {string} source
  */
-function readLink(source, open) {
-  let depth = 0
-  let close = -1
+function scanOf(source) {
+  return {
+    // By the index of a bracket that opens: the index of the bracket that closes it, -1 for
+    // none, or UNKNOWN.
+    close: new Int32Array(source.length).fill(UNKNOWN),
+    // By the length of a run of backticks: from where no run of that length closes a span.
+    ticks: {},
+    // By a mark that ends a title: the last search for it, `{ from, end }`.
+    titles: {},
+  }
+}
+
+const UNKNOWN = -2
+
+// The index of the bracket that closes the bracket at `open`, or -1. The search also finds
+// the end of each bracket that it goes past.
+function closingBracket(source, open, scan) {
+  if (scan.close[open] !== UNKNOWN) {
+    return scan.close[open]
+  }
+
+  const opened = []
   for (let i = open; i < source.length; i++) {
     const char = source[i]
     if (char === "\\") {
       i++
     } else if (char === "`") {
       const run = matchAt(TICKS, source, i)[0].length
-      const end = closingTicks(source, i + run, run)
+      const end = closingTicks(source, i + run, run, scan.ticks)
       i = end === -1 ? i + run - 1 : end + run - 1
     } else if (char === "[") {
-      depth++
-    } else if (char === "]" && --depth === 0) {
-      close = i
-      break
+      opened.push(i)
+    } else if (char === "]") {
+      scan.close[opened.pop()] = i
+      if (!opened.length) {
+        return i
+      }
     }
   }
+  for (const index of opened) {
+    scan.close[index] = -1
+  }
+
+  return -1
+}
+
+/**
+ * A link or an image that starts at a bracket: `[text](address "title")`.
+ *
+ * @returns {{text: string, href: string, title: string|null, end: number}|null}
+ */
+function readLink(source, open, scan) {
+  const close = closingBracket(source, open, scan)
   if (close === -1 || source[close + 1] !== "(") {
     return null
   }
@@ -119,8 +201,11 @@ function readLink(source, open) {
   let i = skipSpace(close + 2)
   let href = ""
   if (source[i] === "<") {
-    const end = source.indexOf(">", i)
-    if (end === -1 || /[\n<]/.test(source.slice(i + 1, end))) {
+    let end = i + 1
+    while (end < source.length && !"<>\n".includes(source[end])) {
+      end++
+    }
+    if (source[end] !== ">") {
       return null
     }
     href = source.slice(i + 1, end)
@@ -134,8 +219,8 @@ function readLink(source, open) {
         i++
       } else if (SPACE.test(char) || (char === ")" && parens-- === 0)) {
         break
-      } else if (char === "(") {
-        parens++
+      } else if (char === "(" && ++parens > MAX_PARENS) {
+        return null
       }
     }
     href = source.slice(start, i)
@@ -146,9 +231,16 @@ function readLink(source, open) {
   const quote = source[after]
   if (after > i && (quote === '"' || quote === "'" || quote === "(")) {
     const last = quote === "(" ? ")" : quote
+    // A search from a place that an earlier search went past ends where that search ended.
+    const known = scan.titles[last]
     let end = after + 1
-    while (end < source.length && source[end] !== last) {
-      end += source[end] === "\\" ? 2 : 1
+    if (known && after >= known.from && after < known.end) {
+      end = known.end
+    } else {
+      while (end < source.length && source[end] !== last) {
+        end += source[end] === "\\" ? 2 : 1
+      }
+      scan.titles[last] = { from: after, end }
     }
     if (end >= source.length) {
       return null
@@ -164,15 +256,32 @@ function readLink(source, open) {
   return { text: source.slice(open + 1, close), href: unescape(href), title, end: i + 1 }
 }
 
+// The marks that end a sentence: a bare address does not end with one.
+const AFTER_ADDRESS = "?!.,:*_~'\";"
+
 // A bare address ends before the marks that end a sentence, and before a bracket that the
 // address did not open.
 function trimBare(url) {
-  let text = url.replace(/[?!.,:*_~'";]+$/, "")
-  while (text.endsWith(")") && text.split(")").length > text.split("(").length) {
-    text = text.slice(0, -1).replace(/[?!.,:*_~'";]+$/, "")
+  let opens = 0
+  let closes = 0
+  for (const char of url) {
+    opens += Number(char === "(")
+    closes += Number(char === ")")
   }
 
-  return text
+  let end = url.length
+  for (;;) {
+    while (end > 0 && AFTER_ADDRESS.includes(url[end - 1])) {
+      end--
+    }
+    if (url[end - 1] !== ")" || closes <= opens) {
+      break
+    }
+    end--
+    closes--
+  }
+
+  return url.slice(0, end)
 }
 
 /**
@@ -181,9 +290,11 @@ function trimBare(url) {
  *
  * @param {string} source
  * @param {boolean} links  False in the text of a link: a link has no link in it.
+ * @param {number} [depth]  The number of links and images that this text is in.
  */
-function tokenize(source, links) {
+function tokenize(source, links, depth = 0) {
   const nodes = []
+  const scan = scanOf(source)
   let text = ""
   const flush = () => {
     if (text) {
@@ -209,12 +320,15 @@ function tokenize(source, links) {
       i += 2
     } else if (char === "\n") {
       // Two spaces at the end of a line break it.
-      const hard = / {2,}$/.test(text)
-      text = text.replace(/[ \t]+$/, "")
+      const hard = text.endsWith("  ")
+      text = text.trimEnd()
       if (hard) {
         put({ type: "break" })
       } else {
+        // The text of each line is a part of its own: a long paragraph is not read again at
+        // each of its lines.
         text += "\n"
+        flush()
       }
       i++
       while (source[i] === " " || source[i] === "\t") {
@@ -222,7 +336,7 @@ function tokenize(source, links) {
       }
     } else if (char === "`") {
       const run = matchAt(TICKS, source, i)[0]
-      const close = closingTicks(source, i + run.length, run.length)
+      const close = closingTicks(source, i + run.length, run.length, scan.ticks)
       if (close === -1) {
         text += run
         i += run.length
@@ -241,6 +355,7 @@ function tokenize(source, links) {
       i += entity.length
     } else if (
       char === "<" &&
+      links &&
       (matchAt(ANGLE_LINK, source, i) || matchAt(ANGLE_EMAIL, source, i))
     ) {
       const email = matchAt(ANGLE_EMAIL, source, i)
@@ -250,14 +365,15 @@ function tokenize(source, links) {
       i += found[0].length
     } else if (char === "[" || (char === "!" && next === "[")) {
       const image = char === "!"
-      const link = image || links ? readLink(source, image ? i + 1 : i) : null
+      const can = (image || links) && depth < MAX_LINKS
+      const link = can ? readLink(source, image ? i + 1 : i, scan) : null
       if (!link) {
         text += char
         i++
         continue
       }
 
-      const children = emphasize(tokenize(link.text, false))
+      const children = emphasize(tokenize(link.text, false, depth + 1))
       put({ type: image ? "image" : "link", href: link.href, title: link.title, children })
       i = link.end
     } else if (
@@ -308,61 +424,94 @@ function tokenize(source, links) {
 /**
  * Pair the marks of emphasis, as CommonMark says: a mark that closes takes the nearest mark
  * before it that opens. The text between them becomes the content of the emphasis.
+ *
+ * The parts go on a stack, and so do the marks that can open. A mark that closes looks only
+ * at the marks that no mark of its kind looked at before, so a text with many marks that
+ * pair with nothing takes no more time than its length.
  */
 function emphasize(nodes) {
-  let i = 0
-  while (i < nodes.length) {
-    const closer = nodes[i]
-    if (closer.type !== "mark" || !closer.close) {
-      i++
+  const out = []
+  // The marks on `out` that can open: `{ mark, at }`, with `at` the index of the mark.
+  const openers = []
+  // By the kind of a mark that closes: the number of openers, from the bottom of the stack,
+  // that take no mark of that kind.
+  const refused = {}
+  const drop = (length) => {
+    openers.length = length
+    for (const kind of Object.keys(refused)) {
+      refused[kind] = Math.min(refused[kind], length)
+    }
+  }
+  // The emphasis on `out` that is deeper than all that is after it: `{ at, deep }`. The
+  // first of these after an index says how deep the parts after that index go.
+  const peaks = []
+  const deepAfter = (at) => peaks.find((peak) => peak.at > at)?.deep ?? 0
+
+  for (const node of nodes) {
+    if (node.type !== "mark") {
+      out.push(node)
       continue
     }
 
-    let found = -1
-    for (let j = i - 1; j >= 0; j--) {
-      const opener = nodes[j]
-      if (opener.type !== "mark" || !opener.open || opener.char !== closer.char) {
-        continue
-      }
+    const closer = node
+    const kind = `${closer.char}${closer.open ? 1 : 0}${closer.size % 3}`
+    while (closer.close && closer.count > 0) {
+      let found = -1
+      for (let j = openers.length - 1; j >= (refused[kind] ?? 0); j--) {
+        const opener = openers[j].mark
+        if (opener.char !== closer.char) {
+          continue
+        }
 
-      // A mark that can open and close pairs only when the lengths of the two runs do not add
-      // up to a multiple of three.
-      const both = opener.close || closer.open
-      const odd = (opener.size + closer.size) % 3 === 0
-      if (!both || !odd || (opener.size % 3 === 0 && closer.size % 3 === 0)) {
-        found = j
+        // A mark that can open and close pairs only when the lengths of the two runs do not
+        // add up to a multiple of three.
+        const both = opener.close || closer.open
+        const odd = (opener.size + closer.size) % 3 === 0
+        if (!both || !odd || (opener.size % 3 === 0 && closer.size % 3 === 0)) {
+          found = j
+          break
+        }
+      }
+      const deep = found === -1 ? 0 : 1 + deepAfter(openers[found].at)
+      // With no mark to pair with, or with emphasis that is too deep, the mark stays text.
+      if (found === -1 || deep > MAX_EMPHASIS) {
+        refused[kind] = openers.length
         break
       }
-    }
-    if (found === -1) {
-      i++
-      continue
+
+      const { mark: opener, at } = openers[found]
+      const children = out.splice(at + 1)
+      const strong = closer.char === "~" || (opener.count >= 2 && closer.count >= 2)
+      const used = strong ? 2 : 1
+      const type = closer.char === "~" ? "del" : strong ? "strong" : "em"
+      opener.count -= used
+      closer.count -= used
+      // The marks between the two are in the emphasis now. They open nothing more.
+      drop(found + 1)
+      if (opener.count === 0) {
+        out.pop()
+        drop(found)
+      }
+      while (peaks.length && (peaks.at(-1).at > at || peaks.at(-1).deep <= deep)) {
+        peaks.pop()
+      }
+      peaks.push({ at: out.length, deep })
+      out.push({ type, children })
     }
 
-    const opener = nodes[found]
-    const strong = closer.char === "~" || (opener.count >= 2 && closer.count >= 2)
-    const used = strong ? 2 : 1
-    const type = closer.char === "~" ? "del" : strong ? "strong" : "em"
-    const children = nodes.splice(found + 1, i - found - 1)
-    nodes.splice(found + 1, 0, { type, children })
-    opener.count -= used
-    closer.count -= used
-
-    // The closer is now two places after the opener.
-    i = found + 2
-    if (opener.count === 0) {
-      nodes.splice(found, 1)
-      i--
-    }
-    if (closer.count === 0) {
-      nodes.splice(i, 1)
+    if (closer.count > 0) {
+      out.push(closer)
+      if (closer.open) {
+        openers.push({ mark: closer, at: out.length - 1 })
+      }
     }
   }
 
-  return nodes
+  return out
 }
 
-// The words of the parts, with no marks: the text of an image for a reader who does not see it.
+// The words of the parts as the text of an attribute, with no marks: the text of an image for
+// a reader who does not see it.
 function plain(nodes) {
   return nodes
     .map((node) => {
@@ -370,10 +519,13 @@ function plain(nodes) {
         return plain(node.children)
       }
       if (node.type === "mark") {
-        return node.char.repeat(node.count)
+        return escapeHtml(node.char.repeat(node.count))
+      }
+      if (node.type === "entity") {
+        return node.html
       }
 
-      return node.type === "break" ? " " : (node.text ?? "")
+      return node.type === "break" ? " " : escapeHtml(node.text ?? "")
     })
     .join("")
 }
@@ -401,7 +553,7 @@ function renderInline(nodes) {
         }
         case "image": {
           const src = safeUrl(node.href, IMAGE_SCHEMES)
-          const alt = escapeHtml(plain(node.children))
+          const alt = plain(node.children)
           const title = node.title ? ` title="${escapeHtml(node.title)}"` : ""
 
           return src === null ? alt : `<img src="${escapeHtml(src)}" alt="${alt}"${title}>`
@@ -432,24 +584,29 @@ function cells(line) {
 }
 
 function isTable(lines, i) {
-  return (
-    lines[i].includes("|") &&
-    i + 1 < lines.length &&
-    DELIMITER_ROW.test(lines[i + 1]) &&
-    cells(lines[i]).length === cells(lines[i + 1]).length
-  )
+  if (!lines[i].includes("|") || i + 1 >= lines.length || indentOf(lines[i + 1]) > 3) {
+    return false
+  }
+
+  const marks = cells(lines[i + 1])
+
+  return marks.every((cell) => DELIMITER_CELL.test(cell)) && cells(lines[i]).length === marks.length
 }
 
 function startsBlock(line) {
   return (
-    HEADING.test(line) || FENCE.test(line) || QUOTE.test(line) || RULE.test(line) || ITEM.test(line)
+    HEADING.test(line) ||
+    Boolean(fenceOf(line)) ||
+    QUOTE.test(line) ||
+    RULE.test(line) ||
+    ITEM.test(line)
   )
 }
 
 // A list ends a paragraph only when it is clear that it is a list: its first item has text,
 // and a list with numbers starts at 1.
 function interrupts(line) {
-  if (HEADING.test(line) || FENCE.test(line) || QUOTE.test(line) || RULE.test(line)) {
+  if (HEADING.test(line) || fenceOf(line) || QUOTE.test(line) || RULE.test(line)) {
     return true
   }
 
@@ -459,6 +616,58 @@ function interrupts(line) {
 }
 
 const indentOf = (line) => line.length - line.trimStart().length
+
+// The pattern of the line that ends a block of code.
+const fenceEnd = (marks) => new RegExp(`^ {0,3}${marks[0]}{${marks.length},}[ \\t]*$`)
+
+// The text of a line after the marks of the quotes and of the items that it is in.
+function unmarked(line) {
+  let text = line
+  for (let level = 0; level < MAX_DEPTH && !RULE.test(text); level++) {
+    const item = ITEM.exec(text)
+    if (item) {
+      text = item[4]
+    } else if (QUOTE.test(text)) {
+      text = text.replace(QUOTE, "")
+    } else {
+      break
+    }
+  }
+
+  return text
+}
+
+/**
+ * Follows the lines of a quote or of an item of a list. A line with no mark before it can go
+ * on with a paragraph of the quote or of the item, and with nothing else: not with a heading,
+ * and not with a block of code.
+ */
+function follower() {
+  let closes = null
+  const state = {
+    // True when the last line is the text of a paragraph.
+    paragraph: false,
+    push(line) {
+      const text = unmarked(line)
+      if (closes) {
+        closes = closes.test(text) ? null : closes
+        state.paragraph = false
+        return
+      }
+
+      const fence = fenceOf(text)
+      closes = fence ? fenceEnd(fence.marks) : null
+      state.paragraph =
+        !fence &&
+        Boolean(text.trim()) &&
+        !HEADING.test(text) &&
+        !RULE.test(text) &&
+        !UNDERLINE.test(text)
+    },
+  }
+
+  return state
+}
 // The kind of a list: its bullet, or the mark after its numbers. Another kind is another list.
 const listKind = (marker) => marker.at(-1)
 
@@ -512,18 +721,21 @@ function readList(lines, start, depth) {
     const spaces = match[3].replace(/\t/g, "    ").length
     const offset = match[1].length + match[2].length + (spaces > 4 || !match[4] ? 1 : spaces)
     const body = [spaces > 4 ? " ".repeat(spaces - 1) + match[4] : match[4]]
+    const last = follower()
+    last.push(body[0])
     for (i++; i < lines.length; i++) {
       const line = lines[i]
       if (!line.trim()) {
         body.push("")
       } else if (indentOf(line) >= offset) {
         body.push(line.slice(offset))
-      } else if (body.at(-1).trim() && !startsBlock(line)) {
+      } else if (last.paragraph && !startsBlock(line) && !isTable(lines, i)) {
         // A line of the paragraph above that has no spaces before it.
         body.push(line.trimStart())
       } else {
         break
       }
+      last.push(body.at(-1))
     }
 
     let gap = false
@@ -582,10 +794,10 @@ function parseBlocks(lines, depth) {
       continue
     }
 
-    const fence = FENCE.exec(line)
+    const fence = fenceOf(line)
     if (fence) {
-      const [, indent, marks, language] = fence
-      const close = new RegExp(`^ {0,3}${marks[0]}{${marks.length},}[ \\t]*$`)
+      const { indent, marks, language } = fence
+      const close = fenceEnd(marks)
       const body = []
       for (i++; i < lines.length && !close.test(lines[i]); i++) {
         body.push(lines[i].replace(new RegExp(`^ {0,${indent.length}}`), ""))
@@ -600,7 +812,7 @@ function parseBlocks(lines, depth) {
     const heading = HEADING.exec(line)
     if (heading) {
       const level = heading[1].length
-      const text = heading[2].trim().replace(/(?:^|[ \t]+)#+$/, "")
+      const text = headingText(heading[2])
       nodes.push({ kind: "block", start, html: `<h${level}>${inline(text)}</h${level}>` })
       i++
       continue
@@ -614,16 +826,23 @@ function parseBlocks(lines, depth) {
 
     if (nest && QUOTE.test(line)) {
       const body = []
+      const last = follower()
       for (; i < lines.length; i++) {
         const current = lines[i]
         if (QUOTE.test(current)) {
           body.push(current.replace(QUOTE, ""))
-        } else if (current.trim() && body.at(-1).trim() && !startsBlock(current)) {
+        } else if (
+          current.trim() &&
+          last.paragraph &&
+          !startsBlock(current) &&
+          !isTable(lines, i)
+        ) {
           // A line of the paragraph above that has no mark before it.
           body.push(current)
         } else {
           break
         }
+        last.push(body.at(-1))
       }
       const content = renderBlocks(parseBlocks(body, depth + 1))
       nodes.push({ kind: "block", start, html: `<blockquote>\n${content}</blockquote>` })

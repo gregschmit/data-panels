@@ -180,6 +180,22 @@ test("makes links and images", () => {
   assert.equal(html("[a [b](y) c](x)"), '<p><a href="x">a [b](y) c</a></p>')
 })
 
+test("keeps an entity in the text of an image, and makes no link in a link", () => {
+  assert.equal(
+    html('![Tom &amp; Jerry &copy; <b> "x"](/i.png)'),
+    '<p><img src="/i.png" alt="Tom &amp; Jerry &copy; &lt;b&gt; &quot;x&quot;"></p>',
+  )
+  assert.equal(html("![*a* `b` **c**](/i.png)"), '<p><img src="/i.png" alt="a b c"></p>')
+  assert.equal(
+    html("[see <https://a.test> and <a@b.test>](https://b.test)"),
+    '<p><a href="https://b.test">see &lt;https://a.test&gt; and &lt;a@b.test&gt;</a></p>',
+  )
+  assert.equal(
+    html("[see https://a.test](https://b.test)"),
+    '<p><a href="https://b.test">see https://a.test</a></p>',
+  )
+})
+
 test("makes links of bare addresses", () => {
   assert.equal(
     html("See https://x.test/a?b=1, or <https://y.test>."),
@@ -228,17 +244,125 @@ test("takes the backslash before a mark as the mark itself", () => {
   assert.equal(html("\\# no heading"), "<p># no heading</p>")
 })
 
-test("stays quick and whole for text that is deep or long", () => {
+test("stays whole for text that is deep", () => {
   const deep = "> ".repeat(200) + "text"
   assert.match(markdownToHtml(deep), /text/)
   const list = Array.from({ length: 60 }, (_, i) => `${"  ".repeat(i)}- a`).join("\n")
   assert.match(markdownToHtml(list), /<ul>/)
-  const marks = "*a ".repeat(3000)
-  const start = Date.now()
-  markdownToHtml(marks)
-  markdownToHtml("[".repeat(3000))
-  markdownToHtml("`".repeat(3001) + "a")
-  assert.ok(Date.now() - start < 2000, "no slow text")
+
+  // The most elements that are open at one place of the HTML.
+  const depth = (text, tag) => {
+    let now = 0
+    let most = 0
+    for (const [mark] of markdownToHtml(text).matchAll(new RegExp(`</?${tag}\\b`, "g"))) {
+      now += mark.startsWith("</") ? -1 : 1
+      most = Math.max(most, now)
+    }
+
+    return most
+  }
+  // Emphasis, images and quotes go as deep as a person writes them, and no deeper: the
+  // marks after that are text, and the program does not run out of stack.
+  assert.equal(depth("*a ".repeat(20) + "b" + " a*".repeat(20), "em"), 20)
+  assert.equal(depth("*a ".repeat(5000) + "b" + " a*".repeat(5000), "em"), 32)
+  assert.equal(depth("*".repeat(5000) + "a" + "*".repeat(5000), "strong"), 32)
+  assert.equal(depth("~~a ".repeat(5000) + "b" + " a~~".repeat(5000), "del"), 32)
+  assert.equal(depth("> ".repeat(5000) + "a", "blockquote"), 16)
+  const images = markdownToHtml("![".repeat(5000) + "x" + "](a)".repeat(5000))
+  assert.equal(images.match(/<img/g).length, 1)
+  assert.match(images, /alt="!\[!\[/)
+  assert.match(markdownToHtml("[![".repeat(3000) + "x" + "](a)](b)".repeat(3000)), /<a href="b">/)
+  assert.match(markdownToHtml("[a](" + "(".repeat(40) + ")".repeat(40) + ")"), /^<p>\[a\]/)
+  assert.match(markdownToHtml("[a](" + "(".repeat(30) + ")".repeat(30) + ")"), /^<p><a href=/)
+})
+
+test("reads a hostile text in a time that goes with its length", () => {
+  const SIZE = 60_000
+  const fill = (part) => part.repeat(Math.ceil(SIZE / part.length))
+  const texts = [
+    // Marks that pair with nothing.
+    fill("["),
+    fill("!["),
+    fill("[a]("),
+    fill("[a](b"),
+    fill('[a](b "'),
+    "[a](" + fill("[a](b (") + ")",
+    fill("[a](<b"),
+    "[".repeat(SIZE / 2) + "a" + "](x)".repeat(SIZE / 8),
+    fill("a* "),
+    fill("**a"),
+    fill("*a_b~~c"),
+    fill("`a"),
+    "`".repeat(SIZE) + "a",
+    fill("<a@"),
+    fill("<http://a"),
+    fill("&a"),
+    // Emphasis that is too deep.
+    "*a ".repeat(SIZE / 6) + "a*".repeat(SIZE / 6),
+    "**a _b ".repeat(SIZE / 14) + "b_ a**".repeat(SIZE / 14),
+    // A bare address with a long end.
+    "https://x.test/" + ")".repeat(SIZE),
+    "https://x.test/" + "?".repeat(SIZE) + "a",
+    // A long line with a long run of spaces in it.
+    "a" + " ".repeat(SIZE) + "b\nc",
+    "# a" + " ".repeat(SIZE) + "b",
+    "```" + " ".repeat(SIZE) + "`",
+    "| a |\n-" + " ".repeat(SIZE) + "x",
+    "- " + " ".repeat(SIZE) + "x",
+    // Many lines of one block.
+    fill("word word\n"),
+    fill("a  \n"),
+    fill("> a\n"),
+    fill("- a\n"),
+    fill("- a\n\n"),
+    fill("| a | b |\n"),
+    "| a |\n|---|\n" + fill("| b |\n"),
+    fill("a\r\n"),
+  ]
+  for (const text of texts) {
+    const start = performance.now()
+    markdownToHtml(text)
+    const time = performance.now() - start
+    // Each of these takes some milliseconds. A text that is read again at each of its marks
+    // takes seconds.
+    assert.ok(time < 1000, `${JSON.stringify(text.slice(0, 24))}…: ${Math.round(time)} ms`)
+  }
+})
+
+test("lets a line with no mark go on only with a paragraph of a quote or of an item", () => {
+  assert.equal(html("> text\nmore"), "<blockquote><p>textmore</p></blockquote>")
+  assert.equal(html("> - item\nmore"), "<blockquote><ul><li>itemmore</li></ul></blockquote>")
+  assert.equal(html("> # Title\nOutside"), "<blockquote><h1>Title</h1></blockquote><p>Outside</p>")
+  assert.equal(
+    html("> Title\n> ===\nOutside"),
+    "<blockquote><h1>Title</h1></blockquote><p>Outside</p>",
+  )
+  assert.equal(html("> ---\nOutside"), "<blockquote><hr></blockquote><p>Outside</p>")
+  assert.equal(
+    html("> ```\n> code\n> ```\nOutside"),
+    "<blockquote><pre><code>code</code></pre></blockquote><p>Outside</p>",
+  )
+  // A block of code that has no end in the quote ends with the quote.
+  assert.equal(
+    html("> ```\n> code\nOutside"),
+    "<blockquote><pre><code>code</code></pre></blockquote><p>Outside</p>",
+  )
+  assert.equal(
+    html("> a\n\n> b"),
+    "<blockquote><p>a</p></blockquote><blockquote><p>b</p></blockquote>",
+  )
+
+  assert.equal(html("- item\nmore"), "<ul><li>itemmore</li></ul>")
+  assert.equal(html("- # Title\nOutside"), "<ul><li><h1>Title</h1></li></ul><p>Outside</p>")
+  assert.equal(
+    html("- ```\n  code\n  ```\nOutside"),
+    "<ul><li><pre><code>code</code></pre></li></ul><p>Outside</p>",
+  )
+  assert.equal(
+    html("- item\n| a |\n|---|\n| 1 |"),
+    "<ul><li>item</li></ul><table><thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>",
+  )
+  assert.equal(html("1. - \nOutside"), "<ol><li><ul><li></li></ul></li></ol><p>Outside</p>")
 })
 
 test("escapes text, and tells a safe address", () => {
