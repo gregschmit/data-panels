@@ -10,11 +10,23 @@ const languages = readdirSync(folder)
   .map((file) => file.replace(/\.js$/, ""))
 
 const marks = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name).sort()
-// The values that the panel gives to an entry that is a function in English.
+// A value for each mark. No two are the same, so a text shows which value it left out.
 const VALUES = {
-  deleteManyQuestion: { count: 12 },
-  deleted: { count: 12 },
-  deletedSome: { done: 3, count: 12, error: "No." },
+  count: 12,
+  done: 3,
+  error: "No.",
+  shown: 4,
+  number: 7,
+  record: "User",
+  field: "Email",
+  id: 9,
+}
+// The values that the panel gives to an entry that is a function in English.
+const GIVEN = {
+  deleteManyQuestion: ["count"],
+  deleted: ["count"],
+  deletedSome: ["done", "count", "error"],
+  doneSome: ["done", "count", "error"],
 }
 
 test("ships the tables of these languages", () => {
@@ -35,19 +47,22 @@ for (const language of languages) {
         assert.deepEqual(marks(entry), marks(english), key)
       }
 
-      // An entry with a number says the number, and no mark is left in the text.
-      const values =
-        VALUES[key] ?? Object.fromEntries(marks(String(english)).map((name) => [name, 12]))
+      // An entry says each value that it gets, and no mark is left in the text.
+      assert.ok(typeof english === "string" || GIVEN[key], `the values of ${key}`)
+      const names = GIVEN[key] ?? marks(english)
       for (const count of [0, 1, 2, 3, 11, 100]) {
-        const given = "count" in values ? { ...values, count } : values
-        const text = phrase(table, key, given)
-        assert.ok(text.trim(), key)
-        assert.deepEqual(marks(text), [], `${key}: ${text}`)
-        if ("error" in given) {
-          assert.ok(text.includes(given.error), `${key}: ${text}`)
+        const given = Object.fromEntries(names.map((name) => [name, VALUES[name]]))
+        if ("count" in given) {
+          given.count = count
         }
-        if ("count" in given && count > 2) {
-          assert.ok(text.includes(String(count)), `${key}: ${text}`)
+        const text = phrase(table, key, given)
+        assert.ok(text.trim() && !text.includes("undefined"), `${key}: ${text}`)
+        assert.deepEqual(marks(text), [], `${key}: ${text}`)
+        for (const [name, value] of Object.entries(given)) {
+          // A language can write a small number as a word.
+          if (name !== "count" || count > 2) {
+            assert.ok(text.includes(String(value)), `${key} has no ${name}: ${text}`)
+          }
         }
       }
     }

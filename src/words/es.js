@@ -8,7 +8,7 @@ export default {
   records: "Registros",
   true: "Sí",
   false: "No",
-  null: "Nulo",
+  null: "Vacío",
 
   // Buttons.
   show: "Ver",
@@ -30,7 +30,7 @@ export default {
   create: "Crear",
   update: "Actualizar",
   clear: "Limpiar",
-  dismiss: "Descartar",
+  dismiss: "Cerrar",
   undo: "Deshacer",
   remove: "Quitar",
   tryAgain: "Reintentar",
@@ -52,7 +52,7 @@ export default {
   searchField: "Buscar {field}",
   addFilter: "Añadir filtro",
   removeFilter: "Quitar el filtro {field}",
-  noFilter: "No existe ese filtro.",
+  noFilter: "No se encontró ningún filtro.",
   rangeFrom: "{field} desde",
   rangeTo: "{field} hasta",
   filters: "Filtros",
@@ -87,16 +87,16 @@ export default {
   deleted: ({ count }) =>
     count === 1 ? "Se eliminó 1 registro." : `Se eliminaron ${count} registros.`,
   deletedSome: ({ done, count, error }) => `Eliminados: ${done} de ${count}. ${error}`,
-  doneSome: "Hecho para {done} de {count} registros. {error}",
-  recordsChanged: "Los registros cambiaron, así que no se hizo nada.",
+  doneSome: ({ done, count, error }) => `Completado para ${done} de ${records(count)}. ${error}`,
+  recordsChanged: "Los registros cambiaron, por lo que no se realizó ninguna acción.",
   listChanged: "La lista cambió durante la exportación. Pueden faltar registros en el archivo.",
   listMoved:
     "La lista cambió mientras se cargaba. Pueden faltar registros. Recargue para cargarla de nuevo.",
-  tooMany: "Demasiados registros: aquí solo están los primeros {count}.",
+  tooMany: "Demasiados registros: solo se muestran los primeros {count}.",
 
   // Problems.
   expectedRecord: "Se esperaba un registro",
-  expectedOne: "Se esperaba un registro, pero llegó una lista",
+  expectedOne: "Se esperaba un registro, pero se recibió una lista",
   expectedList: "Se esperaba una lista de registros",
   invalidPayload: "La respuesta no es una lista ni un registro.",
   requestFailed: "La solicitud falló ({error})",

@@ -116,13 +116,16 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-// An API can give a record that it wrote an empty set of errors.
+// An API can give a record that it wrote an empty set of errors: `{}`, `{ base: [] }` or `false`.
 function hasErrors(errors) {
   if (Array.isArray(errors)) {
-    return errors.length > 0
+    return errors.some(hasErrors)
+  }
+  if (isObject(errors)) {
+    return Object.values(errors).some(hasErrors)
   }
 
-  return isObject(errors) ? Object.keys(errors).length > 0 : !isBlank(errors)
+  return !isBlank(errors) && errors !== false
 }
 
 // The token that a Rails or Django page expects with a write. Other origins never get it.
@@ -792,12 +795,14 @@ export class DataPanel extends LitElement {
     if (!quiet) {
       this._busy = true
     }
-    // This load has every change that the server told of until now.
+    // This load has every change that the server told of until now. So a load of one record
+    // that is still on its way has nothing to add, and must not hold back a later change.
     clearTimeout(this._liveTimer)
     this._liveTimer = null
     this._liveMissed = false
     this._liveWhole = false
     this._liveOnes = new Map()
+    this._liveLoads = new Map()
     this._loading = true
 
     const state = this._listState()
@@ -1578,7 +1583,7 @@ export class DataPanel extends LitElement {
       const load = { again: false }
       this._liveLoads.set(id, load)
       const result = await this._request(this._recordUrl(old))
-      // The updates stopped during the load.
+      // The updates stopped during the load, or a load of the list started.
       if (this._liveLoads.get(id) !== load) {
         return
       }
@@ -3411,7 +3416,7 @@ export class DataPanel extends LitElement {
       // The records of the write, each with the number of its form.
       const list = []
       const add = (item, data) => list.push({ uid: item.uid, data })
-      // The records that the user made or changed, by the number of their form.
+      // The records that the user made, changed or removed, by the number of their form.
       const edited = []
       let changed = false
 
@@ -3419,6 +3424,7 @@ export class DataPanel extends LitElement {
         const pk = item.record?.[association.pk]
         if (item.removed) {
           changed = true
+          edited.push(item.uid)
           if (destroyKey) {
             add(item, { [association.pk]: pk, [destroyKey]: true })
           }

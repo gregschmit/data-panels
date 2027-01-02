@@ -88,7 +88,7 @@ export const WORDS = {
   deleteManyQuestion: ({ count }) => `Are you sure you want to delete ${records(count)}?`,
   deleted: ({ count }) => `Deleted ${records(count)}.`,
   deletedSome: ({ done, count, error }) => `Deleted ${done} of ${records(count)}. ${error}`,
-  doneSome: "Done for {done} of {count} records. {error}",
+  doneSome: ({ done, count, error }) => `Done for ${done} of ${records(count)}. ${error}`,
   recordsChanged: "The records changed, so nothing was done.",
   listChanged: "The list changed during the export. Records can be missing from the file.",
   listMoved: "The list changed while it loaded. Records can be missing. Refresh to load it again.",

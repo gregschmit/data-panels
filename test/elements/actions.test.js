@@ -287,6 +287,15 @@ test("deletes the selected records with the request that the page describes", as
   await deleteRows(panel, [])
   assert.equal(alertText(panel, "success"), "Deleted 2 records.")
   assert.deepEqual(gone, [2, 3, 2, 2, 3])
+
+  const alsoFine = [
+    { id: 2, errors: false },
+    { id: 3, errors: { base: [], name: [""] } },
+  ]
+  answer = () => Response.json({ records: alsoFine })
+  await deleteRows(panel, [])
+  assert.equal(alertText(panel, "success"), "Deleted 2 records.")
+  assert.deepEqual(gone, [2, 3, 2, 2, 3, 2, 3])
 })
 
 test("sends no request when the body of the page for a delete of many fails", async () => {

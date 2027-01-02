@@ -512,65 +512,158 @@ test("finds the resource of a field that holds keys, by the name of the field", 
   const keys = { type: "array", items: key }
   const uuid = { type: "string", format: "uuid" }
   const list = { get: { responses: {} } }
-  const doc = {
-    openapi: "3.0.3",
-    info: { title: "Shop" },
-    paths: {
-      "/api/users/": list,
-      "/api/users/{id}/": record({
-        id: key,
-        age: key,
-        team: { ...key, nullable: true },
-        teams: keys,
-        category_id: uuid,
-        userGroupIds: keys,
-        emails: key,
-        status: key,
-        role: { type: "integer", enum: [1, 2] },
-        tags: { type: "array", items: { type: "string" } },
-        address: key,
-      }),
-      "/api/teams/": list,
-      "/api/teams/{slug}/": record({ slug: { type: "string" }, name: { type: "string" } }),
-      "/api/categories/": list,
-      "/api/categories/{pk}/": record({ id: uuid }),
-      "/api/user-groups/": list,
-      "/api/user-groups/{id}/": record({ id: key }),
-      "/api/emails/": list,
-      "/api/emails/{id}/": record({ id: key, user: key }),
-      // A list with no path for one record is no resource.
-      "/api/statuses/": list,
-      // Two lists have this name.
-      "/api/addresses/": list,
-      "/api/addresses/{id}/": record({ id: key }),
-      "/api/old/addresses/": list,
-      "/api/old/addresses/{id}/": record({ id: key }),
-      // A list inside a record.
-      "/api/users/{id}/tags/": list,
-      "/api/users/{id}/tags/{tag}/": record({ id: key }),
-    },
+  const paths = {
+    "/api/users/": list,
+    "/api/users/{id}/": record({
+      id: key,
+      age: key,
+      team: { ...key, nullable: true },
+      teams: keys,
+      category_id: uuid,
+      userGroupIds: keys,
+      emails: key,
+      status: key,
+      role: { type: "integer", enum: [1, 2] },
+      tags: keys,
+      labels: { type: "array", items: { type: "string" } },
+      address: key,
+      // The key of the other resource is of another kind.
+      category: key,
+      place: key,
+      // A number with a limit is no key.
+      order: { ...key, minimum: 0 },
+      // The API does not give this list.
+      upload_id: key,
+    }),
+    "/api/teams/": list,
+    "/api/teams/{id}/": record({ id: key, name: { type: "string" } }),
+    "/api/categories/": list,
+    "/api/categories/{pk}/": record({ id: uuid }),
+    "/api/user-groups/": list,
+    "/api/user-groups/{id}/": record({ id: key }),
+    "/api/emails/": list,
+    "/api/emails/{id}/": record({ id: key, user: key }),
+    "/api/places/": list,
+    "/api/places/{slug}/": record({ slug: { type: "string" } }),
+    "/api/orders/": list,
+    "/api/orders/{id}/": record({ id: key }),
+    "/api/labels/": list,
+    "/api/labels/{id}/": record({ id: key }),
+    "/api/uploads/": { post: {} },
+    "/api/uploads/{id}/": record({ id: key }),
+    // A list with no path for one record is no resource.
+    "/api/statuses/": list,
+    // Two lists have this name.
+    "/api/addresses/": list,
+    "/api/addresses/{id}/": record({ id: key }),
+    "/api/old/addresses/": list,
+    "/api/old/addresses/{id}/": record({ id: key }),
+    // A list inside a record.
+    "/api/users/{id}/tags/": list,
+    "/api/users/{id}/tags/{tag}/": record({ id: key }),
   }
+  const doc = { openapi: "3.0.3", info: { title: "Shop" }, paths }
+  const associations = (src) =>
+    Object.entries(describeOpenAPI(doc, src).fields)
+      .filter(([, field]) => field.association)
+      .map(([name, { association }]) => [name, association.src, association.many, association.pk])
 
   const { fields } = describeOpenAPI(doc, "https://shop.test/v2/api/users/?age=3")
-  const found = Object.entries(fields)
-    .filter(([, field]) => field.association)
-    .map(([name, { association }]) => [name, association.src, association.many, association.pk])
-  assert.deepEqual(found, [
-    ["team", "https://shop.test/v2/api/teams/", false, "slug"],
-    ["teams", "https://shop.test/v2/api/teams/", true, "slug"],
+  assert.deepEqual(associations("https://shop.test/v2/api/users/?age=3"), [
+    ["team", "https://shop.test/v2/api/teams/", false, "id"],
+    ["teams", "https://shop.test/v2/api/teams/", true, "id"],
     ["category_id", "https://shop.test/v2/api/categories/", false, "id"],
     ["userGroupIds", "https://shop.test/v2/api/user-groups/", true, "id"],
   ])
   assert.deepEqual(fields.teams.association, {
     many: true,
     param: "teams",
-    pk: "slug",
+    pk: "id",
     nested: null,
     fields: null,
     src: "https://shop.test/v2/api/teams/",
   })
 
+  // A relative URL keeps its form.
+  assert.deepEqual(
+    associations("api/users/").map(([, src]) => src),
+    ["api/teams/", "api/teams/", "api/categories/", "api/user-groups/"],
+  )
+  assert.deepEqual(
+    associations("../api/users").map(([, src]) => src),
+    ["../api/teams/", "../api/teams/", "../api/categories/", "../api/user-groups/"],
+  )
+
   const emails = describeOpenAPI(doc, "/api/emails")
   assert.equal(emails.fields.user.association.src, "/api/users/")
   assert.equal(emails.fields.id.association, undefined, "the key of the record itself")
+})
+
+test("reads a type that is one level down in the schema", () => {
+  const json = (schema) => ({ content: { "application/json": { schema } } })
+  const record = (properties) => ({
+    get: { responses: { 200: json({ type: "object", properties }) } },
+  })
+  const list = { get: { responses: { 200: json({ type: "array", items: {} }) } } }
+  const orNull = (schema) => ({ anyOf: [schema, { type: "null" }] })
+  const doc = {
+    openapi: "3.1.0",
+    info: { title: "Shop" },
+    components: { schemas: { Id: { type: "integer" }, Day: { type: "string", format: "date" } } },
+    paths: {
+      "/users": list,
+      "/users/{id}": record({
+        id: { type: "integer" },
+        // Pydantic writes a value that can be null this way.
+        age: { ...orNull({ type: "integer", minimum: 0 }), title: "Years" },
+        born: orNull({ $ref: "#/components/schemas/Day" }),
+        site: { oneOf: [{ type: "null" }, { type: "string", format: "uri" }] },
+        tags: orNull({ type: "array", items: { type: "string", enum: ["a", "b"] } }),
+        // OpenAPI 3.0 adds a word to a `$ref` this way.
+        count: { allOf: [{ $ref: "#/components/schemas/Id" }], nullable: true },
+        either: { anyOf: [{ type: "integer" }, { type: "string" }] },
+        both: { allOf: [{ type: "integer" }, { minimum: 1 }] },
+        team_id: orNull({ type: "integer" }),
+        group_ids: orNull({ type: "array", items: orNull({ type: "integer" }) }),
+        owner: { allOf: [{ $ref: "#/components/schemas/Id" }], nullable: true },
+      }),
+      "/teams": list,
+      "/teams/{id}": record({ id: orNull({ type: "integer" }) }),
+      "/groups": list,
+      "/groups/{id}": record({ id: { $ref: "#/components/schemas/Id" } }),
+      "/owners": list,
+      "/owners/{id}": record({ id: { type: "integer" } }),
+    },
+  }
+
+  const { fields } = describeOpenAPI(doc, "/users")
+  const types = Object.fromEntries(Object.entries(fields).map(([name, { type }]) => [name, type]))
+  assert.deepEqual(types, {
+    id: "integer",
+    age: "integer",
+    born: "date",
+    site: "string",
+    tags: "array",
+    count: "integer",
+    either: "string",
+    both: "string",
+    team_id: "integer",
+    group_ids: "array",
+    owner: "integer",
+  })
+  assert.equal(fields.age.label, "Years")
+  assert.equal(fields.site.inputOptions.inputmode, "url")
+  assert.deepEqual(
+    fields.tags.options.map((option) => option.value),
+    ["a", "b"],
+  )
+  assert.equal(fields.tags.multiple, true)
+
+  assert.equal(fields.team_id.association.src, "/teams")
+  assert.deepEqual(
+    [fields.group_ids.association.src, fields.group_ids.association.many],
+    ["/groups", true],
+  )
+  assert.equal(fields.owner.association.src, "/owners")
+  assert.equal(fields.age.association, undefined)
 })

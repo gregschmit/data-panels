@@ -767,6 +767,34 @@ test("shows the errors that the API gives for each record of a subform", async (
   assert.equal(text(whole.querySelector(":scope > .dp-invalid-text")), "Too many emails.")
 })
 
+test("puts an error that names no record at the one record that the user removed", async () => {
+  // Rails names the field of the error, and not the record.
+  const refuse = (url, init) =>
+    init.method === "PATCH"
+      ? {
+          ok: false,
+          status: 422,
+          statusText: "Unprocessable Content",
+          text: async () => JSON.stringify({ errors: { "emails.base": ["Cannot remove it."] } }),
+        }
+      : fetch(url, init)
+  const panel = await mount("/api/users", { ...SUBFORM, fetch: refuse })
+
+  await click(panel, rows(panel)[1], "Edit")
+  const form = panel.querySelector(".dp-edit form")
+  const list = form.querySelector("[data-dp-sub=emails]")
+  await click(panel, subItems(form)[1], "Remove")
+  await submit(panel, form)
+  assert.match(text(subItems(form)[1].querySelector(".dp-invalid-text")), /Cannot remove it\./)
+  assert.ok(!list.querySelector(":scope > .dp-invalid-text"))
+
+  // The user also changed a record: the panel cannot tell which of the two the error is of.
+  fill(subItems(form)[0], "email", "a@example.com")
+  await submit(panel, form)
+  assert.match(text(list.querySelector(":scope > .dp-invalid-text")), /Cannot remove it\./)
+  assert.ok(!subItems(form).some((item) => item.querySelector(".dp-invalid-text")))
+})
+
 test("does not send again the choice of a record that a refresh changed", async () => {
   mock.api = createMockApi()
   const panel = await mount("/api/users", {

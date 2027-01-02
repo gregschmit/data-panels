@@ -189,6 +189,23 @@ test("turns on the sorting, the search and the filters that the schema declares"
   assert.equal(any.searchable, true)
 })
 
+test("sorts by a field that holds a key, but not by one that holds records", () => {
+  const association = { param: "team", pk: "id", nested: null, fields: null, src: "/teams" }
+  const schema = {
+    queryParams: ["ordering"],
+    fields: {
+      team: { type: "integer", association: { ...association, many: false } },
+      teams: { type: "array", association: { ...association, many: true } },
+      owner: { type: "object", association: { ...association, many: false } },
+    },
+  }
+  const { fields } = buildResource(mergeConfig({ src: "/a" }), schema)
+
+  assert.equal(fields.team.sortable, true, "the API sorts by the key, as by any number")
+  assert.equal(fields.teams.sortable, false)
+  assert.equal(fields.owner.sortable, false)
+})
+
 test("gives each form the fields that its write takes", () => {
   const schema = {
     fields: { id: { type: "integer" }, name: { type: "string" }, invite: { type: "string" } },

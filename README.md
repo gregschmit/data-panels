@@ -329,8 +329,17 @@ associations, so the panel knows them.
 An OpenAPI document of a whole API, such as that of drf-spectacular, says only that a key is a
 number. There the name of the field tells the panel which resource of the document the key
 belongs to: `user` or `user_id` is a record of `/users`, and `teams` or `team_ids` is a list of
-records of `/teams`. The key must be a whole number or a UUID. Set `association: false` for a
-field that only looks like a key.
+records of `/teams`. The rule is careful, because a number such as `order` can be a place in
+a list and not a key:
+
+- The key is a whole number or a UUID, and the key of the other resource is of the same kind.
+- A number with a limit (`minimum`, `maximum`) is not a key. drf-spectacular gives the limits
+  of the column to each number that is no key.
+- The API gives the list of the other resource (`GET`), because the panel reads the names of
+  its records there.
+
+Set `association: false` for a field that only looks like a key. A column of keys sorts by the
+key, not by the name that shows.
 
 For another API, or another name, describe the associations in `fieldConfig`:
 

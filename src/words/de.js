@@ -10,7 +10,7 @@ export default {
   records: "Datensätze",
   true: "Ja",
   false: "Nein",
-  null: "Null",
+  null: "Leer",
 
   // Buttons.
   show: "Anzeigen",
@@ -31,8 +31,8 @@ export default {
   save: "Speichern",
   create: "Anlegen",
   update: "Aktualisieren",
-  clear: "Leeren",
-  dismiss: "Ausblenden",
+  clear: "Zurücksetzen",
+  dismiss: "Schließen",
   undo: "Rückgängig",
   remove: "Entfernen",
   tryAgain: "Erneut versuchen",
@@ -54,7 +54,7 @@ export default {
   searchField: "{field} suchen",
   addFilter: "Filter hinzufügen",
   removeFilter: "Filter {field} entfernen",
-  noFilter: "Kein solcher Filter.",
+  noFilter: "Kein passender Filter.",
   rangeFrom: "{field} von",
   rangeTo: "{field} bis",
   filters: "Filter",
@@ -89,16 +89,16 @@ export default {
   deleted: ({ count }) => `${records(count)} gelöscht.`,
   deletedSome: ({ done, count, error }) => `${done} von ${ofRecords(count)} gelöscht. ${error}`,
   doneSome: ({ done, count, error }) => `Für ${done} von ${ofRecords(count)} erledigt. ${error}`,
-  recordsChanged: "Die Datensätze haben sich geändert, daher wurde nichts getan.",
+  recordsChanged: "Die Datensätze haben sich geändert; es wurde keine Aktion ausgeführt.",
   listChanged:
     "Die Liste hat sich während des Exports geändert. In der Datei können Datensätze fehlen.",
   listMoved:
     "Die Liste hat sich beim Laden geändert. Es können Datensätze fehlen. Laden Sie sie neu.",
-  tooMany: "Zu viele Datensätze: Hier sind nur die ersten {count}.",
+  tooMany: "Zu viele Datensätze: Es werden nur die ersten {count} angezeigt.",
 
   // Problems.
   expectedRecord: "Ein Datensatz wurde erwartet",
-  expectedOne: "Ein Datensatz wurde erwartet, aber eine Liste kam",
+  expectedOne: "Ein Datensatz wurde erwartet, aber eine Liste wurde empfangen",
   expectedList: "Eine Liste von Datensätzen wurde erwartet",
   invalidPayload: "Die Antwort ist weder eine Liste noch ein Datensatz.",
   requestFailed: "Anfrage fehlgeschlagen ({error})",

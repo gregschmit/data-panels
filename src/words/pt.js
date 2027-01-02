@@ -8,7 +8,7 @@ export default {
   records: "Registros",
   true: "Sim",
   false: "Não",
-  null: "Nulo",
+  null: "Vazio",
 
   // Buttons.
   show: "Ver",
@@ -52,7 +52,7 @@ export default {
   searchField: "Buscar {field}",
   addFilter: "Adicionar filtro",
   removeFilter: "Remover o filtro {field}",
-  noFilter: "Esse filtro não existe.",
+  noFilter: "Nenhum filtro encontrado.",
   rangeFrom: "{field} de",
   rangeTo: "{field} até",
   filters: "Filtros",
@@ -75,7 +75,7 @@ export default {
   count: "{shown} no total",
   countOf: "{shown} de {count} no total",
   selected: ({ count }) => (count === 1 ? "1 selecionado" : `${count} selecionados`),
-  andMore: "+{count} mais",
+  andMore: "e mais {count}",
   toBeRemoved: "Será removido ao salvar.",
   reconnecting: "Reconectando…",
   connectedAgain: "Conexão restabelecida.",
@@ -86,16 +86,16 @@ export default {
   deleteManyQuestion: ({ count }) => `Tem certeza de que deseja excluir ${records(count)}?`,
   deleted: ({ count }) => (count === 1 ? "1 registro excluído." : `${count} registros excluídos.`),
   deletedSome: ({ done, count, error }) => `Excluídos: ${done} de ${count}. ${error}`,
-  doneSome: "Feito para {done} de {count} registros. {error}",
-  recordsChanged: "Os registros mudaram, então nada foi feito.",
+  doneSome: ({ done, count, error }) => `Concluído para ${done} de ${records(count)}. ${error}`,
+  recordsChanged: "Os registros mudaram, portanto nenhuma ação foi executada.",
   listChanged: "A lista mudou durante a exportação. Podem faltar registros no arquivo.",
   listMoved:
-    "A lista mudou enquanto carregava. Podem faltar registros. Recarregue para carregá-la de novo.",
-  tooMany: "Registros demais: só os primeiros {count} estão aqui.",
+    "A lista mudou durante o carregamento. Podem faltar registros. Recarregue para atualizar.",
+  tooMany: "Muitos registros: apenas os primeiros {count} são exibidos.",
 
   // Problems.
   expectedRecord: "Era esperado um registro",
-  expectedOne: "Era esperado um registro, mas veio uma lista",
+  expectedOne: "Era esperado um registro, mas foi recebida uma lista",
   expectedList: "Era esperada uma lista de registros",
   invalidPayload: "A resposta não é uma lista nem um registro.",
   requestFailed: "A solicitação falhou ({error})",

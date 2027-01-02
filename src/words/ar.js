@@ -7,7 +7,7 @@ const forms = new Intl.PluralRules("ar")
 // 10, and for 11 to 99.
 function records(count) {
   return {
-    zero: "0 سجل",
+    zero: "0 سجلات",
     one: "سجل واحد",
     two: "سجلين",
     few: `${count} سجلات`,
@@ -44,7 +44,7 @@ export default {
   create: "إنشاء",
   update: "تحديث",
   clear: "مسح",
-  dismiss: "تجاهل",
+  dismiss: "إغلاق",
   undo: "تراجع",
   remove: "إزالة",
   tryAgain: "إعادة المحاولة",
@@ -65,7 +65,7 @@ export default {
   search: "بحث",
   searchField: "بحث في {field}",
   addFilter: "إضافة تصفية",
-  removeFilter: "إزالة التصفية {field}",
+  removeFilter: "إزالة عامل التصفية {field}",
   noFilter: "لا توجد تصفية بهذا الاسم.",
   rangeFrom: "{field} من",
   rangeTo: "{field} إلى",
@@ -78,7 +78,7 @@ export default {
   page: "الصفحة",
   pageNumber: "الصفحة {number}",
   goToPage: "الانتقال إلى الصفحة",
-  perPage: "لكل صفحة",
+  perPage: "في الصفحة",
   recordsPerPage: "عدد السجلات في الصفحة",
 
   // What the panel says of its state. A number after the words needs no form of the noun.
@@ -96,19 +96,19 @@ export default {
   notPermitted: "بعض السجلات المحددة لا تسمح بذلك.",
 
   // Questions and results.
-  deleteQuestion: "هل أنت متأكد أنك تريد حذف هذا السجل؟",
-  deleteManyQuestion: ({ count }) => `هل أنت متأكد أنك تريد حذف ${records(count)}؟`,
+  deleteQuestion: "هل أنت متأكد من حذف هذا السجل؟",
+  deleteManyQuestion: ({ count }) => `هل أنت متأكد من حذف ${records(count)}؟`,
   deleted: ({ count }) => `تم حذف ${records(count)}.`,
   deletedSome: "تم حذف {done} من {count}. {error}",
   doneSome: "تم التنفيذ على {done} من {count}. {error}",
-  recordsChanged: "تغيّرت السجلات، فلم يُنفَّذ شيء.",
-  listChanged: "تغيّرت القائمة أثناء التصدير. قد تنقص الملف بعض السجلات.",
-  listMoved: "تغيّرت القائمة أثناء تحميلها. قد تنقص بعض السجلات. أعد التحميل لتحميلها من جديد.",
-  tooMany: "السجلات كثيرة جدًا: تظهر هنا أول {count} فقط.",
+  recordsChanged: "تغيّرت السجلات، لذا لم يُنفَّذ أي إجراء.",
+  listChanged: "تغيّرت القائمة أثناء التصدير. قد تكون بعض السجلات مفقودة في الملف.",
+  listMoved: "تغيّرت القائمة أثناء التحميل. قد تكون بعض السجلات مفقودة. أعد التحميل لعرضها من جديد.",
+  tooMany: "السجلات كثيرة جدًا: تُعرض هنا أول {count} منها فقط.",
 
   // Problems.
   expectedRecord: "كان المتوقع سجلًا واحدًا",
-  expectedOne: "كان المتوقع سجلًا واحدًا، لكن وصلت قائمة",
+  expectedOne: "كان المتوقع سجلًا واحدًا، لكن وردت قائمة",
   expectedList: "كان المتوقع قائمة سجلات",
   invalidPayload: "الرد ليس قائمة وليس سجلًا.",
   requestFailed: "فشل الطلب ({error})",

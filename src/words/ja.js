@@ -36,7 +36,7 @@ export default {
   next: "次へ",
 
   // Titles and names of controls.
-  newRecord: "{record}を作成",
+  newRecord: "新規{record}",
   showRecord: "{record}を表示",
   editRecord: "{record}を編集",
   editField: "{field}を編集",
@@ -50,7 +50,7 @@ export default {
   searchField: "{field}を検索",
   addFilter: "フィルターを追加",
   removeFilter: "フィルター「{field}」を外す",
-  noFilter: "そのフィルターはありません。",
+  noFilter: "該当するフィルターはありません。",
   rangeFrom: "{field}（開始）",
   rangeTo: "{field}（終了）",
   filters: "フィルター",
@@ -74,7 +74,7 @@ export default {
   countOf: "{count} 件中 {shown} 件",
   selected: "{count} 件を選択中",
   andMore: "ほか {count} 件",
-  toBeRemoved: "保存すると削除されます。",
+  toBeRemoved: "保存すると外されます。",
   reconnecting: "再接続中…",
   connectedAgain: "再接続しました。",
   notPermitted: "選択したレコードの一部では、この操作はできません。",
@@ -85,16 +85,17 @@ export default {
   deleted: "{count} 件のレコードを削除しました。",
   deletedSome: "{count} 件中 {done} 件を削除しました。{error}",
   doneSome: "{count} 件中 {done} 件を処理しました。{error}",
-  recordsChanged: "レコードが変更されたため、何も行いませんでした。",
-  listChanged: "エクスポート中に一覧が変更されました。ファイルにないレコードがあるかもしれません。",
+  recordsChanged: "レコードが変更されたため、操作を中止しました。",
+  listChanged:
+    "エクスポート中に一覧が変更されました。ファイルに含まれていないレコードがある可能性があります。",
   listMoved:
-    "読み込み中に一覧が変更されました。表示されていないレコードがあるかもしれません。再読み込みしてください。",
+    "読み込み中に一覧が変更されました。表示されていないレコードがある可能性があります。再読み込みしてください。",
   tooMany: "レコードが多すぎます。最初の {count} 件だけを表示しています。",
 
   // Problems.
-  expectedRecord: "1 件のレコードが必要です",
-  expectedOne: "1 件のレコードが必要ですが、一覧が返されました",
-  expectedList: "レコードの一覧が必要です",
+  expectedRecord: "応答が 1 件のレコードではありません",
+  expectedOne: "1 件のレコードではなく、一覧が返されました",
+  expectedList: "応答がレコードの一覧ではありません",
   invalidPayload: "応答が一覧でもレコードでもありません。",
   requestFailed: "リクエストに失敗しました（{error}）",
   badResponse: "不正な応答です（JSON が無効）",
@@ -102,5 +103,5 @@ export default {
   mustBeNumber: "数値で入力してください",
   mustBeDateTime: "日時で入力してください",
   mustBeJSON: "有効な JSON で入力してください",
-  tooLarge: "大きすぎます",
+  tooLarge: "値が大きすぎます",
 }

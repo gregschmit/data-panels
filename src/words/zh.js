@@ -51,7 +51,7 @@ export default {
   searchField: "搜索{field}",
   addFilter: "添加筛选",
   removeFilter: "移除筛选“{field}”",
-  noFilter: "没有这个筛选。",
+  noFilter: "没有匹配的筛选条件。",
   rangeFrom: "{field}（起）",
   rangeTo: "{field}（止）",
   filters: "筛选",
@@ -62,7 +62,7 @@ export default {
   any: "全部",
   page: "页码",
   pageNumber: "第 {number} 页",
-  goToPage: "跳转到页",
+  goToPage: "跳转至页码",
   perPage: "条/页",
   recordsPerPage: "每页记录数",
 
@@ -89,7 +89,7 @@ export default {
   recordsChanged: "记录已变化，未执行任何操作。",
   listChanged: "导出期间列表发生了变化，文件中可能缺少记录。",
   listMoved: "加载期间列表发生了变化，可能缺少记录。请刷新以重新加载。",
-  tooMany: "记录过多：这里只有前 {count} 条。",
+  tooMany: "记录过多：仅显示前 {count} 条。",
 
   // Problems.
   expectedRecord: "应为一条记录",

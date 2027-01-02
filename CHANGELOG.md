@@ -13,6 +13,9 @@
 - In an OpenAPI document of a whole API, such as that of drf-spectacular, the panel finds the
   resource of a field that holds keys by the name of the field (`user`, `team_ids`). It shows
   the records in place of the keys, and the form lets the user choose them.
+- A field has its type when the schema keeps the type one level down: beside a null in `anyOf`
+  (Pydantic, FastAPI), or alone in `allOf`. Such a field was text before.
+- A column of an association sorts when its values are keys.
 
 ## 0.1.0 - 2027-01-01
 

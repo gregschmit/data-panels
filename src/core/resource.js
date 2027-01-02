@@ -600,9 +600,7 @@ export function buildResource(config, schema = null, sample = null) {
         (fromConfig.readonly ?? (name === pkField || (fromSchema.readonly ?? !editable))),
       writeOnly: fromConfig.writeOnly ?? fromSchema.writeOnly ?? false,
       required: fromConfig.required ?? fromSchema.required ?? false,
-      sortable: computed
-        ? false
-        : (fromConfig.sortable ?? (nested || association ? false : canSort)),
+      sortable: computed ? false : (fromConfig.sortable ?? (nested ? false : canSort)),
       options,
       multiple,
       default: fromConfig.default ?? fromSchema.default,

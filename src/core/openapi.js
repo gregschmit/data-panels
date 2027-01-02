@@ -223,6 +223,33 @@ function recordSchema(doc, schema, paged = false, depth = 0) {
   return schema
 }
 
+/**
+ * A schema can keep its type one level down: beside a null in `anyOf` (Pydantic does this for
+ * a value that can be null), or alone in `allOf` (the way of OpenAPI 3.0 to add a word to a
+ * `$ref`). Give that one schema, with what the outer schema adds to it.
+ */
+function unwrap(doc, node) {
+  const property = deref(doc, node)
+  if (!property || typeof property !== "object" || property.type !== undefined) {
+    return property
+  }
+
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    const parts = (Array.isArray(property[key]) ? property[key] : []).map((item) =>
+      deref(doc, item),
+    )
+    const real = parts.filter((part) => part?.type !== "null")
+    const alone = key === "allOf" ? parts.length === 1 : real.length === 1
+    if (alone && real[0] && typeof real[0] === "object") {
+      const { [key]: taken, ...outer } = property
+
+      return { ...real[0], ...outer }
+    }
+  }
+
+  return property
+}
+
 function fieldType(property) {
   const types = [].concat(property.type ?? [])
   let type = types.find((item) => item !== "null") ?? "string"
@@ -280,7 +307,8 @@ function schemaField(doc, name, rawProperty, required) {
   // A schema can be `true` or `false` in place of an object: it says nothing about the field.
   const found = deref(doc, rawProperty)
   const property = found && typeof found === "object" ? found : {}
-  const field = { type: fieldType(property) }
+  const typed = unwrap(doc, property)
+  const field = { type: fieldType(typed) }
 
   if (property.title) field.label = property.title
   if (property.readOnly) field.readonly = true
@@ -290,13 +318,13 @@ function schemaField(doc, name, rawProperty, required) {
 
   const options = fieldOptions(doc, property)
   if (options) field.options = options
-  if (field.type === "string" && !options && INPUT_OPTIONS[property.format]) {
-    field.inputOptions = { ...INPUT_OPTIONS[property.format] }
+  if (field.type === "string" && !options && INPUT_OPTIONS[typed.format]) {
+    field.inputOptions = { ...INPUT_OPTIONS[typed.format] }
   }
 
   // A list of options, such as a multiple choice.
   if (field.type === "array" && !options) {
-    const itemOptions = fieldOptions(doc, deref(doc, property.items) || {})
+    const itemOptions = fieldOptions(doc, deref(doc, typed.items) || {})
     if (itemOptions) {
       field.options = itemOptions
       field.multiple = true
@@ -330,11 +358,23 @@ function memberPattern(base) {
 // A name with no case and no separators: `user_groups`, `user-groups` and `userGroups` are one.
 const plain = (name) => name.replace(/[-_]/g, "").toLowerCase()
 
+// The kind of key that a schema describes: a whole number, or a UUID. Null for any other value.
+function keyKind(property) {
+  const types = [].concat(property?.type ?? [])
+  if (types.includes("integer")) {
+    return "integer"
+  }
+
+  return types.includes("string") && property.format === "uuid" ? "uuid" : null
+}
+
 /**
- * The resources of the document: each list that has a path for one record, by the last part of
- * its path. A list inside a record, such as `/users/{id}/emails`, is not one of them.
+ * The resources of the document: each list that the API gives and that has a path for one
+ * record, by the last part of its path. A list inside a record, such as `/users/{id}/emails`,
+ * is not one of them.
  *
- * @returns {Map<string, {key: string, pk: string}|null>}  Null for a name that two lists have.
+ * @returns {Map<string, {key: string, pk: string, kind: string|null}|null>}  Null for a name
+ *   that two lists have. `kind`: see `keyKind`.
  */
 function resourcesOf(doc) {
   const keys = Object.keys(doc.paths)
@@ -345,31 +385,31 @@ function resourcesOf(doc) {
     const memberKey = base.includes("{")
       ? null
       : keys.find((other) => memberPattern(base).test(other))
-    if (!name || !memberKey) {
+    // The panel reads the list to show the names of its records.
+    const list = deref(doc, doc.paths[key])?.get
+    if (!name || !memberKey || !list) {
       continue
     }
 
     const param = memberKey.match(memberPattern(base))[1]
-    const record = recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get))
+    const record =
+      recordSchema(doc, successSchema(doc, deref(doc, doc.paths[memberKey])?.get)) ||
+      recordSchema(doc, successSchema(doc, list), true)
     const pk = param in (record?.properties || {}) ? param : "id"
-    found.set(name, found.has(name) ? null : { key, pk })
+    const kind = keyKind(unwrap(doc, record?.properties?.[pk]))
+    found.set(name, found.has(name) ? null : { key, pk, kind })
   }
 
   return found
 }
 
-// A key of a record: a whole number, or a UUID.
-function isKey(property) {
-  const types = [].concat(property?.type ?? [])
-
-  return types.includes("integer") || (types.includes("string") && property.format === "uuid")
-}
+const LIMITS = ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]
 
 /**
  * The resource whose records a field holds by their keys. A document such as that of
  * drf-spectacular says only that the field is a number, so the name of the field decides:
  * `user` or `user_id` is a record of `/users`, and `teams` or `team_ids` is a list of records of
- * `/teams`.
+ * `/teams`. The key of that resource must be of the same kind as the field.
  *
  * @param {Record<string, *>} doc
  * @param {string} name  The name of the field.
@@ -379,7 +419,11 @@ function isKey(property) {
  */
 function keyTarget(doc, name, property, resources) {
   const many = [].concat(property?.type ?? []).includes("array")
-  if (!isKey(many ? deref(doc, property.items) : property)) {
+  const key = many ? unwrap(doc, property.items) : property
+  const kind = keyKind(key)
+  // A number with a limit is a count or a place in a list, not a key. drf-spectacular gives the
+  // limits of the column to each number that is no key.
+  if (!kind || LIMITS.some((limit) => limit in key)) {
     return null
   }
 
@@ -395,7 +439,7 @@ function keyTarget(doc, name, property, resources) {
   }
   const target = lists.map((list) => resources.get(plain(list))).find(Boolean)
 
-  return target ? { ...target, many } : null
+  return target?.kind === kind ? { key: target.key, pk: target.pk, many } : null
 }
 
 // Find the collection path of the resource: the longest tail of the URL's path that the document
@@ -485,16 +529,20 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
   }
 
   // A document of a whole API has the other resources too, so a key can name its resource.
-  // The URL of that resource is beside the URL of this one.
+  // The URL of that resource is beside the URL of this one: each path of the document is
+  // below the same URL.
   const here = src.replace(/[?#].*$/, "").replace(/\/+$/, "")
-  const resources = here.endsWith(found.base) ? resourcesOf(doc) : new Map()
+  const above = here.endsWith(found.base) ? here.slice(0, here.length - found.base.length) : null
+  // A relative `src` can have no `/` at its start, such as `users/`.
+  const bare = `/${here}` === found.base
+  const resources = above !== null || bare ? resourcesOf(doc) : new Map()
   for (const [name, property] of Object.entries(read?.properties || {})) {
     const field = fields[name]
     if (name === pkField || field.association || field.options) {
       continue
     }
 
-    const target = keyTarget(doc, name, deref(doc, property), resources)
+    const target = keyTarget(doc, name, unwrap(doc, property), resources)
     if (target) {
       field.association = {
         many: target.many,
@@ -503,7 +551,7 @@ export function describeOpenAPI(doc, src, inflections = INFLECTIONS) {
         pk: target.pk,
         nested: null,
         fields: null,
-        src: here.slice(0, here.length - found.base.length) + target.key,
+        src: above === null ? target.key.slice(1) : above + target.key,
       }
     }
   }

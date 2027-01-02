@@ -577,6 +577,34 @@ test("drops the load of one record when a load of the list started after it", as
   assert.match(text(rows(panel)[1]), /List/)
 })
 
+test("takes a later change of a record while an older load of it is on its way", async () => {
+  const panel = await mount("/api/users", { live: named })
+  await open(panel)
+  const release = hold((call) => call.path === "/api/users/2")
+
+  newest().say({ id: 2 })
+  await pause()
+  await tick(panel)
+  assert.equal(mock.calls.at(-1).path, "/api/users/2")
+
+  mock.gate = null
+  await panel.refresh()
+  await tick(panel)
+  const before = mock.calls.length
+
+  // The list has all that came before it, so the old load holds nothing back.
+  newest().say({ id: 2, record: { name: "From the message" } })
+  await pause()
+  await tick(panel)
+  assert.match(text(rows(panel)[1]), /From the message/)
+
+  release()
+  await pause()
+  await settle(panel)
+  assert.equal(mock.calls.length, before, "no load follows the old one")
+  assert.match(text(rows(panel)[1]), /From the message/)
+})
+
 test("puts a changed record in its new place in a list that the browser sorts", async () => {
   const panel = await mount("/api/plain/users", {
     schema: false,

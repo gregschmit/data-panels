@@ -9,7 +9,7 @@ export default {
   records: "Enregistrements",
   true: "Oui",
   false: "Non",
-  null: "Nul",
+  null: "Vide",
 
   // Buttons.
   show: "Afficher",
@@ -31,8 +31,8 @@ export default {
   create: "Créer",
   update: "Mettre à jour",
   clear: "Effacer",
-  dismiss: "Ignorer",
-  undo: "Rétablir",
+  dismiss: "Fermer",
+  undo: "Restaurer",
   remove: "Retirer",
   tryAgain: "Réessayer",
   previous: "Précédent",
@@ -76,7 +76,7 @@ export default {
   count: "{shown} au total",
   countOf: "{shown} sur {count} au total",
   selected: ({ count }) => (count < 2 ? `${count} sélectionné` : `${count} sélectionnés`),
-  andMore: "+{count} de plus",
+  andMore: ({ count }) => (count < 2 ? `+${count} autre` : `+${count} autres`),
   toBeRemoved: "Sera retiré à l’enregistrement.",
   reconnecting: "Reconnexion…",
   connectedAgain: "Connexion rétablie.",
@@ -88,17 +88,17 @@ export default {
   deleted: ({ count }) =>
     count < 2 ? `${count} enregistrement supprimé.` : `${count} enregistrements supprimés.`,
   deletedSome: ({ done, count, error }) => `Supprimés : ${done} sur ${count}. ${error}`,
-  doneSome: "Effectué pour {done} sur {count}. {error}",
-  recordsChanged: "Les enregistrements ont changé : rien n’a été fait.",
+  doneSome: ({ done, count, error }) => `Traité : ${done} sur ${records(count)}. ${error}`,
+  recordsChanged: "Les enregistrements ont changé : aucune action n’a été effectuée.",
   listChanged:
     "La liste a changé pendant l’export. Des enregistrements peuvent manquer dans le fichier.",
   listMoved:
     "La liste a changé pendant son chargement. Des enregistrements peuvent manquer. Actualisez pour la recharger.",
-  tooMany: "Trop d’enregistrements : seuls les {count} premiers sont ici.",
+  tooMany: "Trop d’enregistrements : seuls les {count} premiers sont affichés.",
 
   // Problems.
   expectedRecord: "Un enregistrement était attendu",
-  expectedOne: "Un enregistrement était attendu, mais une liste est arrivée",
+  expectedOne: "Un enregistrement était attendu, mais une liste a été reçue",
   expectedList: "Une liste d’enregistrements était attendue",
   invalidPayload: "La réponse n’est ni une liste ni un enregistrement.",
   requestFailed: "La requête a échoué ({error})",
